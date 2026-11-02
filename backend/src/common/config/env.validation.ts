@@ -56,7 +56,11 @@ export const envValidationSchema = Joi.object({
   PUBLIC_WEB_ORIGIN: Joi.string().uri({ scheme: ['http', 'https'] }).default('http://localhost:8443'),
   // `outbox` persists messages for a delivery provider to drain and is the
   // only value allowed in production. `console` is local development only.
-  EMAIL_SENDER: Joi.string().valid('outbox', 'console').default('outbox'),
+  EMAIL_SENDER: Joi.string().valid('outbox', 'console', 'resend').default('outbox'),
+  // Provider credentials for the `resend` sender. Required when EMAIL_SENDER is
+  // `resend`; ignored while the outbox adapter is in use.
+  RESEND_API_KEY: Joi.string().optional().allow(''),
+  EMAIL_FROM: Joi.string().optional().allow(''),
   // Overrides Secure on auth cookies. Defaults to Secure in production.
   //
   // Production must not be allowed to opt out: the session and refresh
@@ -104,6 +108,9 @@ export const envValidationSchema = Joi.object({
   REVIEW_PUBLISH_POLL_MS: optionalPositiveInt,
   MISSION_REMINDER_POLL_MS: optionalPositiveInt,
   NOTIFICATION_POLL_MS: optionalPositiveInt,
+  // Poll cadence for the email outbox drainer. Validated here so a typo
+  // surfaces at boot rather than silently disabling delivery.
+  EMAIL_OUTBOX_POLL_MS: optionalPositiveInt,
   // Read by NotificationDispatcher for the overdue sweep. Validated here so a
   // typo surfaces at boot rather than silently disabling the sweep: a bad value
   // becomes NaN, and `Number.isFinite(NaN)` is false, so the interval would
@@ -124,6 +131,20 @@ export const envValidationSchema = Joi.object({
   // stdout. Refuse that outright when NODE_ENV is production.
   if (value.NODE_ENV === 'production' && value.EMAIL_SENDER === 'console') {
     return helpers.error('any.invalid')
+  }
+  // The Resend sender refuses to boot without a usable provider key and from
+  // address, so a half-wired production environment can never attempt
+  // delivery to an unconfigured sender.
+  if (value.EMAIL_SENDER === 'resend') {
+    const resendKey = String(value.RESEND_API_KEY ?? '').trim()
+    if (resendKey.length === 0 || isPlaceholderSecret(resendKey)) {
+      return helpers.error('any.invalid')
+    }
+    const rawFrom = String(value.EMAIL_FROM ?? '').trim()
+    const fromAddress = rawFrom.includes('<') && rawFrom.includes('>') ? rawFrom.slice(rawFrom.indexOf('<') + 1, rawFrom.lastIndexOf('>')) : rawFrom
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromAddress)) {
+      return helpers.error('any.invalid')
+    }
   }
   const s3 = [value.S3_ENDPOINT, value.S3_BUCKET, value.S3_ACCESS_KEY, value.S3_SECRET_KEY].map((item: string | undefined) => item?.trim() ?? '')
   const set = s3.filter(Boolean).length

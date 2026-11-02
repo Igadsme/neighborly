@@ -18,8 +18,21 @@ export interface OutboundEmail {
 
 export const EMAIL_SENDER = Symbol('EMAIL_SENDER')
 
+export const EMAIL_DELIVERY = Symbol('EMAIL_DELIVERY')
+
 export interface EmailSender {
   send(message: OutboundEmail): Promise<void>
+}
+
+/**
+ * The real delivery transport used by the email outbox drainer. Outbox rows
+ * are persisted while the app runs with `EMAIL_SENDER=outbox`; this sender is
+ * the integration point that carries those rows to a live provider such as
+ * Resend. Delivery never re-enters the outbox, so a drainer retry cannot
+ * loop.
+ */
+export function buildDeliveryEmailSender(env: NodeJS.ProcessEnv = process.env): EmailSender {
+  return new ResendEmailSender(env.RESEND_API_KEY ?? '', env.EMAIL_FROM ?? '')
 }
 
 @Injectable()
@@ -42,5 +55,39 @@ export class OutboxEmailSender implements EmailSender {
 export class ConsoleEmailSender implements EmailSender {
   async send(message: OutboundEmail) {
     process.stdout.write(`[email] to=${message.to} subject=${message.subject}\n${message.body}\n`)
+  }
+}
+
+/**
+ * Production email transport via the Resend HTTP API. Bound when
+ * `EMAIL_SENDER=resend`; env validation refuses to boot this sender without a
+ * usable provider key and from address, and refuses `console` in production.
+ */
+export class ResendEmailSender implements EmailSender {
+  private readonly apiKey: string
+  private readonly from: string
+
+  constructor(apiKey: string, from: string) {
+    this.apiKey = apiKey
+    this.from = from
+  }
+
+  async send(message: OutboundEmail): Promise<void> {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: this.from,
+        to: [message.to],
+        subject: message.subject,
+        text: message.body,
+      }),
+    })
+    if (!response.ok) {
+      throw new Error(`Email provider rejected the message "${message.subject}" with status ${response.status}`)
+    }
   }
 }

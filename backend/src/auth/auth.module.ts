@@ -7,10 +7,14 @@ import { AuthService } from './auth.service'
 import { CsrfGuard } from './csrf.guard'
 import {
   ConsoleEmailSender,
+  EMAIL_DELIVERY,
   EMAIL_SENDER,
   EmailSender,
   OutboxEmailSender,
+  ResendEmailSender,
+  buildDeliveryEmailSender,
 } from './email-sender'
+import { EmailOutboxWorker } from './email-outbox.worker'
 
 /**
  * The email adapter is chosen once at startup. `outbox` is the default so
@@ -26,7 +30,17 @@ function emailSenderFactory(
   console: ConsoleEmailSender,
   processEnv: NodeJS.ProcessEnv = process.env
 ): EmailSender {
-  return processEnv.EMAIL_SENDER === 'console' ? console : outbox
+  const sender = processEnv.EMAIL_SENDER
+  if (sender === 'resend') {
+    // Real transport via the Resend API. The provider key and from address come
+    // from the environment; env validation refuses to boot this sender without
+    // both, and refuses `console` in production. See docs/EMAIL_DELIVERY.md.
+    return new ResendEmailSender(processEnv.RESEND_API_KEY ?? '', processEnv.EMAIL_FROM ?? '')
+  }
+  if (sender === 'console') {
+    return console
+  }
+  return outbox
 }
 
 @Module({
@@ -38,8 +52,15 @@ function emailSenderFactory(
     CsrfGuard,
     OutboxEmailSender,
     ConsoleEmailSender,
-    { provide: EMAIL_SENDER, useFactory: emailSenderFactory, inject: [OutboxEmailSender, ConsoleEmailSender] }
+    { provide: EMAIL_SENDER, useFactory: emailSenderFactory, inject: [OutboxEmailSender, ConsoleEmailSender] },
+    {
+      // Delivery transport for the email outbox drainer. The factory avoids
+      // Nest DI for the provider primitives (API key, from address).
+      provide: EMAIL_DELIVERY,
+      useFactory: (): EmailSender => buildDeliveryEmailSender(),
+    },
+    EmailOutboxWorker
   ],
-  exports: [AuthService, AuthGuard, CsrfGuard, JwtModule, EMAIL_SENDER]
+  exports: [AuthService, AuthGuard, CsrfGuard, JwtModule, EMAIL_SENDER, EMAIL_DELIVERY]
 })
 export class AuthModule {}

@@ -136,6 +136,28 @@ describe('production cookie and transport safety', () => {
     expect(validate({ ...production, EMAIL_SENDER: 'console' })).toBeDefined()
   })
 
+  it('accepts the resend email sender in production when the provider key and from address are set', () => {
+    expect(
+      validate({
+        ...production,
+        EMAIL_SENDER: 'resend',
+        RESEND_API_KEY: 're_test_key_9f8e7d6c5b4a3',
+        EMAIL_FROM: 'no-reply@example.com',
+      })
+    ).toBeUndefined()
+  })
+
+  it('refuses the resend email sender in production without a provider key', () => {
+    expect(
+      validate({
+        ...production,
+        EMAIL_SENDER: 'resend',
+        RESEND_API_KEY: '',
+        EMAIL_FROM: 'no-reply@example.com',
+      })
+    ).toBeDefined()
+  })
+
   it('refuses a wildcard CORS origin', () => {
     expect(validate({ ...production, CORS_ORIGIN: '*' })).toBeDefined()
   })

@@ -1653,13 +1653,21 @@ model RefreshSession {
 }
 
 /// Provider-neutral outbound email. Nothing here is ever logged; the
-/// outbox row is the integration point for a real delivery provider.
+/// outbox row is the integration point for a real delivery provider. The
+/// drainer claims PENDING rows and delivers them through the provider,
+/// transitioning each row to DELIVERED or FAILED with exponential backoff.
 model EmailOutbox {
   id        String   @id @default(uuid()) @db.Uuid
   toEmail   String
   subject   String
   body      String
+  status    String    @default("PENDING")
+  attempts  Int       @default(0)
+  availableAt DateTime @default(now())
+  processedAt DateTime?
+  lastError String?
   createdAt DateTime @default(now())
 
   @@index([toEmail, createdAt])
+  @@index([status, availableAt])
 }

@@ -4,16 +4,23 @@ Milestone 3 adds verification and password-recovery email. This document
 states exactly what is delivered, what is **not** delivered in this
 repository, and what a production deployment must supply.
 
-## Current state: no email is sent to anyone
+## Current state: the Resend sender is implemented; no provider key is set
 
-**No email provider is configured in this repository, and none was activated.**
+**No email provider key is configured in this repository, and none was activated.**
 The application persists outbound messages to the `EmailOutbox` table instead
-of transmitting them. Nothing leaves the process.
+of transmitting them while `EMAIL_SENDER` is `outbox` (the default). The `resend`
+sender — the production transport — is implemented in
+`backend/src/auth/email-sender.ts` and is selected with `EMAIL_SENDER=resend`.
+Nothing leaves the process until the `EmailOutboxWorker` drainer picks up a row and
+the provider accepts it. With `EMAIL_SENDER=outbox`, a message is written to
+`EmailOutbox` with `status=PENDING`, claimed by the drainer (`PENDING` ->
+`PROCESSING`), sent through the provider, and marked `DELIVERED` (or retried with
+backoff and marked `FAILED`).
 
 Verification and recovery links can therefore be read from the outbox:
 
 ```sql
-SELECT "toEmail", subject, body, "createdAt"
+SELECT "toEmail", subject, body, status, "availableAt"
 FROM "EmailOutbox"
 ORDER BY "createdAt" DESC
 LIMIT 10;
@@ -29,8 +36,9 @@ interface. Two implementations exist:
 
 | `EMAIL_SENDER` | Adapter | Use |
 | --- | --- | --- |
-| `outbox` (default) | `OutboxEmailSender` | Persists to `EmailOutbox`. Correct default, and the only value allowed in production. |
-| `console` | `ConsoleEmailSender` | Writes the message to stdout. Local development only. |
+| `outbox` (default) | `OutboxEmailSender` persists to `EmailOutbox`; `EmailOutboxWorker` drains to the provider | Durable write path; the only value allowed in production |
+| `console` | `ConsoleEmailSender` | Writes the message to stdout. Local development only; refused in production. |
+| `resend` | `ResendEmailSender` | Sends through the Resend HTTP API (`RESEND_API_KEY`, `EMAIL_FROM`). The production transport. |
 
 Env validation **refuses** `EMAIL_SENDER=console` when `NODE_ENV=production`,
 so a live verification or reset link can never reach a log stream by
@@ -51,13 +59,15 @@ log for those records the user id only.
 
 ## Production requirement
 
-Before production, replace or augment `OutboxEmailSender` with a real
-transport. The integration point is narrow:
+Before production, select a real transport.
 
-1. Implement `EmailSender`.
-2. Bind it in `backend/src/auth/auth.module.ts` `emailSenderFactory`.
-3. Keep `EMAIL_SENDER=outbox` if a background job will drain the outbox, or add
-   a new allowed value and update `env.validation.ts`.
+1. Set the provider credentials: `RESEND_API_KEY` and `EMAIL_FROM`. The delivery
+   sender (`buildDeliveryEmailSender`) refuses to deliver without a usable key
+   and from address, and env validation refuses to boot it without both.
+2. Keep `EMAIL_SENDER=outbox` and let `EmailOutboxWorker` drain the outbox
+   through the provider (poll interval: `EMAIL_OUTBOX_POLL_MS`, default 5s), or
+   set `EMAIL_SENDER=resend` to send directly through the provider inside the
+   auth request and skip the outbox entirely.
 
 A draining job is the lower-risk option because it decouples API latency from
 provider availability: the API writes a row, and a separate process retries
@@ -72,6 +82,9 @@ deployment decision with a real dependency and cost.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `EMAIL_SENDER` | `outbox` | Adapter selection. `console` is rejected in production. |
+| `EMAIL_OUTBOX_POLL_MS` | `5000` | Poll cadence for the email outbox drainer. |
+| `RESEND_API_KEY` | – | Provider key for the Resend delivery sender. Required for live delivery. |
+| `EMAIL_FROM` | – | From address for the Resend delivery sender. Required for live delivery. |
 | `PUBLIC_WEB_ORIGIN` | `http://localhost:8443` | Origin prefixed to verification and reset links. Production must set this or links point at the wrong host. |
 
 Both are validated in `backend/src/common/config/env.validation.ts`.
@@ -83,4 +96,5 @@ Both are validated in `backend/src/common/config/env.validation.ts`.
 | Token generation, hashing, expiry, single use, replay refusal | Verified against real PostgreSQL |
 | End-to-end verification and reset through the local adapter | Verified |
 | Concurrent consumption and concurrent redemption | Verified, exactly one winner |
-| Real provider delivery | **UNVERIFIED — no provider is configured** |
+| Outbox claim, delivery, `DELIVERED` / `FAILED` transitions, backoff | Verified via backend unit suites (`EmailOutboxWorker`) |
+| Real provider delivery | **UNVERIFIED — no provider key is configured yet** | The drainer is implemented; real delivery requires `RESEND_API_KEY` + `EMAIL_FROM` and a live Resend account, then a staging run. |
