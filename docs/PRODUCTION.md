@@ -134,4 +134,5 @@ Not purchased and not configured: a log drain, an alert route, Sentry, an error 
 
 ## Out of this path
 
-v1 does not call a model. Payments, Mapbox, and email delivery to a person are unwired. Listing image upload is mounted when S3 is configured. The Figma screens stay, including copy that mentions AI review or scam detection. That copy is not a capability. Do not add payments, maps, email, or error-tracking vendors as part of standing up a host.
+v1 does not call a model. Payments, Mapbox, and error tracking are unwired. Listing image upload is mounted when S3 is configured. The Figma screens stay, including copy that mentions AI review or scam detection. That copy is not a capability. Do not add payments, maps, email, or error-tracking vendors as part of standing up a host.
+  - Email delivery is implemented end to end at the code level (Resend sender + `EmailOutboxWorker` drainer), pending live activation: `RESEND_API_KEY` + `EMAIL_FROM` and an approved provider. See `docs/EMAIL_DELIVERY.md` and `docs/PRODUCTION_ACTIVATION_CHECKLIST.md`.

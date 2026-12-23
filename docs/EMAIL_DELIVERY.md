@@ -36,7 +36,7 @@ interface. Two implementations exist:
 
 | `EMAIL_SENDER` | Adapter | Use |
 | --- | --- | --- |
-| `outbox` (default) | `OutboxEmailSender` persists to `EmailOutbox`; `EmailOutboxWorker` drains to the provider | Durable write path; the only value allowed in production |
+| `outbox` (default) | `OutboxEmailSender` persists to `EmailOutbox`; `EmailOutboxWorker` drains to the provider | Recommended durable write path |
 | `console` | `ConsoleEmailSender` | Writes the message to stdout. Local development only; refused in production. |
 | `resend` | `ResendEmailSender` | Sends through the Resend HTTP API (`RESEND_API_KEY`, `EMAIL_FROM`). The production transport. |
 

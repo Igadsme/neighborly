@@ -130,6 +130,11 @@ This checklist is not satisfied by Phase 4, Phase 5, Phase 6, or the Phase 7 pre
 - Sentry DSN configured and error alerts enabled. `captureException` logs today and is the forwarding hook. The SDK is not bundled.
 - Stripe webhook ingress validated and secret-rotated. Payments are not wired.
 - Email provider integrated with transactional templates. Email is not wired.
+  - Updated after the outbox-drain implementation: the Resend transport and
+    `EmailOutboxWorker` drainer are implemented (`backend/src/auth/`), but live
+    delivery still requires a provider key (`RESEND_API_KEY` + `EMAIL_FROM`) and
+    the provider itself. See `docs/EMAIL_DELIVERY.md` and the production
+    activation checklist `docs/PRODUCTION_ACTIVATION_CHECKLIST.md`.
 - Mapbox token scoped to production domains only. Maps are not wired.
 - CORS, CSP, and security headers enabled. Helmet and an explicit CORS list are on. CSP and HSTS apply when `NODE_ENV=production`.
 - Rate limiting active and tuned from observed traffic patterns. Defaults are in `backend/src/common/rate-limit.ts`. Production must set `REDIS_URL`.
