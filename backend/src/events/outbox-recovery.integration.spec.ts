@@ -51,6 +51,9 @@ describe('Outbox recovery after a crash, against real PostgreSQL', () => {
             toEmail: `member-${index}@example.com`,
             subject: `Message ${index}`,
             body: 'Hello',
+            // The column default rounds to the millisecond, so a new row can
+            // be due slightly after "now" and be missed by the first drain.
+            availableAt: past(),
             createdAt: new Date(Date.now() - 60_000 + index)
           }
         })
