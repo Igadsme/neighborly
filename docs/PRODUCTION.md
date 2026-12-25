@@ -75,12 +75,18 @@ Also rejected:
 
 The API does not read `APP_ENV`. Do not invent a second boot path for production. The frontend reads `VITE_API_URL` at image build time, not from the API process.
 
+## Compose file
+
+`compose.production.yml` runs the web and API containers on one host, with PostgreSQL, Redis and object storage outside it. The commands are at the top of the file. It publishes only loopback ports, so the host needs a TLS edge in front of it; `deploy/production/Caddyfile` is the template.
+
+`scripts/production-compose-smoke.sh` fills in `env.production.example`, builds both images, migrates an empty database, starts the stack with `NODE_ENV=production`, and checks readiness, sign-up, the emailed link's origin and shutdown. CI runs it on every pull request. It proves the build and the configuration. It does not prove a host, a domain, live email or production object storage.
+
 ## Migrate, seed, and data
 
 On the future host, after a backup exists and the product owner has approved the window:
 
 1. Point `DATABASE_URL` at the empty production database.
-2. Run `prisma migrate deploy` from a job that cannot see the staging Compose network.
+2. Run `docker compose --env-file .env.production -f compose.production.yml run --rm migrate`. It applies the migrations and adds the marketplace categories.
 3. Do not run `backend/prisma/seed.ts`.
 4. Do not run `deploy/staging/db-setup.sh`. It seeds, and it exits unless the host is `staging-postgres`.
 5. Do not restore a dev or staging dump into production. Those databases contain the fixture password `neighborly-local-seed` and, on staging, extra Phase 6 QA rows.
