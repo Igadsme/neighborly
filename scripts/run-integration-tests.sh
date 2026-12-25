@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Real-PostgreSQL integration tests for Milestone 2.
 #
-# Starts a DISPOSABLE PostgreSQL 16 container on localhost:55432,
+# Starts a DISPOSABLE PostGIS 16 container on localhost:55432,
 # applies all Prisma migrations, runs the *.integration.spec.ts
 # suite against it, and removes the container. It never touches
 # the development Compose stack, staging, or any production host.
@@ -21,15 +21,17 @@ docker run -d --name "$CONTAINER" \
   -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_DB=neighborly_m2 \
   -p "${PORT}:5432" \
-  postgres:16 >/dev/null
+  postgis/postgis:16-3.4 >/dev/null
 
+# Ask over TCP. On first run the image starts a temporary server on the Unix
+# socket only, then restarts, so a socket check can pass just before it stops.
 for _ in $(seq 1 30); do
-  if docker exec "$CONTAINER" pg_isready -U postgres >/dev/null 2>&1; then
+  if docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
     break
   fi
   sleep 2
 done
-docker exec "$CONTAINER" pg_isready -U postgres >/dev/null 2>&1 || {
+docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 || {
   echo "Disposable PostgreSQL did not become ready" >&2
   exit 1
 }
