@@ -37,7 +37,7 @@ test('a renter finds a home and the owner answers', async ({ browser, request })
   await expect(rui.page.getByRole('region', { name: 'Conversation with Hana' })).toContainText(title)
 
   const hana = await browse(browser, owner, '/messages')
-  await hana.page.getByRole('button', { name: /Rui/ }).click()
+  await hana.page.getByRole('button', { name: /Rui's avatar/ }).click()
   await expect(hana.page.getByRole('region', { name: 'Conversation with Rui' })).toContainText(title)
   await hana.page.getByRole('textbox', { name: 'Message', exact: true }).fill('Yes, come and see it on Saturday.')
   await hana.page.getByRole('button', { name: 'Send message' }).click()

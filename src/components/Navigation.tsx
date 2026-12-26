@@ -267,8 +267,13 @@ export default function Navigation({
               which produced a horizontal scrollbar on every screen at those
               widths.
             */}
-            <div className="flex-1 min-w-0 max-w-md">
-              <form role="search" onSubmit={searchFor} className="relative">
+            <div className="relative h-9 flex-1 min-w-0 max-w-md">
+              {/* Beside the links there is only room for the icon, so it opens over them while in use. */}
+              <form
+                role="search"
+                onSubmit={searchFor}
+                className="absolute inset-y-0 left-0 w-full min-w-0 transition-[min-width] focus-within:z-10 focus-within:min-w-72"
+              >
                 <Icon
                   name="search"
                   size={15}
@@ -279,7 +284,7 @@ export default function Navigation({
                   name="q"
                   aria-label="Search listings"
                   placeholder="Search..."
-                  className="w-full h-9 pl-9 pr-4 bg-[#F5F4EF] border border-transparent rounded-full text-sm text-[#1B2A4A] placeholder:text-[#5C6E8A] focus:outline-none focus:bg-white focus:border-[#2D6A4F] transition-all"
+                  className="w-full h-9 pl-9 pr-4 bg-[#F5F4EF] border border-transparent rounded-full text-sm text-[#1B2A4A] placeholder:text-[#5C6E8A] focus:outline-none focus:bg-white focus:border-[#2D6A4F] focus:shadow-md transition-all"
                 />
               </form>
             </div>
@@ -292,7 +297,7 @@ export default function Navigation({
               than wrapping, so the text links are hidden in that range and
               the bottom navigation carries those destinations instead.
             */}
-            <nav aria-label="Main" className="hidden lg:flex items-center xl:gap-1 ml-2">
+            <nav aria-label="Main" className="hidden lg:flex items-center flex-shrink-0 ml-2">
               {NAV_ITEMS.map(({ label, page }) => (
                 <button
                   key={page}
@@ -301,7 +306,7 @@ export default function Navigation({
                   // screen reader; the background alone is visual only.
                   aria-current={isActive(page) ? "page" : undefined}
                   onClick={() => onNavigate(page)}
-                  className={`px-2 xl:px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  className={`px-2 py-2 rounded-lg text-sm font-medium transition-colors ${
                     isActive(page)
                       ? "bg-[#F0FBF3] text-[#2D6A4F]"
                       : "text-[#5C6E8A] hover:text-[#1B2A4A] hover:bg-[#F5F4EF]"
@@ -313,7 +318,7 @@ export default function Navigation({
             </nav>
 
             {/* Right actions */}
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex flex-shrink-0 items-center gap-2 ml-auto">
               {/* Messages */}
               <button
                 type="button"
@@ -365,7 +370,7 @@ export default function Navigation({
               >
                 <Icon name="plus" size={14} />
                 {/* Narrow desktops have no room for the words beside the links. */}
-                <span className="whitespace-nowrap lg:sr-only xl:not-sr-only">Post Listing</span>
+                <span className="whitespace-nowrap lg:sr-only xl:not-sr-only xl:whitespace-nowrap">Post Listing</span>
               </button>
 
               {/* Profile */}

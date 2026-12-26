@@ -111,7 +111,7 @@ export default function SavedItems({ onNavigate }: SavedItemsProps) {
             onClick={() => onNavigate("explore")}
           >
             <Icon name="plus" size={13} />
-            Browse more
+            <span className="whitespace-nowrap">Browse more</span>
           </Button>
         </div>
 
@@ -243,6 +243,7 @@ export default function SavedItems({ onNavigate }: SavedItemsProps) {
                   <div key={listing.id} className="relative">
                     <ListingCard
                       listing={listing}
+                      hideCondition
                       onClick={() => onNavigate("listing", listing.id)}
                     />
                     <button

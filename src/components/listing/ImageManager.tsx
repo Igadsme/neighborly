@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { api, readError, readStatus } from "../../api/client"
+import { mediaUrl } from "../../api/base-url"
 import type { ApiListing, StoredImage } from "../../api/types"
 import { Alert, primaryButton, secondaryButton } from "../account-ui"
 
@@ -178,7 +179,7 @@ export default function ImageManager({
           {images.map((image, index) => (
             <li key={image.id} className="rounded-xl border border-[#D8DED8] bg-white p-2">
               <img
-                src={image.url}
+                src={mediaUrl(image.url)}
                 alt={`Listing photo ${index + 1}`}
                 className="h-28 w-full rounded-lg object-cover"
                 loading="lazy"

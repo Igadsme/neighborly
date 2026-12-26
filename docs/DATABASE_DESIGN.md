@@ -49,6 +49,8 @@ Marketplace create handlers set listing and request status to `PUBLISHED`. Housi
 - `SavedSearch` — `query`, JSON `filters`.
 - `PriceHistory` — `listingId`, `priceCents`, `createdAt`. **No writer.**
 
+`HousingSave`, `ServiceSave` and `NeighborFollow` (migration `0019`) each hold one row per member and target, and go when either side is deleted. `Favorite` keeps the price at the time of saving.
+
 ### Requests
 
 - `NeedRequest` — requester, category, title, description, optional `budgetCents`, decimal lat/lng, `radiusMiles` default 10, `deadline`, `urgency`, `mode`, status, `deletedAt`. Indexes: `[requesterId, status, createdAt]`, `[categoryId, status]`.

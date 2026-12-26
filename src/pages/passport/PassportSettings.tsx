@@ -18,12 +18,12 @@ import {
   secondaryButton
 } from "../../components/account-ui"
 
-type Tab = "reviews" | "privacy" | "verification" | "appeals"
+type Tab = "reviews" | "privacy" | "verification" | "appeals" | "history"
 
 /**
  * The member's own passport tools.
  *
- * One screen with four tabs rather than four screens, because they are all
+ * One screen with a few tabs rather than a few screens, because they are all
  * answers to the same question: what you have said about yourself and what you
  * have chosen to show.
  */
@@ -34,6 +34,7 @@ export default function PassportSettings({ onNavigate }: { onNavigate: (page: st
   const [privacy, setPrivacy] = useState<PassportPrivacy | null>(null)
   const [records, setRecords] = useState<{ records: VerificationRecord[]; emailVerified: boolean } | null>(null)
   const [appeals, setAppeals] = useState<AppealRow[] | null>(null)
+  const [history, setHistory] = useState<Array<{ id: string; kind: string; detail: string; createdAt: string }> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState("")
   const [busy, setBusy] = useState(false)
@@ -83,12 +84,23 @@ export default function PassportSettings({ onNavigate }: { onNavigate: (page: st
     }
   }, [])
 
+  const loadHistory = useCallback(async () => {
+    try {
+      setHistory(await api.passport.auditTrail())
+      setError(null)
+    } catch (cause) {
+      setError(readStatus(cause, "Your history could not be loaded."))
+      setHistory([])
+    }
+  }, [])
+
   useEffect(() => {
     if (tab === "reviews") void loadReviews()
     if (tab === "privacy") void loadPrivacy()
     if (tab === "verification") void loadVerifications()
     if (tab === "appeals") void loadAppeals()
-  }, [tab, loadReviews, loadPrivacy, loadVerifications, loadAppeals])
+    if (tab === "history") void loadHistory()
+  }, [tab, loadReviews, loadPrivacy, loadVerifications, loadAppeals, loadHistory])
 
   async function writeReview(exchange: ReviewableExchange, rating: number, body: string) {
     if (!exchange.counterparty) return
@@ -140,7 +152,8 @@ export default function PassportSettings({ onNavigate }: { onNavigate: (page: st
     { id: "reviews", label: "Reviews" },
     { id: "privacy", label: "Privacy" },
     { id: "verification", label: "Verification" },
-    { id: "appeals", label: "Appeals" }
+    { id: "appeals", label: "Appeals" },
+    { id: "history", label: "History" }
   ]
 
   return (
@@ -439,6 +452,30 @@ export default function PassportSettings({ onNavigate }: { onNavigate: (page: st
                   {appeal.resolution && (
                     <p className="mt-1 text-xs text-[#1E4A36]">Resolution: {appeal.resolution}</p>
                   )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {tab === "history" && (
+        <section className="space-y-3">
+          <p className="text-sm text-[#5A6B85]">
+            Every review, verification and appeal decision that changed your passport. Only you can see this.
+          </p>
+          {!history ? (
+            <Alert tone="info">Loading your history…</Alert>
+          ) : history.length === 0 ? (
+            <p className="text-sm text-[#5A6B85]">Nothing has changed your passport yet.</p>
+          ) : (
+            <ul className="space-y-2">
+              {history.map(row => (
+                <li key={row.id} className="rounded-xl border border-[#E8E6DF] bg-white p-3 text-sm text-[#1B2A4A]">
+                  {row.detail}
+                  <span className="mt-1 block text-xs text-[#5C6E8A]">
+                    {new Date(row.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                  </span>
                 </li>
               ))}
             </ul>

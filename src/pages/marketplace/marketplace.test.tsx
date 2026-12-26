@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import MyListings from "./MyListings"
+import { mediaUrl } from "../../api/base-url"
 import CreateListingFlow from "./CreateListingFlow"
 import ImageManager, { ACCEPTED_IMAGE_TYPES } from "../../components/listing/ImageManager"
 
@@ -479,7 +480,7 @@ describe("ImageManager", () => {
     })
 
     expect(await screen.findByText(message)).toBeTruthy()
-    expect(screen.getByAltText("Listing photo 1").getAttribute("src")).toBe(kept.url)
+    expect(screen.getByAltText("Listing photo 1").getAttribute("src")).toBe(mediaUrl(kept.url))
     expect(screen.getAllByRole("img", { name: /Listing photo/ })).toHaveLength(1)
     expect(screen.queryByText("Image uploaded.")).toBeNull()
     expect(calls.some((call) => call.url.includes("/manage"))).toBe(false)

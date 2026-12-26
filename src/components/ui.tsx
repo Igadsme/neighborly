@@ -585,12 +585,15 @@ interface ListingCardProps {
   }
   onClick?: () => void
   compact?: boolean
+  /** Leaves the top left corner of the photo free for a control. */
+  hideCondition?: boolean
 }
 
 export function ListingCard({
   listing,
   onClick,
   compact,
+  hideCondition,
 }: ListingCardProps) {
   const [imgErr, setImgErr] = useState(false)
 
@@ -630,13 +633,13 @@ export function ListingCard({
         )}
         <SaveButton kind="listing" id={listing.id} name={listing.title} fallback={listing.saved} />
         {/* Free badge */}
-        {listing.isFree && (
+        {listing.isFree && !hideCondition && (
           <div className="absolute top-2 left-2">
             <Badge variant="green">Free</Badge>
           </div>
         )}
         {/* Condition */}
-        {listing.condition === "Like New" && !listing.isFree && (
+        {listing.condition === "Like New" && !listing.isFree && !hideCondition && (
           <div className="absolute top-2 left-2">
             <Badge variant="blue">Like New</Badge>
           </div>

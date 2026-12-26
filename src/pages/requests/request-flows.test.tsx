@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import RequestDetail from "./RequestDetail"
 import RequestFeed from "./RequestFeed"
@@ -200,7 +200,8 @@ describe("RequestForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save as draft" }))
     await waitFor(() => expect(calls.some(call => call.url.includes("/requests/drafts"))).toBe(true))
     const post = calls.find(call => call.url.includes("/drafts"))!
-    expect((post.body as { publish: boolean }).publish).toBe(false)
+    // The draft endpoint refuses fields it does not know, `publish` included.
+    expect(post.body).not.toHaveProperty("publish")
   })
 
   it("prevents a duplicate submission while the first is in flight", async () => {
@@ -286,5 +287,21 @@ describe("RequestDetail for a neighbor", () => {
     render(<RequestDetail requestId={requestId} viewerId="user-2" onNavigate={onNavigate} />)
     fireEvent.click(await screen.findByRole("button", { name: "Open conversation" }))
     expect(onNavigate).toHaveBeenCalledWith("messages", "c1")
+  })
+
+  it("lets the neighbor change an offer nobody has answered yet", async () => {
+    route(/\/requests\/offers\/o1$/, () => offer)
+    route(/\/offers/, () => [{ ...offer, status: "PENDING" }])
+    route(/status-history|\/transactions/, () => [])
+    route(/\/requests\//, () => requestRow(requestId, "Oak desk"))
+    render(<RequestDetail requestId={requestId} viewerId="user-2" onNavigate={() => undefined} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Change offer" }))
+    const form = within(screen.getByRole("form", { name: "Change your offer" }))
+    expect((form.getByLabelText("Your amount ($)") as HTMLInputElement).value).toBe("60")
+    fireEvent.change(form.getByLabelText("Your amount ($)"), { target: { value: "55" } })
+    fireEvent.click(form.getByRole("button", { name: "Save offer" }))
+    expect(await screen.findByText("Offer updated.")).toBeTruthy()
+    const patch = calls.find(call => call.method === "PATCH")!
+    expect(patch.body).toEqual({ amountCents: 5500, message: "You can have mine" })
   })
 })

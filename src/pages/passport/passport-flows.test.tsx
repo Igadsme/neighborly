@@ -371,6 +371,15 @@ describe("PassportSettings", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Appeals" }))
     expect(await screen.findByText(/not appealed anything/i)).toBeTruthy()
   })
+
+  it("lists what changed the member's passport", async () => {
+    route(/\/me\/audit/, () => [
+      { id: "a1", kind: "REVIEW_PUBLISHED", detail: "Your review was published.", createdAt: "2026-10-05T00:00:00.000Z" }
+    ])
+    render(<PassportSettings onNavigate={() => undefined} />)
+    fireEvent.click(await screen.findByRole("button", { name: "History" }))
+    expect(await screen.findByText("Your review was published.")).toBeTruthy()
+  })
 })
 
 describe("PassportEdit", () => {

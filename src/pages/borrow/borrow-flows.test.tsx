@@ -201,7 +201,7 @@ describe("BorrowItemScreen", () => {
     const post = calls.find(call => call.method === "POST")!
     expect(post.body).toMatchObject({ message: "Shelves" })
     // The date input becomes a full ISO instant before it reaches the API.
-    expect((post.body as { endAt: string }).endAt).toBe("2026-11-14T00:00:00.000Z")
+    expect((post.body as { endAt: string }).endAt).toBe(new Date("2026-11-14T12:00:00").toISOString())
   })
 
   it("blocks a reversed window before any API call", async () => {
@@ -550,5 +550,66 @@ describe("DisputeCenter", () => {
         )
       ).toBe(true)
     )
+  })
+})
+describe("BorrowDetail controls that were missing", () => {
+  const show = () => render(<BorrowDetail requestId={requestId} onNavigate={() => undefined} />)
+
+  it("lets the borrower change a pending request", async () => {
+    route(/\/borrow\/requests\//, () => borrowRecord({ status: "REQUESTED" }))
+    show()
+    fireEvent.click(await screen.findByRole("button", { name: "Change my request" }))
+    fireEvent.change(screen.getByLabelText("Return by"), { target: { value: "2026-10-16" } })
+    fireEvent.change(screen.getByLabelText("Message to the lender"), { target: { value: "Two more days" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    expect(await screen.findByText("Request updated.")).toBeTruthy()
+    const patch = calls.find(call => call.method === "PATCH")!
+    expect(patch.body).toEqual({
+      startAt: "2026-10-10T09:00:00.000Z",
+      endAt: "2026-10-16T09:00:00.000Z",
+      message: "Two more days"
+    })
+  })
+
+  it("does not offer the lender the borrower's edit", async () => {
+    route(/\/borrow\/requests\//, () => borrowRecord({ status: "REQUESTED", role: "lender" }))
+    show()
+    await screen.findByRole("button", { name: "Approve" })
+    expect(screen.queryByRole("button", { name: "Change my request" })).toBeNull()
+  })
+
+  it("sends the return time the borrower chose", async () => {
+    route(/\/borrow\/requests\//, () => borrowRecord({ status: "RETURN_REQUESTED" }))
+    show()
+    fireEvent.change(await screen.findByLabelText("Return time"), { target: { value: "2026-10-13T15:30" } })
+    fireEvent.click(screen.getByRole("button", { name: "Schedule the return" }))
+    await screen.findByText("Return scheduled.")
+    expect(calls.find(call => call.url.endsWith("/return"))!.body).toEqual({
+      scheduledAt: new Date("2026-10-13T15:30").toISOString()
+    })
+  })
+
+  it("asks for the condition at return instead of reporting good unseen", async () => {
+    route(/\/borrow\/requests\//, () => borrowRecord({ status: "RETURN_REQUESTED", role: "lender" }))
+    show()
+    fireEvent.change(await screen.findByLabelText("Condition at return"), { target: { value: "damaged" } })
+    fireEvent.click(screen.getByRole("button", { name: "I confirm" }))
+    await screen.findByText("Confirmed.")
+    expect(calls.find(call => call.url.endsWith("/return/confirm"))!.body).toMatchObject({ condition: "damaged" })
+  })
+
+  it("adds a condition report on its own", async () => {
+    route(/\/borrow\/requests\//, () => borrowRecord({ status: "CHECKED_OUT" }))
+    show()
+    fireEvent.click(await screen.findByText("Add a condition report"))
+    fireEvent.change(screen.getByLabelText("Condition"), { target: { value: "worn" } })
+    fireEvent.change(screen.getByLabelText(/What you see/), { target: { value: "Scuffed case" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save report" }))
+    await screen.findByText("Condition report added.")
+    expect(calls.find(call => call.url.endsWith("/condition"))!.body).toEqual({
+      phase: "BEFORE",
+      condition: "worn",
+      notes: "Scuffed case"
+    })
   })
 })

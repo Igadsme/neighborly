@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { api, readError } from "../../api/client"
 import type { BorrowAvailability, BorrowableItem, BorrowItemPage } from "../../api/types"
 import { Alert, Field, ScreenTitle, inputClass, primaryButton, secondaryButton } from "../../components/account-ui"
+import { dayToIso, laterDayToIso } from "../../lib/event-time"
 
 const PAGE_SIZE = 12
 
@@ -226,8 +227,8 @@ export function AvailabilityCalendar({
     try {
       await api.borrow.addWindow(listingId, {
         kind: "UNAVAILABLE",
-        startsAt: new Date(start).toISOString(),
-        endsAt: new Date(end).toISOString(),
+        startsAt: dayToIso(start),
+        endsAt: laterDayToIso(dayToIso(start), end),
         note: note || undefined
       })
       setStart("")

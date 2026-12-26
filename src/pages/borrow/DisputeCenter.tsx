@@ -97,7 +97,12 @@ export default function DisputeCenter({ disputeId, onNavigate }: DisputeCenterPr
 
   async function upload() {
     const file = fileRef.current?.files?.[0]
-    if (!file || !selected) return
+    if (!selected) return
+    if (!file) {
+      setNotice("")
+      setError("Choose a photo to upload first.")
+      return
+    }
     setUploading(true)
     setError(null)
     setNotice("")

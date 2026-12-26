@@ -46,6 +46,7 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
   const [offerAmount, setOfferAmount] = useState("")
   const [offerError, setOfferError] = useState<string | null>(null)
   const [countering, setCountering] = useState<string | null>(null)
+  const [editingOffer, setEditingOffer] = useState<string | null>(null)
   const [compare, setCompare] = useState<string[]>([])
   const [conversations, setConversations] = useState<Map<string, string>>(new Map())
 
@@ -438,6 +439,9 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                     {terms && (
                       <Action label="Counter" disabled={busy} onClick={() => setCountering(offer.id)} />
                     )}
+                    {offer.status === "PENDING" && (
+                      <Action label="Change offer" disabled={busy} onClick={() => setEditingOffer(offer.id)} />
+                    )}
                     <Action
                       label="Withdraw offer"
                       danger
@@ -452,6 +456,20 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                         } finally {
                           setBusy(false)
                         }
+                      }}
+                    />
+                  </div>
+                )}
+                {!owner && offer.status === "PENDING" && editingOffer === offer.id && (
+                  <div className="mt-3">
+                    <CounterForm
+                      offerId={offer.id}
+                      editing={offer}
+                      onCancel={() => setEditingOffer(null)}
+                      onSent={() => {
+                        setEditingOffer(null)
+                        setNotice("Offer updated.")
+                        void load()
                       }}
                     />
                   </div>

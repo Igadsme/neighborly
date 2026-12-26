@@ -803,6 +803,7 @@ export const api = {
             status: string
             confirmedCount: number
             capacity: number
+            requiresStaffVerification: boolean
             organizer: PublicUserCard
           } | null
         }>
@@ -811,7 +812,12 @@ export const api = {
       request<unknown>(`/missions/staff/${missionId}/moderate`, {
         method: "POST",
         body: JSON.stringify({ action, note })
-      })
+      }),
+    requireStaffVerification: (missionId: string, required: boolean) =>
+      request<{ missionId: string; requiresStaffVerification: boolean }>(
+        `/missions/staff/${missionId}/staff-verification`,
+        { method: "POST", body: JSON.stringify({ required }) }
+      )
   },
 
   borrow: {

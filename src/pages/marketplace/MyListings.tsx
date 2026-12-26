@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react"
 import { api, readStatus } from "../../api/client"
 import type { ApiListing } from "../../api/types"
-import { listingFromApi } from "../../lib/view"
+import { CONDITIONS, listingFromApi } from "../../lib/view"
 import { Alert, inputClass, primaryButton, ScreenTitle, secondaryButton } from "../../components/account-ui"
+import NeighborhoodSelect from "../../components/NeighborhoodSelect"
 import ImageManager from "../../components/listing/ImageManager"
 
 interface MyListingsProps {
@@ -224,6 +225,13 @@ function EditListing({ listing, onDone }: EditListingProps) {
   const [price, setPrice] = useState(
     listing.priceCents != null ? String(listing.priceCents / 100) : "",
   )
+  const [condition, setCondition] = useState(listing.condition ?? "")
+  const [neighborhood, setNeighborhood] = useState(listing.neighborhood ?? "")
+  const [handover, setHandover] = useState({
+    pickupAvailable: listing.pickupAvailable ?? false,
+    deliveryAvailable: listing.deliveryAvailable ?? false,
+    shippingAvailable: listing.shippingAvailable ?? false,
+  })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
@@ -252,6 +260,9 @@ function EditListing({ listing, onDone }: EditListingProps) {
         title: title.trim(),
         description: description.trim(),
         ...(parsed !== undefined ? { priceCents: Math.round(parsed * 100) } : {}),
+        ...(condition ? { condition } : {}),
+        ...(neighborhood && neighborhood !== listing.neighborhood ? { neighborhood } : {}),
+        ...handover,
       })
       setSaved(true)
       setTimeout(onDone, 400)
@@ -302,6 +313,60 @@ function EditListing({ listing, onDone }: EditListingProps) {
           />
         </div>
 
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <label htmlFor="edit-condition" className="block text-sm font-medium text-[#1B2A4A]">
+              Condition
+            </label>
+            <select
+              id="edit-condition"
+              value={condition}
+              onChange={event => setCondition(event.target.value)}
+              className={`${inputClass(null)} mt-1.5`}
+            >
+              {!condition && <option value="">Not set</option>}
+              {CONDITIONS.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="edit-neighborhood" className="block text-sm font-medium text-[#1B2A4A]">
+              Neighborhood
+            </label>
+            <NeighborhoodSelect
+              id="edit-neighborhood"
+              value={neighborhood}
+              onChange={setNeighborhood}
+              className={`${inputClass(null)} mt-1.5`}
+            />
+          </div>
+        </div>
+        <fieldset>
+          <legend className="text-sm font-medium text-[#1B2A4A]">How neighbors can get it</legend>
+          <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+            {(
+              [
+                ["pickupAvailable", "Pickup"],
+                ["deliveryAvailable", "Delivery"],
+                ["shippingAvailable", "Shipping"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex min-h-11 items-center gap-2 text-sm text-[#1B2A4A]">
+                <input
+                  type="checkbox"
+                  checked={handover[key]}
+                  onChange={event => setHandover(current => ({ ...current, [key]: event.target.checked }))}
+                  className="h-4 w-4 accent-[#2D6A4F]"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
         <ImageManager
           listingId={listing.id}
           initialImages={images}
@@ -322,6 +387,3 @@ function EditListing({ listing, onDone }: EditListingProps) {
     </section>
   )
 }
-
-export { viewerIdUnused as _viewerId }
-const viewerIdUnused = undefined
