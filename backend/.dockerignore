@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/coverage
+**/*.spec.ts
+**/.env
+**/.env.*
+**/._*
+**/.DS_Store
+**/*.tsbuildinfo
+test
+*.log

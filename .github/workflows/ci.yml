@@ -265,6 +265,17 @@ jobs:
       - name: Stop object-store containers
         if: always()
         run: docker compose --profile staging stop minio minio-init || true
+
+  # Builds compose.production.yml and starts it with NODE_ENV=production
+  # against throwaway PostgreSQL and Redis. It deploys nothing.
+  production-compose:
+    name: Production Compose build and boot
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/production-compose-smoke.sh
+
   frontend-qa:
     name: Frontend browser and accessibility QA
     runs-on: ubuntu-latest

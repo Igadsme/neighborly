@@ -56,6 +56,18 @@ describe('email senders', () => {
       })
     })
 
+    it('passes the idempotency key on and bounds the call with a timeout', async () => {
+      const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200 })
+      globalThis.fetch = fetchMock as unknown as typeof fetch
+
+      const sender = new ResendEmailSender('re_test_key_9f8e7d6c5b4a3', 'no-reply@example.com')
+      await sender.send({ to: 'member@example.com', subject: 'Hi', body: 'Hi', idempotencyKey: 'email-outbox/1' })
+
+      const init = fetchMock.mock.calls[0][1] as RequestInit
+      expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe('email-outbox/1')
+      expect(init.signal).toBeInstanceOf(AbortSignal)
+    })
+
     it('rejects when the provider rejects the message', async () => {
       globalThis.fetch = jest.fn().mockResolvedValue({ ok: false, status: 422 }) as unknown as typeof fetch
 

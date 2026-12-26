@@ -17,6 +17,15 @@ the provider accepts it. With `EMAIL_SENDER=outbox`, a message is written to
 `PROCESSING`), sent through the provider, and marked `DELIVERED` (or retried with
 backoff and marked `FAILED`).
 
+A claim is a five-minute lease. If the API is killed while it is sending, that
+message is picked up again when the lease ends, and rows claimed but never sent
+are not left behind because each row is claimed only when it is about to be
+sent. A message that is still unfinished after five attempts is marked
+`FAILED`. Each provider call carries an `Idempotency-Key` built from the outbox
+row id and gives up after 15 seconds, so a retry after a crash does not send a
+second copy while Resend remembers the key (24 hours). The notification outbox
+uses the same queue, `backend/src/events/outbox-queue.ts`.
+
 Verification and recovery links can therefore be read from the outbox:
 
 ```sql
@@ -96,5 +105,6 @@ Both are validated in `backend/src/common/config/env.validation.ts`.
 | Token generation, hashing, expiry, single use, replay refusal | Verified against real PostgreSQL |
 | End-to-end verification and reset through the local adapter | Verified |
 | Concurrent consumption and concurrent redemption | Verified, exactly one winner |
+| Recovery of emails and notifications after a crash | Verified against real PostgreSQL (`outbox-recovery.integration.spec.ts`) |
 | Outbox claim, delivery, `DELIVERED` / `FAILED` transitions, backoff | Verified via backend unit suites (`EmailOutboxWorker`) |
 | Real provider delivery | **UNVERIFIED — no provider key is configured yet** | The drainer is implemented; real delivery requires `RESEND_API_KEY` + `EMAIL_FROM` and a live Resend account, then a staging run. |

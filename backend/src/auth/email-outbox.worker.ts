@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
+import { OutboxTable, drainOutbox, dueOutboxRows } from '../events/outbox-queue'
 import { PrismaService } from '../prisma/prisma.service'
 import { EMAIL_DELIVERY, EmailSender } from './email-sender'
 
@@ -7,7 +8,9 @@ export interface OutboxEmailRow {
   toEmail: string
   subject: string
   body: string
+  status: string
   attempts: number
+  availableAt: Date
 }
 
 /**
@@ -18,14 +21,17 @@ export interface OutboxEmailRow {
  * not an in-process emitter. The app writes a verification or password-reset
  * email to the outbox in the same request that created the token, so a crash
  * between token creation and delivery can never lose the message. Delivery is
- * at-least-once via a conditional claim (`PENDING` -> `PROCESSING`), and a
- * failure schedules a retry with exponential backoff capped so a poison message
- * cannot spin forever.
+ * at-least-once: a claim (`PENDING` -> `PROCESSING`) is a lease, so a message
+ * whose worker was killed is picked up again once the lease ends, and a
+ * failure schedules a retry with capped exponential backoff. See
+ * `events/outbox-queue.ts`. The row id is passed to the provider as an
+ * idempotency key, so a resend after a crash does not reach the member twice.
  */
 @Injectable()
 export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EmailOutboxWorker.name)
   private running = false
+  private stopping = false
   private timer?: NodeJS.Timeout
   private readonly pollMs = Number(process.env.EMAIL_OUTBOX_POLL_MS ?? 5_000)
 
@@ -48,6 +54,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleDestroy() {
+    this.stopping = true
     if (this.timer) clearInterval(this.timer)
   }
 
@@ -67,63 +74,48 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Claims and delivers a batch. Safe to call concurrently: claiming uses a
-   * conditional update, so two workers cannot take the same rows.
+   * Delivers up to `limit` due messages. Safe to call concurrently: claiming
+   * uses a conditional update, so two workers cannot take the same row.
    */
   async drain(limit = 50): Promise<number> {
     if (this.running) return 0
     this.running = true
     try {
-      const claimed = await this.claim(limit)
-      for (const row of claimed) {
-        try {
-          await this.sender.send({ to: row.toEmail, subject: row.subject, body: row.body })
-          await this.prisma.emailOutbox.update({
-            where: { id: row.id },
-            data: { status: 'DELIVERED', processedAt: new Date(), attempts: { increment: 1 } }
-          })
-        } catch (error) {
-          const attempts = row.attempts + 1
-          // Exponential backoff, capped, so a poison message cannot spin.
-          const backoffMinutes = Math.min(60, 2 ** Math.min(attempts, 6))
-          await this.prisma.emailOutbox.update({
-            where: { id: row.id },
-            data: {
-              status: attempts >= 5 ? 'FAILED' : 'PENDING',
-              attempts,
-              availableAt: new Date(Date.now() + backoffMinutes * 60_000),
-              lastError: String(error).slice(0, 500)
-            }
-          })
-          this.logger.error(`email "${row.subject}" failed on attempt ${attempts}`, error as Error)
-        }
-      }
-      return claimed.length
+      return await drainOutbox<OutboxEmailRow>({
+        table: this.table,
+        limit,
+        handle: row =>
+          this.sender.send({
+            to: row.toEmail,
+            subject: row.subject,
+            body: row.body,
+            idempotencyKey: `email-outbox/${row.id}`
+          }),
+        onFailure: (row, attempts, error) =>
+          this.logger.error(`email "${row.subject}" failed on attempt ${attempts}`, error as Error),
+        shouldStop: () => this.stopping
+      })
     } finally {
       this.running = false
     }
   }
 
-  /**
-   * Selects candidates then claims each with a conditional update. The
-   * `status: 'PENDING'` predicate is what makes concurrent workers safe.
-   */
-  private async claim(limit: number) {
-    const candidates = await this.prisma.emailOutbox.findMany({
-      where: { status: 'PENDING', availableAt: { lte: new Date() } },
-      orderBy: { createdAt: 'asc' },
-      take: limit,
-      select: { id: true, toEmail: true, subject: true, body: true, attempts: true }
-    })
-
-    const claimed: OutboxEmailRow[] = []
-    for (const row of candidates) {
-      const result = await this.prisma.emailOutbox.updateMany({
-        where: { id: row.id, status: 'PENDING' },
-        data: { status: 'PROCESSING' }
-      })
-      if (result.count === 1) claimed.push(row)
-    }
-    return claimed
+  private readonly table: OutboxTable<OutboxEmailRow> = {
+    findDue: (now, limit) =>
+      this.prisma.emailOutbox.findMany({
+        where: dueOutboxRows(now),
+        orderBy: { createdAt: 'asc' },
+        take: limit,
+        select: {
+          id: true,
+          toEmail: true,
+          subject: true,
+          body: true,
+          status: true,
+          attempts: true,
+          availableAt: true
+        }
+      }),
+    updateMany: args => this.prisma.emailOutbox.updateMany(args)
   }
 }

@@ -1,9 +1,17 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { audit } from '../common/logger'
 import { PrismaService } from '../prisma/prisma.service'
 import { MessagingGateway } from '../messaging/messaging.gateway'
 import { DOMAIN_EVENTS } from '../events/domain-events'
+import { OutboxRow, OutboxTable, drainOutbox, dueOutboxRows } from '../events/outbox-queue'
+
+interface DomainEventRow extends OutboxRow {
+  type: string
+  payload: Prisma.JsonValue
+  actorId: string | null
+  dedupeKey: string | null
+}
 
 export interface NotificationIntent {
   userId: string
@@ -96,79 +104,66 @@ export interface PreferenceFlags {
  * The design point is that this is a **poller over durable rows**, not an
  * in-process event emitter. A crash between the business commit and the
  * notification cannot lose the event, because the event row committed with
- * the business row. Processing is at-least-once, and the unique
+ * the business row. A crash while an event is being processed cannot lose it
+ * either, because a claim is a lease that runs out (`events/outbox-queue.ts`).
+ * Processing is at-least-once, and the unique
  * `dedupeKey` on `Notification` makes it idempotent, so a redelivery is a
  * no-op rather than a duplicate.
  */
 @Injectable()
-export class NotificationWorker {
+export class NotificationWorker implements OnModuleDestroy {
   private readonly logger = new Logger(NotificationWorker.name)
   private running = false
+  private stopping = false
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: MessagingGateway
   ) {}
 
+  onModuleDestroy() {
+    this.stopping = true
+  }
+
   /**
-   * Claims and processes a batch. Safe to call concurrently: claiming uses a
-   * conditional update, so two workers cannot take the same rows.
+   * Processes up to `limit` due events. Safe to call concurrently: claiming
+   * uses a conditional update, so two workers cannot take the same row.
    */
   async drain(limit = 50): Promise<number> {
     if (this.running) return 0
     this.running = true
     try {
-      const claimed = await this.claim(limit)
-      for (const row of claimed) {
-        try {
-          await this.process(row)
-          await this.prisma.domainEventOutbox.update({
-            where: { id: row.id },
-            data: { status: 'DELIVERED', processedAt: new Date(), attempts: { increment: 1 } }
-          })
-        } catch (error) {
-          const attempts = row.attempts + 1
-          // Exponential backoff, capped, so a poison event cannot spin.
-          const backoffMinutes = Math.min(60, 2 ** Math.min(attempts, 6))
-          await this.prisma.domainEventOutbox.update({
-            where: { id: row.id },
-            data: {
-              status: attempts >= 5 ? 'FAILED' : 'PENDING',
-              attempts,
-              availableAt: new Date(Date.now() + backoffMinutes * 60_000),
-              lastError: String(error).slice(0, 500)
-            }
-          })
-          this.logger.error(`event ${row.type} failed on attempt ${attempts}`, error as Error)
-        }
-      }
-      return claimed.length
+      return await drainOutbox<DomainEventRow>({
+        table: this.table,
+        limit,
+        handle: row => this.process(row),
+        onFailure: (row, attempts, error) =>
+          this.logger.error(`event ${row.type} failed on attempt ${attempts}`, error as Error),
+        shouldStop: () => this.stopping
+      })
     } finally {
       this.running = false
     }
   }
 
-  /**
-   * Selects candidates then claims each with a conditional update. The
-   * `status: 'PENDING'` predicate is what makes concurrent workers safe.
-   */
-  private async claim(limit: number) {
-    const candidates = await this.prisma.domainEventOutbox.findMany({
-      where: { status: 'PENDING', availableAt: { lte: new Date() } },
-      orderBy: { createdAt: 'asc' },
-      take: limit,
-      select: { id: true, type: true, payload: true, actorId: true, dedupeKey: true, attempts: true }
-    })
-
-    const claimed: typeof candidates = []
-    for (const row of candidates) {
-      const result = await this.prisma.domainEventOutbox.updateMany({
-        where: { id: row.id, status: 'PENDING' },
-        data: { status: 'PROCESSING' }
-      })
-      if (result.count === 1) claimed.push(row)
-    }
-    return claimed
+  private readonly table: OutboxTable<DomainEventRow> = {
+    findDue: (now, limit) =>
+      this.prisma.domainEventOutbox.findMany({
+        where: dueOutboxRows(now),
+        orderBy: { createdAt: 'asc' },
+        take: limit,
+        select: {
+          id: true,
+          type: true,
+          payload: true,
+          actorId: true,
+          dedupeKey: true,
+          status: true,
+          attempts: true,
+          availableAt: true
+        }
+      }),
+    updateMany: args => this.prisma.domainEventOutbox.updateMany(args)
   }
 
   private async process(row: {

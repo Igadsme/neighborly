@@ -148,6 +148,7 @@ function specs(): string[] {
 function disableBackgroundSweeps() {
   for (const key of [
     'NOTIFICATION_POLL_MS',
+    'EMAIL_OUTBOX_POLL_MS',
     'SAVED_SEARCH_POLL_MS',
     'BORROW_OVERDUE_POLL_MS',
     'REVIEW_PUBLISH_POLL_MS',

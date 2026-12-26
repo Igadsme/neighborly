@@ -1,3 +1,4 @@
+import { OUTBOX_LEASE_MS } from '../events/outbox-queue'
 import { EmailOutboxWorker, OutboxEmailRow } from './email-outbox.worker'
 import { EmailSender } from './email-sender'
 import { PrismaService } from '../prisma/prisma.service'
@@ -5,9 +6,9 @@ import { PrismaService } from '../prisma/prisma.service'
 describe('EmailOutboxWorker', () => {
   const findMany = jest.fn()
   const updateMany = jest.fn()
-  const update = jest.fn()
   const senderSend = jest.fn()
   const sender = { send: senderSend } as unknown as EmailSender
+  const availableAt = new Date('2026-01-01T00:00:00.000Z')
 
   function row(overrides: Partial<OutboxEmailRow> = {}): OutboxEmailRow {
     return {
@@ -15,52 +16,103 @@ describe('EmailOutboxWorker', () => {
       toEmail: 'member@example.com',
       subject: 'Verify your email',
       body: 'Verify: https://app.example.test/?verify=token',
+      status: 'PENDING',
       attempts: 0,
+      availableAt,
       ...overrides
     }
   }
 
   function prisma() {
-    return { emailOutbox: { findMany, updateMany, update } } as unknown as PrismaService
+    return { emailOutbox: { findMany, updateMany } } as unknown as PrismaService
+  }
+
+  /** The claim is the first write and the outcome is the second. */
+  function write(index: number) {
+    return updateMany.mock.calls[index][0] as {
+      where: { id: string; status: string; availableAt: Date }
+      data: { status: string; attempts?: number; availableAt: Date }
+    }
   }
 
   beforeEach(() => {
     jest.clearAllMocks()
     senderSend.mockReset()
     senderSend.mockResolvedValue(undefined)
-    update.mockResolvedValue({})
+    updateMany.mockReset()
     updateMany.mockResolvedValue({ count: 1 })
   })
 
   it('delivers a claimed outbox row through the provider and marks it delivered', async () => {
     findMany.mockResolvedValue([row()])
     const worker = new EmailOutboxWorker(prisma(), sender)
+    const before = Date.now()
 
     await expect(worker.drain(10)).resolves.toBe(1)
 
-    expect(findMany).toHaveBeenCalledWith({
-      where: { status: 'PENDING', availableAt: { lte: expect.any(Date) } },
-      orderBy: { createdAt: 'asc' },
-      take: 10,
-      select: { id: true, toEmail: true, subject: true, body: true, attempts: true }
+    // Due rows include claims whose lease ran out, not only PENDING ones.
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: { in: ['PENDING', 'PROCESSING'] }, availableAt: { lte: expect.any(Date) } },
+        orderBy: { createdAt: 'asc' },
+        take: 10
+      })
+    )
+    const claim = write(0)
+    expect(claim).toEqual({
+      where: { id: 'email-1', status: 'PENDING', availableAt },
+      data: { status: 'PROCESSING', attempts: 1, availableAt: expect.any(Date) }
     })
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { id: 'email-1', status: 'PENDING' },
-      data: { status: 'PROCESSING' }
-    })
+    expect(claim.data.availableAt.getTime()).toBeGreaterThanOrEqual(before + OUTBOX_LEASE_MS)
     expect(senderSend).toHaveBeenCalledWith({
       to: 'member@example.com',
       subject: 'Verify your email',
-      body: 'Verify: https://app.example.test/?verify=token'
+      body: 'Verify: https://app.example.test/?verify=token',
+      idempotencyKey: 'email-outbox/email-1'
     })
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'email-1' },
+    // Only the holder of this exact lease may record the outcome.
+    expect(write(1)).toEqual({
+      where: { id: 'email-1', status: 'PROCESSING', availableAt: claim.data.availableAt },
       data: {
         status: 'DELIVERED',
         processedAt: expect.any(Date),
-        attempts: { increment: 1 }
+        availableAt: expect.any(Date),
+        lastError: null
       }
     })
+  })
+
+  it('claims each row only when it is about to be sent', async () => {
+    findMany.mockResolvedValue([row(), row({ id: 'email-2' })])
+    const claimedAtSend: number[] = []
+    senderSend.mockImplementation(async () => {
+      claimedAtSend.push(updateMany.mock.calls.filter(([arg]) => arg.data.status === 'PROCESSING').length)
+    })
+    await expect(new EmailOutboxWorker(prisma(), sender).drain(10)).resolves.toBe(2)
+    expect(claimedAtSend).toEqual([1, 2])
+  })
+
+  it('does not send a row another worker claimed first', async () => {
+    findMany.mockResolvedValue([row()])
+    updateMany.mockResolvedValue({ count: 0 })
+    await expect(new EmailOutboxWorker(prisma(), sender).drain(10)).resolves.toBe(0)
+    expect(senderSend).not.toHaveBeenCalled()
+  })
+
+  it('takes on no new row once shutdown starts', async () => {
+    findMany.mockResolvedValue([row(), row({ id: 'email-2' })])
+    const worker = new EmailOutboxWorker(prisma(), sender)
+    senderSend.mockImplementation(async () => worker.onModuleDestroy())
+    await expect(worker.drain(10)).resolves.toBe(1)
+    expect(senderSend).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not count a sent email as failed when recording the delivery fails', async () => {
+    findMany.mockResolvedValue([row()])
+    updateMany.mockResolvedValueOnce({ count: 1 }).mockRejectedValueOnce(new Error('database down'))
+    await expect(new EmailOutboxWorker(prisma(), sender).drain(10)).rejects.toThrow('database down')
+    // No write puts it back to PENDING, which would send it again shortly.
+    expect(updateMany).toHaveBeenCalledTimes(2)
   })
 
   it('marks a failed delivery PENDING with exponential backoff and retries later', async () => {
@@ -70,20 +122,16 @@ describe('EmailOutboxWorker', () => {
 
     await expect(worker.drain(10)).resolves.toBe(1)
 
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'email-1' },
-      data: {
-        status: 'PENDING',
-        attempts: 2,
-        availableAt: expect.any(Date),
-        lastError: 'Error: provider unavailable'
-      }
+    expect(write(0).data.attempts).toBe(2)
+    expect(write(1).data).toEqual({
+      status: 'PENDING',
+      availableAt: expect.any(Date),
+      lastError: 'Error: provider unavailable'
     })
-    const updateArg = update.mock.calls[0][0] as { data: { availableAt: Date } }
-    const backoffMs = updateArg.data.availableAt.getTime() - Date.now()
+    const backoffMs = write(1).data.availableAt.getTime() - Date.now()
     // Exponential backoff: 2 ** attempts minutes, capped at 60.
-    expect(backoffMs).toBeGreaterThan(0)
-    expect(backoffMs).toBeLessThanOrEqual(60 * 60 * 1000)
+    expect(backoffMs).toBeGreaterThan(3 * 60_000)
+    expect(backoffMs).toBeLessThanOrEqual(4 * 60_000)
   })
 
   it('marks a delivery FAILED once attempts reach the retry ceiling', async () => {
@@ -93,15 +141,8 @@ describe('EmailOutboxWorker', () => {
 
     await expect(worker.drain(10)).resolves.toBe(1)
 
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'email-1' },
-      data: {
-        status: 'FAILED',
-        attempts: 5,
-        availableAt: expect.any(Date),
-        lastError: 'Error: provider unavailable'
-      }
-    })
+    expect(write(0).data.attempts).toBe(5)
+    expect(write(1).data).toMatchObject({ status: 'FAILED', lastError: 'Error: provider unavailable' })
   })
 
   it('does nothing when the outbox has no claimable rows', async () => {
