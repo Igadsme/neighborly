@@ -69,8 +69,7 @@ const publicListingSelect = {
   updatedAt: true,
   deletedAt: true,
   category: true,
-  seller: publicSeller,
-  _count: { select: { favorites: true } }
+  seller: publicSeller
 } satisfies Prisma.ListingSelect
 
 const listingWithImages = {
@@ -89,13 +88,13 @@ function approximate(lat: number, lng: number) {
 }
 
 type PresentableListing = {
+  id: string
   images?: Array<{ id: string; objectKey: string; sortOrder: number }>
   seller?: {
     id: string
     emailVerifiedAt?: Date | null
     passportPrivacy?: { showTrustSignals: boolean } | null
   } | null
-  _count?: { favorites: number }
 }
 
 @Injectable()
@@ -681,13 +680,16 @@ export class ListingsService {
    * public rating, whether their email is confirmed, and how many people saved it.
    */
   private async present<T extends PresentableListing>(listings: T[]) {
-    const ratings = await ratingsForOwners(this.prisma, listings.map(listing => listing.seller?.id ?? ''))
-    return listings.map(({ _count, seller, images, ...listing }) => {
+    const [ratings, saves] = await Promise.all([
+      ratingsForOwners(this.prisma, listings.map(listing => listing.seller?.id ?? '')),
+      this.saveCounts(listings.map(listing => listing.id))
+    ])
+    return listings.map(({ seller, images, ...listing }) => {
       const { emailVerifiedAt, passportPrivacy, ...person } = seller ?? {}
       return {
         ...listing,
         images: (images ?? []).map(image => ({ ...image, url: mediaUrl(image) })),
-        savedCount: _count?.favorites ?? 0,
+        savedCount: saves.get(listing.id) ?? 0,
         seller: {
           ...person,
           ...publicRating(ratings, seller?.id),
@@ -695,6 +697,20 @@ export class ListingsService {
         }
       }
     })
+  }
+
+  /**
+   * How many people saved each listing on this page. A `_count` in the select
+   * would add up every favorite in the database on every read.
+   */
+  private async saveCounts(listingIds: string[]) {
+    if (listingIds.length === 0) return new Map<string, number>()
+    const rows = await this.prisma.favorite.groupBy({
+      by: ['listingId'],
+      where: { listingId: { in: listingIds } },
+      _count: { _all: true }
+    })
+    return new Map(rows.map(row => [row.listingId, row._count._all]))
   }
 
   private imagesOf(listingId: string) {

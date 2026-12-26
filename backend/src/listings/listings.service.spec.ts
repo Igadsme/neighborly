@@ -58,7 +58,7 @@ describe('ListingsService public reads', () => {
   it('selects a public seller card for listing detail', async () => {
     const findFirst = jest.fn().mockResolvedValue({ id: 'listing-1' })
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst }, favorite: { groupBy: async () => [] } } }]
     }).compile()
 
     const detail = await moduleRef.get(ListingsService).get('listing-1')
@@ -94,7 +94,7 @@ describe('ListingsService public reads', () => {
       return null
     })
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst }, favorite: { groupBy: async () => [] } } }]
     }).compile()
 
     await expect(moduleRef.get(ListingsService).get('listing-1')).rejects.toBeInstanceOf(NotFoundException)
@@ -112,7 +112,7 @@ describe('ListingsService public reads', () => {
     }
     const findFirst = jest.fn().mockResolvedValue(paused)
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst }, favorite: { groupBy: async () => [] } } }]
     }).compile()
 
     const detail = await moduleRef.get(ListingsService).getForOwner('user-1', 'listing-1')
@@ -185,7 +185,7 @@ describe('ListingsService public reads', () => {
   it('rejects an out-of-range viewer coordinate on the detail read', async () => {
     const findFirst = jest.fn()
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst }, favorite: { groupBy: async () => [] } } }]
     }).compile()
 
     await expect(moduleRef.get(ListingsService).get('listing-1', { latitude: 91, longitude: 0 })).rejects.toBeInstanceOf(BadRequestException)

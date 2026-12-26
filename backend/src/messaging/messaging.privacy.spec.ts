@@ -8,7 +8,8 @@ describe('MessagingService privacy', () => {
   const prisma = {
     conversation: { findMany: jest.fn() },
     conversationParticipant: { findUnique: jest.fn(), findMany: jest.fn() },
-    message: { findMany: jest.fn() }
+    message: { findMany: jest.fn() },
+    $queryRaw: jest.fn()
   }
   let service: MessagingService
 
@@ -29,9 +30,11 @@ describe('MessagingService privacy', () => {
     prisma.conversation.findMany.mockResolvedValue([
       {
         id: 'thread-1',
-        participants: [{ userId: 'user-2', user: { id: 'user-2', email: 'secret@example.com', passwordHash: 'hash' } }],
-        messages: [{ id: 'message-1', body: 'secret insult', hiddenAt: new Date(), senderId: 'user-2', conversationId: 'thread-1', createdAt: new Date() }]
+        participants: [{ userId: 'user-2', user: { id: 'user-2', email: 'secret@example.com', passwordHash: 'hash' } }]
       }
+    ])
+    prisma.$queryRaw.mockResolvedValue([
+      { id: 'message-1', body: 'secret insult', hiddenAt: new Date(), senderId: 'user-2', conversationId: 'thread-1', createdAt: new Date() }
     ])
 
     const [thread] = await service.listConversations('user-1')

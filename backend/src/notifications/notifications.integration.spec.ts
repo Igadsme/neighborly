@@ -105,13 +105,16 @@ describe('Messaging and notifications against real PostgreSQL', () => {
 
     await messaging.sendMessage(a, first, 'One')
     await messaging.sendMessage(a, second, 'Two')
-    await messaging.sendMessage(a, second, 'Three')
+    const newest = await messaging.sendMessage(a, second, 'Three')
 
     expect(await messaging.unreadTotals(b)).toEqual({ messages: 3 })
 
     const list = await messaging.listConversations(b)
     const counts = list.map(row => row.unreadCount).sort((x, y) => x - y)
     expect(counts).toEqual([1, 2])
+    // Each thread previews its own newest message and nothing older.
+    expect(Object.fromEntries(list.map(row => [row.id, row.messages.map(message => message.body)]))).toEqual({ [first]: ['One'], [second]: ['Three'] })
+    expect(list.find(row => row.id === second)?.messages[0].createdAt).toEqual(newest.createdAt)
   })
 
   it('refuses to read or send in a conversation the caller is not part of', async () => {
