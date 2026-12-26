@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
 import { CreateHousingDto, ListHousingQuery, UpdateHousingDto } from './dto'
@@ -38,7 +39,7 @@ export class HousingController {
 
   @Post()
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async create(@Req() request: AuthenticatedRequest, @Body() input: CreateHousingDto) {
     await enforceRateLimit('housing', request.user.id)
     return this.housing.create(request.user.id, input)

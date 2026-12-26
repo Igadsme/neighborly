@@ -8,6 +8,7 @@ import {
 import { ListingStatus, Prisma } from '@prisma/client'
 import { activeAccountWhere } from '../common/active-account'
 import { assertGeoQuery, distanceMiles, ilikeContains, milesFrom, orderByIds, pageWithinRadius, round1, toNumber } from '../common/geo-search'
+import { assertNotHiddenByStaff } from '../common/moderation-hold'
 import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { membersRatedAtLeast, publicRating, ratingsForOwners } from '../common/public-rating'
 import { publicUserSelect } from '../common/public-user.select'
@@ -23,6 +24,7 @@ import {
   MAX_LISTING_IMAGES,
   MyListingsQuery,
   ReorderImagesDto,
+  SaveListingDraftDto,
   SaveSearchDto,
   UpdateListingDto,
   UpdateSavedSearchDto
@@ -190,7 +192,7 @@ export class ListingsService {
     return this.persist(sellerId, input, 'PUBLISHED')
   }
 
-  saveDraft(sellerId: string, input: Partial<CreateListingDto>) {
+  saveDraft(sellerId: string, input: SaveListingDraftDto) {
     return this.persist(sellerId, input, 'DRAFT')
   }
 
@@ -200,12 +202,10 @@ export class ListingsService {
     if (listing.status === 'PUBLISHED') return listing
     if (listing.status === 'ARCHIVED') {
       // Restoring an archived listing is the same transition as publishing.
-      return this.prisma.listing.update({ where: { id }, data: { status: 'PUBLISHED', deletedAt: null } })
+      return this.republish(listing)
     }
     if (listing.status !== 'DRAFT') throw new ConflictException('Only a draft can be published')
-    if (listing.title.trim().length < 3 || listing.description.trim().length < 10) {
-      throw new BadRequestException('Add a title and description before publishing.')
-    }
+    assertComplete(listing)
     return this.prisma.$transaction(async tx => {
       const published = await tx.listing.update({ where: { id }, data: { status: 'PUBLISHED', deletedAt: null } })
       await this.tellFollowers(tx, published)
@@ -318,7 +318,14 @@ export class ListingsService {
   async restore(userId: string, id: string) {
     const listing = await this.ownedListing(userId, id)
     if (listing.status !== 'ARCHIVED') throw new ConflictException('Only an archived listing can be restored')
-    return this.prisma.listing.update({ where: { id }, data: { status: 'PUBLISHED', deletedAt: null } })
+    return this.republish(listing)
+  }
+
+  private async republish(listing: { id: string; title: string; description: string }) {
+    await assertNotHiddenByStaff(this.prisma, listing.id)
+    // An archived draft was never checked, so it is checked here.
+    assertComplete(listing)
+    return this.prisma.listing.update({ where: { id: listing.id }, data: { status: 'PUBLISHED', deletedAt: null } })
   }
 
   /**
@@ -354,6 +361,8 @@ export class ListingsService {
     const listing = await this.ownedListing(userId, id)
     assertNotReserved(listing)
     if (listing.status === 'SOLD') return listing
+    // Sold listings are public too.
+    if (listing.status === 'ARCHIVED') await assertNotHiddenByStaff(this.prisma, id)
     if (listing.status !== 'PUBLISHED' && listing.status !== 'ARCHIVED') {
       throw new ConflictException('Only a published or paused listing can be marked sold')
     }
@@ -761,6 +770,12 @@ function priceAt(history: Array<{ priceCents: number | null; createdAt: Date }>,
 function mediaUrl(image: { objectKey: string }) {
   const [, listingId, file] = image.objectKey.split('/')
   return listingId && file ? `/api/v1/media/listings/${listingId}/${file}` : ''
+}
+
+function assertComplete(listing: { title: string; description: string }) {
+  if (listing.title.trim().length < 3 || listing.description.trim().length < 10) {
+    throw new BadRequestException('Add a title and description before publishing.')
+  }
 }
 
 /** An accepted offer holds the item until that exchange is finished or cancelled. */

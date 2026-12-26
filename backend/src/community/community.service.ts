@@ -307,7 +307,8 @@ export class CommunityService {
   }
 
   async toggleRsvp(userId: string, eventId: string) {
-    await this.getEvent(eventId)
+    const { organizer } = await this.getEvent(eventId)
+    await assertNotBlocked(this.prisma, userId, organizer.id)
     const where = { eventId_userId: { eventId, userId } }
     const existing = await this.prisma.communityEventRsvp.findUnique({ where })
     if (existing) await this.prisma.communityEventRsvp.delete({ where })
@@ -427,6 +428,9 @@ export class CommunityService {
   }
 
   async claimGiveaway(userId: string, id: string) {
+    const giveaway = await this.prisma.giveaway.findUnique({ where: { id }, select: { authorId: true } })
+    if (giveaway?.authorId === userId) throw new BadRequestException('You cannot claim your own giveaway')
+    if (giveaway) await assertNotBlocked(this.prisma, userId, giveaway.authorId)
     const updated = await this.prisma.giveaway.updateMany({
       where: { id, claimed: false, ...published, author: activeAccountWhere },
       data: { claimed: true, claimedById: userId }

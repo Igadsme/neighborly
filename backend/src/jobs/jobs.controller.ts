@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
 import { ApplyJobDto, CreateJobDto, ListJobsQuery, UpdateJobDto } from './dto'
@@ -51,7 +52,7 @@ export class JobsController {
 
   @Post()
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async create(@Req() request: AuthenticatedRequest, @Body() input: CreateJobDto) {
     await enforceRateLimit('jobs', request.user.id)
     return this.jobs.create(request.user.id, input)
@@ -59,7 +60,7 @@ export class JobsController {
 
   @Post(':id/apply')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async apply(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: ApplyJobDto) {
     await enforceRateLimit('jobs', request.user.id)
     return this.jobs.apply(request.user.id, id, input)

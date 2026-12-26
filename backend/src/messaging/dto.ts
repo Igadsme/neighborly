@@ -1,5 +1,5 @@
-import { Transform } from 'class-transformer'
-import { IsOptional, IsString, IsUUID, MinLength } from 'class-validator'
+import { Transform, Type } from 'class-transformer'
+import { IsInt, IsOptional, IsString, IsUUID, Max, Min, MinLength } from 'class-validator'
 
 export class SendMessageDto {
   @IsString()
@@ -20,4 +20,18 @@ export class CreateConversationDto {
   @IsOptional()
   @IsUUID()
   listingId?: string
+}
+
+export class ListMessagesQuery {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number
+
+  /** The oldest message the caller already has. */
+  @IsOptional()
+  @IsUUID()
+  before?: string
 }

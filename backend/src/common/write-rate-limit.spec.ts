@@ -71,7 +71,8 @@ describe('write routes use named rate limits', () => {
                 id: args?.where?.id ?? userId,
                 email: 'ada@example.com',
                 status: 'ACTIVE',
-                deletedAt: null
+                deletedAt: null,
+                emailVerifiedAt: new Date()
               })
             }
           }

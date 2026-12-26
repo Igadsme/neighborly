@@ -247,7 +247,7 @@ describe('ListingsService owner actions', () => {
 
   function serviceWith(listingRow: typeof listing | null, update = jest.fn(async ({ data }: { data: object }) => ({ ...listingRow, ...data }))) {
     const findUnique = jest.fn().mockResolvedValue(listingRow)
-    const prisma = { listing: { findUnique, update, findMany: jest.fn(), groupBy: jest.fn() } }
+    const prisma = { listing: { findUnique, update, findMany: jest.fn(), groupBy: jest.fn() }, moderationAction: { findFirst: jest.fn(async () => null) } }
     return Test.createTestingModule({
       providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: prisma }]
     })

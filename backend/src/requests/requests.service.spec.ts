@@ -141,6 +141,7 @@ describe('RequestsService accept path', () => {
     return {
       requestOffer: client.requestOffer,
       blockedUser: { findFirst: async () => null },
+      user: { findUnique: async () => ({ status: 'ACTIVE', deletedAt: null }) },
       // A failed transaction leaves the offer as it was, as the database would.
       $transaction: async (work: (tx: typeof client) => Promise<unknown>) => {
         const before = state.offers.map(row => ({ ...row }))

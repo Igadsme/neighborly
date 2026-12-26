@@ -45,6 +45,23 @@ describe('enforceRateLimit', () => {
     warn.mockRestore()
   })
 
+  it('repairs a counter that lost its expiry, so nobody is locked out for good', async () => {
+    const pexpire = jest.fn(async () => 1)
+    setRateLimitClientForTests({ incr: async () => 7, pexpire, pttl: async () => -1 })
+    await expect(enforceRateLimit('authLogin', '203.0.113.8')).rejects.toMatchObject({ status: 429 })
+    expect(pexpire).toHaveBeenCalledWith('authLogin:203.0.113.8', 15 * 60 * 1000)
+  })
+
+  it('limits guesses against one account from many addresses', async () => {
+    process.env.RATE_LIMIT_AUTH_LOGIN_ACCOUNT = '3'
+    try {
+      for (let attempt = 0; attempt < 3; attempt += 1) await enforceRateLimit('authLoginAccount', 'same-account')
+      await expect(enforceRateLimit('authLoginAccount', 'same-account')).rejects.toMatchObject({ status: 429 })
+    } finally {
+      delete process.env.RATE_LIMIT_AUTH_LOGIN_ACCOUNT
+    }
+  })
+
   it('ignores X-Forwarded-For unless TRUST_PROXY=1', () => {
     const previous = process.env.TRUST_PROXY
     delete process.env.TRUST_PROXY

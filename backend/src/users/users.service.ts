@@ -87,6 +87,7 @@ export class UsersService {
       select: {
         id: true,
         createdAt: true,
+        passportPrivacy: true,
         profile: {
           select: {
             displayName: true,
@@ -110,18 +111,21 @@ export class UsersService {
       })
     ])
     const { rating, reviewCount } = publicRating(ratings, userId)
+    const privacy = user.passportPrivacy
     return {
       id: user.id,
       displayName: user.profile.displayName,
       firstName: user.profile.firstName,
-      lastName: user.profile.lastName,
+      // Strangers get an initial. The full name stays with the account.
+      lastName: user.profile.lastName ? `${user.profile.lastName.charAt(0).toUpperCase()}.` : '',
       bio: user.profile.bio,
-      neighborhood: user.profile.neighborhood,
-      city: user.profile.city,
-      memberSince: user.createdAt,
-      emailVerified: user.profile.emailVerified,
-      ratingAverage: rating,
-      reviewCount,
+      // The same choices the passport follows, so one screen cannot undo the other.
+      neighborhood: privacy?.showNeighborhood === false ? null : user.profile.neighborhood,
+      city: privacy?.showCity === false ? null : user.profile.city,
+      memberSince: privacy?.showTenure === false ? null : user.createdAt,
+      emailVerified: user.profile.emailVerified && privacy?.showTrustSignals !== false,
+      ratingAverage: privacy?.showRatings === false ? null : rating,
+      reviewCount: privacy?.showRatings === false ? 0 : reviewCount,
       soldCount
     }
   }

@@ -55,6 +55,14 @@ describe('Account lifecycle against real PostgreSQL', () => {
     })
   }
 
+  /** Moves rotated sessions past the short window that tolerates two tabs refreshing together. */
+  async function ageRotatedSessions(userId: string) {
+    await prisma.refreshSession.updateMany({
+      where: { userId, revokedAt: { not: null } },
+      data: { revokedAt: new Date(Date.now() - 60_000) }
+    })
+  }
+
   function lastEmailTo(to: string) {
     return prisma.emailOutbox.findFirst({ where: { toEmail: to }, orderBy: { createdAt: 'desc' } })
   }
@@ -127,6 +135,23 @@ describe('Account lifecycle against real PostgreSQL', () => {
     expect(user?.profile?.emailVerified).toBe(true)
 
     await expect(auth.verifyEmail(token!)).rejects.toThrow('already been used')
+  })
+
+  it('never verifies an account through an address that is not its own', async () => {
+    const result = await createUser('verify-foreign')
+    const stranger = `stranger-${randomUUID()}@example.com`
+    await auth.requestVerification(result.user.id, stranger).catch(() => undefined)
+    expect(await lastEmailTo(stranger)).toBeNull()
+
+    // A token issued for another address (as the old code allowed) is refused too.
+    const forged = `forged-${randomUUID()}`
+    await prisma.emailVerificationToken.create({
+      data: { userId: result.user.id, email: stranger, tokenHash: hashToken(forged), expiresAt: new Date(Date.now() + 60_000) }
+    })
+    await expect(auth.verifyEmail(forged)).rejects.toBeInstanceOf(BadRequestException)
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: result.user.id } })
+    expect(user.emailVerifiedAt).toBeNull()
+    expect(user.email).toBe(result.user.email)
   })
 
   it('rejects an unknown and an expired verification token', async () => {
@@ -269,13 +294,16 @@ describe('Account lifecycle against real PostgreSQL', () => {
     const second = await auth.refresh(first.refreshToken)
     expect(second.refreshToken).not.toBe(first.refreshToken)
     expect(second.accessToken).toBeTruthy()
-    // Replaying the original cookie is theft, which ends the family.
+    // Replaying the original cookie later is theft, which ends the family.
+    await ageRotatedSessions(result.user.id)
     await expect(auth.refresh(result.refreshToken)).rejects.toBeInstanceOf(UnauthorizedException)
+    await expect(auth.refresh(second.refreshToken)).rejects.toBeInstanceOf(UnauthorizedException)
   })
 
-  it('revokes the whole family when a rotated token is replayed', async () => {
+  it('revokes the whole family when a rotated token is replayed after the grace window', async () => {
     const result = await createUser('reuse')
     const rotated = await auth.refresh(result.refreshToken)
+    await ageRotatedSessions(result.user.id)
     await expect(auth.refresh(result.refreshToken)).rejects.toBeInstanceOf(UnauthorizedException)
     // The legitimate holder is signed out too: that is the reuse response.
     await expect(auth.refresh(rotated.refreshToken)).rejects.toBeInstanceOf(UnauthorizedException)
@@ -283,17 +311,24 @@ describe('Account lifecycle against real PostgreSQL', () => {
     expect(live).toBe(0)
   })
 
-  it('lets only one of two concurrent refreshes win and blocks the loser family', async () => {
+  it('keeps both tabs signed in when they refresh with the same cookie at once', async () => {
     const result = await createUser('refresh-race')
-    const outcomes = await Promise.allSettled([
-      auth.refresh(result.refreshToken),
-      auth.refresh(result.refreshToken)
-    ])
-    const fulfilled = outcomes.filter(o => o.status === 'fulfilled')
-    expect(fulfilled.length).toBe(1)
-    const winner = (fulfilled[0] as PromiseFulfilledResult<{ refreshToken: string }>).value
-    // The loser is treated as reuse, so the winner's session is revoked too.
-    await expect(auth.refresh(winner.refreshToken)).rejects.toBeInstanceOf(UnauthorizedException)
+    const outcomes = await Promise.all([auth.refresh(result.refreshToken), auth.refresh(result.refreshToken)])
+    expect(new Set(outcomes.map(o => o.refreshToken)).size).toBe(2)
+    for (const outcome of outcomes) {
+      await expect(auth.refresh(outcome.refreshToken)).resolves.toMatchObject({ accessToken: expect.any(String) })
+    }
+  })
+
+  it('gives no grace to a token whose family was signed out', async () => {
+    const result = await createUser('grace-logout')
+    const rotated = await auth.refresh(result.refreshToken)
+    await auth.logout(rotated.refreshToken)
+    // Seconds after sign-out, neither the current nor the previous token works.
+    await expect(auth.refresh(rotated.refreshToken)).rejects.toBeInstanceOf(UnauthorizedException)
+    await expect(auth.refresh(result.refreshToken)).rejects.toBeInstanceOf(UnauthorizedException)
+    const live = await prisma.refreshSession.count({ where: { userId: result.user.id, revokedAt: null } })
+    expect(live).toBe(0)
   })
 
   it('rejects an expired refresh session', async () => {

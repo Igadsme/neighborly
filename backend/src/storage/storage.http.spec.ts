@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
+import { PrismaService } from '../prisma/prisma.service'
 import { StorageController } from './storage.controller'
 import { StorageService } from './storage.service'
 
@@ -11,7 +12,7 @@ describe('Media HTTP', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [StorageController],
-      providers: [{ provide: StorageService, useValue: { get } }]
+      providers: [{ provide: StorageService, useValue: { get } }, { provide: PrismaService, useValue: {} }]
     }).compile()
     app = moduleRef.createNestApplication({ forceCloseConnections: true })
     app.setGlobalPrefix('api/v1')

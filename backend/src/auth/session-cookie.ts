@@ -12,18 +12,29 @@ export const REFRESH_COOKIE = 'neighborly.refresh'
 export const CSRF_COOKIE = 'neighborly.csrf'
 export const CSRF_HEADER = 'x-neighborly-csrf'
 
-/** The CSRF cookie is deliberately readable by the frontend. */
-export function csrfCookieAttributes() {
-  return { httpOnly: false, sameSite: 'lax' as const, secure: secureCookies(), path: '/' }
+/**
+ * The CSRF cookie is deliberately readable by the frontend.
+ *
+ * It lasts as long as the refresh cookie. A session cookie would be dropped
+ * when the browser closes, and the member could then never refresh.
+ */
+export function csrfCookieAttributes(maxAgeMs?: number) {
+  return {
+    httpOnly: false,
+    sameSite: 'lax' as const,
+    secure: secureCookies(),
+    path: '/',
+    ...(maxAgeMs === undefined ? {} : { maxAge: maxAgeMs })
+  }
 }
 
-export function refreshCookieAttributes(maxAgeSeconds: number) {
+export function refreshCookieAttributes(maxAgeMs: number) {
   return {
     httpOnly: true,
     sameSite: 'lax' as const,
     secure: secureCookies(),
     path: '/api/v1/auth',
-    maxAge: maxAgeSeconds
+    maxAge: maxAgeMs
   }
 }
 

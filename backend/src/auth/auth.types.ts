@@ -1,3 +1,3 @@
 export interface AuthenticatedRequest {
-  user: { id: string; email: string }
+  user: { id: string; email: string; emailVerified: boolean }
 }

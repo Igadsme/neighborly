@@ -1,3 +1,4 @@
+import { OmitType, PartialType } from '@nestjs/swagger'
 import { Transform, Type } from 'class-transformer'
 import {
   ArrayMaxSize,
@@ -8,6 +9,7 @@ import {
   IsLatitude,
   IsLongitude,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -118,6 +120,35 @@ export class CreateListingDto {
   @IsOptional()
   @IsBoolean()
   shippingAvailable?: boolean
+}
+
+/** A draft can be unfinished. Publishing checks the title and description. */
+export class SaveListingDraftDto extends PartialType(OmitType(CreateListingDto, ['title', 'description', 'categoryId'])) {
+  @IsUUID()
+  categoryId!: string
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(140)
+  title?: string
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  description?: string
+}
+
+/** Where the viewer is, to show how far away a listing is. */
+export class ViewerLocationQuery {
+  @IsOptional()
+  @Type(() => Number)
+  @IsLatitude()
+  latitude?: number
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsLongitude()
+  longitude?: number
 }
 
 export class UpdateListingDto {
@@ -333,6 +364,7 @@ export class SaveSearchDto {
   query!: string
 
   @IsOptional()
+  @IsObject()
   filters?: Record<string, string | number | boolean | null>
 }
 
@@ -344,6 +376,7 @@ export class UpdateSavedSearchDto {
   query?: string
 
   @IsOptional()
+  @IsObject()
   filters?: Record<string, string | number | boolean | null>
 }
 

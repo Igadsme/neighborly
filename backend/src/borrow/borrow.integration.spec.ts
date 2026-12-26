@@ -1103,8 +1103,12 @@ describe('Neighborly Borrow against real PostgreSQL', () => {
     await expect(
       borrow.reviewDispute(lender, dispute.id, BorrowDisputeStatus.RESOLVED, { resolution: 'Agreed' })
     ).rejects.toBeInstanceOf(ForbiddenException)
+    // Only staff can say that staff have picked it up.
     await expect(
       borrow.reviewDispute(borrower, dispute.id, BorrowDisputeStatus.UNDER_REVIEW)
+    ).rejects.toBeInstanceOf(ForbiddenException)
+    await expect(
+      borrow.reviewDispute(staff, dispute.id, BorrowDisputeStatus.UNDER_REVIEW)
     ).resolves.toMatchObject({ status: 'UNDER_REVIEW' })
     await expect(
       borrow.reviewDispute(staff, dispute.id, BorrowDisputeStatus.RESOLVED, { resolution: 'No charge' })

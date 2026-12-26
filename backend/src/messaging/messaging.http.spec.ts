@@ -58,7 +58,7 @@ describe('Conversations HTTP', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
-    prisma.user.findUnique.mockResolvedValue({ id: sellerId, status: 'ACTIVE', deletedAt: null })
+    prisma.user.findUnique.mockResolvedValue({ id: sellerId, status: 'ACTIVE', deletedAt: null, emailVerifiedAt: new Date() })
     prisma.listing.findUnique.mockResolvedValue({ id: listingId, sellerId, status: 'PUBLISHED', deletedAt: null })
     prisma.conversation.findFirst.mockResolvedValue(null)
     prisma.conversation.create.mockResolvedValue({ id: conversationId })

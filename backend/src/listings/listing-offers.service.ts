@@ -94,9 +94,9 @@ export class ListingOffersService {
   /** The seller sees every offer on the listing; anyone else sees their own. */
   async listForListing(userId: string, listingId: string) {
     const listing = await this.prisma.listing.findUnique({ where: { id: listingId }, select: { sellerId: true } })
-    if (!listing) throw new NotFoundException('Listing not found')
+    // Someone else's id and an id that does not exist look the same: no offers.
     return this.prisma.listingOffer.findMany({
-      where: { listingId, ...(listing.sellerId === userId ? {} : { buyerId: userId }) },
+      where: { listingId, ...(listing?.sellerId === userId ? {} : { buyerId: userId }) },
       select: offerSelect,
       orderBy: { createdAt: 'desc' },
       take: 100

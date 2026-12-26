@@ -26,6 +26,12 @@ import {
 export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000
 export const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
+/**
+ * How long a refresh cookie that was just swapped still works. The browser can
+ * lose the answer to a refresh, by reloading mid-request or by refreshing from
+ * two tabs at once, and then honestly presents the old cookie.
+ */
+export const REFRESH_GRACE_MS = 30 * 1000
 
 export interface SessionMeta {
   userAgent?: string
@@ -61,9 +67,10 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email } })
     // One generic message for unknown email, wrong password, suspended
     // account, and deleted account, so login cannot enumerate accounts.
-    const ok = user ? await argon2.verify(user.passwordHash, input.password).catch(() => false) : false
+    // An unknown email still pays for one hash, so timing does not tell either.
+    const ok = await argon2.verify(user?.passwordHash ?? (await unknownAccountHash()), input.password).catch(() => false)
     if (!user || !ok || user.deletedAt || user.status !== 'ACTIVE') {
-      audit('auth.login.failure', { email })
+      audit('auth.login.failure', { userId: user?.id ?? null })
       throw new UnauthorizedException('Invalid email or password')
     }
     audit('auth.login.success', { userId: user.id })
@@ -98,7 +105,7 @@ export class AuthService {
       audit('auth.refresh.reuse', { userId: session.userId, familyId: session.familyId })
       throw new UnauthorizedException('Session is no longer valid')
     }
-    if (session.revokedAt) {
+    if (session.revokedAt && !(await this.justRotated(session))) {
       await this.revokeFamily(session.familyId, 'reuse_detected')
       audit('auth.refresh.reuse', { userId: session.userId, familyId: session.familyId })
       throw new UnauthorizedException('Session is no longer valid')
@@ -117,8 +124,8 @@ export class AuthService {
       throw new UnauthorizedException('Account is not active')
     }
 
-    // Conditional swap: only one concurrent refresh can consume the old
-    // token. The loser sees revokedAt set and is treated as reuse.
+    // Conditional swap: only one concurrent refresh consumes the old token.
+    // The others, inside the grace window, get their own session in the family.
     const nextId = randomUUID()
     const value = refreshCookieValue(nextId)
     const rotated = await this.prisma.$transaction(async tx => {
@@ -126,7 +133,10 @@ export class AuthService {
         where: { id: session.id, revokedAt: null },
         data: { revokedAt: new Date(), revokedReason: 'rotated', lastUsedAt: new Date() }
       })
-      if (consumed.count === 0) return null
+      if (consumed.count === 0) {
+        const current = await tx.refreshSession.findUnique({ where: { id: session.id } })
+        if (!current || !(await this.justRotated(current, tx))) return null
+      }
       const created = await tx.refreshSession.create({
         data: {
           id: nextId,
@@ -159,10 +169,10 @@ export class AuthService {
   async logout(cookieValue: string | undefined) {
     const parsed = cookieValue ? parseRefreshCookieValue(cookieValue) : null
     if (!parsed) return
-    await this.prisma.refreshSession.updateMany({
-      where: { id: parsed.sessionId, revokedAt: null },
-      data: { revokedAt: new Date(), revokedReason: 'logout' }
-    })
+    const session = await this.prisma.refreshSession.findUnique({ where: { id: parsed.sessionId } })
+    if (!session || !sameTokenHash(hashToken(cookieValue!), session.tokenHash)) return
+    // The whole family: one browser can hold two rows after a grace refresh.
+    await this.revokeFamily(session.familyId, 'logout')
   }
 
   /** Revokes every session for a user. Used by logout-all and resets. */
@@ -202,10 +212,14 @@ export class AuthService {
 
   // -------------------------------------------------------- email verification
 
+  /** Only ever mails the member's own address, current or pending. */
   async requestVerification(userId: string, input: { email?: string } = {}) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } })
     if (!user || user.deletedAt) throw new BadRequestException('Account is not available')
     const target = input.email ? normalizeEmail(input.email) : user.email
+    if (target !== user.email && target !== user.pendingEmail) {
+      throw new BadRequestException('Change your email address in account settings first')
+    }
     if (target === user.email && user.emailVerifiedAt) {
       throw new BadRequestException('This email address is already verified')
     }
@@ -221,6 +235,15 @@ export class AuthService {
     if (record.consumedAt) throw new BadRequestException('This verification link has already been used')
     if (record.expiresAt.getTime() <= Date.now()) throw new BadRequestException('This verification link has expired')
 
+    const user = await this.prisma.user.findUnique({ where: { id: record.userId } })
+    if (!user || user.deletedAt) throw new BadRequestException('Account is not available')
+    // A link proves one address. If the account no longer uses that address, it
+    // must not confirm the one the account has now.
+    const applyingChange = user.pendingEmail === record.email
+    if (!applyingChange && user.email !== record.email) {
+      throw new BadRequestException('This verification link is for a different email address')
+    }
+
     // Conditional consume: two simultaneous submits cannot both verify.
     const consumed = await this.prisma.emailVerificationToken.updateMany({
       where: { id: record.id, consumedAt: null },
@@ -228,12 +251,8 @@ export class AuthService {
     })
     if (consumed.count === 0) throw new BadRequestException('This verification link has already been used')
 
-    const user = await this.prisma.user.findUnique({ where: { id: record.userId } })
-    if (!user || user.deletedAt) throw new BadRequestException('Account is not available')
-
     // Completing a pending email change promotes it; otherwise this is the
     // initial verification of the address the account was created with.
-    const applyingChange = user.pendingEmail === record.email
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: user.id },
@@ -242,7 +261,11 @@ export class AuthService {
           : { emailVerifiedAt: new Date() }
       }),
       this.prisma.profile.update({ where: { userId: user.id }, data: { emailVerified: true } })
-    ])
+    ]).catch(error => {
+      // Someone else registered the address while the change was waiting.
+      if (isUniqueViolation(error)) throw new ConflictException('An account already exists for this email')
+      throw error
+    })
     audit('auth.email.verified', { userId: user.id, emailChanged: applyingChange })
     return { verified: true, email: record.email }
   }
@@ -264,7 +287,7 @@ export class AuthService {
         body: resetEmailBody(token)
       })
     }
-    audit('auth.password.reset_requested', { email: normalized, matched: Boolean(user) })
+    audit('auth.password.reset_requested', { userId: user?.id ?? null, matched: Boolean(user) })
     return { accepted: true }
   }
 
@@ -401,12 +424,38 @@ export class AuthService {
     return token
   }
 
+  /**
+   * True while a swapped token is inside its grace window and its session is
+   * still signed in. Signing out revokes every live row, so nothing is left to
+   * extend, and a token used later than this is treated as stolen.
+   */
+  private async justRotated(
+    session: { familyId: string; revokedAt: Date | null; revokedReason: string | null },
+    client: Pick<PrismaService, 'refreshSession'> = this.prisma
+  ) {
+    if (!session.revokedAt || session.revokedReason !== 'rotated') return false
+    if (Date.now() - session.revokedAt.getTime() > REFRESH_GRACE_MS) return false
+    const live = await client.refreshSession.findFirst({
+      where: { familyId: session.familyId, revokedAt: null },
+      select: { id: true }
+    })
+    return live !== null
+  }
+
   private async revokeFamily(familyId: string, reason: string) {
     await this.prisma.refreshSession.updateMany({
       where: { familyId, revokedAt: null },
       data: { revokedAt: new Date(), revokedReason: reason }
     })
   }
+}
+
+let unknownAccount: Promise<string> | undefined
+
+/** A real hash of a random password, made once, that no login can match. */
+function unknownAccountHash() {
+  unknownAccount ??= argon2.hash(randomUUID())
+  return unknownAccount
 }
 
 function normalizeEmail(value: string) {

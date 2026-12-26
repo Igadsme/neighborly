@@ -12,13 +12,15 @@ import {
   UseGuards
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
-import { AppealStatus, VerificationStatus } from '@prisma/client'
+import { VerificationStatus } from '@prisma/client'
 import { AuthGuard } from '../auth/auth.guard'
 import { OptionalAuthGuard } from '../auth/optional-auth.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
 import {
+  ListAppealsQuery,
   ListPassportsQuery,
+  ModerateReviewDto,
   PassportPrivacyDto,
   ResolveAppealDto,
   ReviewVerificationDto,
@@ -166,7 +168,7 @@ export class PassportController {
   hideReview(
     @Req() req: AuthenticatedRequest,
     @Param('reviewId', ParseUUIDPipe) reviewId: string,
-    @Body() body: { reason: string }
+    @Body() body: ModerateReviewDto
   ) {
     return this.reviews.hideReview(req.user.id, reviewId, body.reason)
   }
@@ -178,7 +180,7 @@ export class PassportController {
   restoreReview(
     @Req() req: AuthenticatedRequest,
     @Param('reviewId', ParseUUIDPipe) reviewId: string,
-    @Body() body: { reason: string }
+    @Body() body: ModerateReviewDto
   ) {
     return this.reviews.restoreReview(req.user.id, reviewId, body.reason)
   }
@@ -186,8 +188,8 @@ export class PassportController {
   @Get('staff/appeals')
   @ApiBearerAuth()
   @UseGuards(AuthGuard)
-  appealQueue(@Req() req: AuthenticatedRequest, @Query('status') status?: AppealStatus) {
-    return this.passport.listAppealsForStaff(req.user.id, status)
+  appealQueue(@Req() req: AuthenticatedRequest, @Query() query: ListAppealsQuery) {
+    return this.passport.listAppealsForStaff(req.user.id, query.status)
   }
 
   @Post('staff/appeals/:appealId')

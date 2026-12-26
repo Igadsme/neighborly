@@ -25,7 +25,7 @@ export function withAccountLookup(prisma: object, fallback: { id: string; email:
         if (args?.select?.email === true && args?.select?.status === true) {
           const row = original ? await original(args) : null
           if (row) return row
-          return { id: args?.where?.id ?? fallback.id, email: fallback.email, status: 'ACTIVE', deletedAt: null }
+          return { id: args?.where?.id ?? fallback.id, email: fallback.email, status: 'ACTIVE', deletedAt: null, emailVerifiedAt: new Date() }
         }
         return original ? original(args) : null
       }

@@ -10,6 +10,7 @@ import {
   MissionStatus,
   Prisma
 } from '@prisma/client'
+import { activeAccountWhere, assertActiveAccount } from '../common/active-account'
 import { assertNotBlocked } from '../common/blocks'
 import { audit } from '../common/logger'
 import { publicUserSelect } from '../common/public-user.select'
@@ -17,11 +18,13 @@ import { sanitizeOptional, sanitizeText } from '../common/text'
 import { OutboxWriter } from '../events/outbox-writer'
 import { DOMAIN_EVENTS } from '../events/domain-events'
 import { PassportService } from '../passport/passport.service'
+import { alreadyReported } from '../passport/reviews.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { COMMUNITY_BADGES, badgesForRecord } from './badges'
 import {
   CreateMissionDto,
   MissionListQuery,
+  ReportMissionDto,
   UpdateMissionDto
 } from './dto'
 
@@ -33,6 +36,8 @@ export const MISSION_REMINDER_LEAD_MS = 24 * 60 * 60 * 1000
  * turns off.
  */
 export const MISSION_REMINDER_MAX_RUNS = 3
+/** What anyone may see. A draft is private, and archived is how staff hide one. */
+const PUBLIC_STATUSES: MissionStatus[] = [MissionStatus.PUBLISHED, MissionStatus.CANCELLED, MissionStatus.COMPLETED]
 
 @Injectable()
 export class MissionsService {
@@ -390,14 +395,16 @@ export class MissionsService {
     ) {
       throw new ConflictException('You have already left this mission')
     }
+    // Verified participation is a historical record. Staff can revoke it.
+    if (participant.status === MissionParticipantStatus.VERIFIED) {
+      throw new ConflictException('This mission is finished and your part in it is confirmed')
+    }
 
     await this.prisma.$transaction(async tx => {
       const held =
         participant.status === MissionParticipantStatus.CONFIRMED ||
         participant.status === MissionParticipantStatus.CHECKED_IN ||
         participant.status === MissionParticipantStatus.ATTENDED
-      // Verified participation is a historical record and is not reversible by
-      // the participant; a moderator revokes it, not the member.
       await tx.missionParticipant.update({
         where: { id: participant.id },
         data: {
@@ -852,13 +859,20 @@ export class MissionsService {
       throw new ConflictException('That mission is already archived')
     }
 
+    // Restoring undoes a hide and nothing else, so it cannot publish a draft or
+    // reopen what its organizer archived.
+    if (action === 'restore' && !(await this.hiddenByStaff(mission))) {
+      throw new ConflictException('That mission is not hidden')
+    }
+    const status = action === 'hide' ? MissionStatus.ARCHIVED : statusBeforeHide(mission)
+
     const cleanReason = sanitizeText(reason, 500)
     await this.prisma.$transaction(async tx => {
       await tx.neighborhoodMission.update({
         where: { id: missionId },
         // Hiding archives rather than deletes: the mission and everyone who
         // joined it keep their history.
-        data: { status: action === 'hide' ? MissionStatus.ARCHIVED : MissionStatus.PUBLISHED }
+        data: { status }
       })
       await tx.missionModerationEvent.create({
         data: { missionId, actorId, kind: action === 'hide' ? 'HIDDEN' : 'RESTORED', note: cleanReason }
@@ -888,7 +902,17 @@ export class MissionsService {
       )
     })
     audit('mission.moderated', { actorId, missionId, action, reason: cleanReason })
-    return { missionId, status: action === 'hide' ? MissionStatus.ARCHIVED : MissionStatus.PUBLISHED }
+    return { missionId, status }
+  }
+
+  private async hiddenByStaff(mission: { id: string; status: MissionStatus }) {
+    if (mission.status !== MissionStatus.ARCHIVED) return false
+    const last = await this.prisma.missionModerationEvent.findFirst({
+      where: { missionId: mission.id, kind: { in: ['HIDDEN', 'RESTORED'] } },
+      orderBy: { createdAt: 'desc' },
+      select: { kind: true }
+    })
+    return last?.kind === 'HIDDEN'
   }
 
   /** The staff queue for reported missions and participants. */
@@ -968,8 +992,16 @@ export class MissionsService {
   }
 
   /** A member reports a mission or a participant. */
-  async reportMission(userId: string, missionId: string, reason: string, details?: string) {
+  async reportMission(
+    userId: string,
+    missionId: string,
+    reason: ReportMissionDto['reportReason'],
+    details?: string
+  ) {
     const mission = await this.loadMission(missionId)
+    if (mission.organizerId !== userId && !PUBLIC_STATUSES.includes(mission.status)) {
+      throw new NotFoundException('Mission not found')
+    }
     if (mission.organizerId === userId) {
       throw new BadRequestException('You cannot report your own mission')
     }
@@ -978,10 +1010,10 @@ export class MissionsService {
         reporterId: userId,
         targetType: 'MISSION',
         targetId: missionId,
-        reason: reason as never,
-        details: details ? sanitizeText(details, 1000) : null
+        reason: reason === 'PRIVATE_LOCATION' ? 'INAPPROPRIATE' : reason,
+        details: sanitizeText([reason === 'PRIVATE_LOCATION' ? 'Private location disclosed.' : '', details ?? ''].join(' '), 1000) || null
       }
-    })
+    }).catch(alreadyReported)
   }
 
   // ---------------------------------------------------------------- discovery
@@ -991,9 +1023,7 @@ export class MissionsService {
    * see: drafts belong to their organizer alone.
    */
   async listMissions(query: MissionListQuery, viewerId?: string) {
-    const where: Record<string, unknown> = {
-      status: { in: query.status ? [query.status] : [MissionStatus.PUBLISHED, MissionStatus.COMPLETED] }
-    }
+    const where: Prisma.NeighborhoodMissionWhereInput = {}
     if (query.category) where.category = query.category
     if (query.neighborhood) where.neighborhood = { contains: query.neighborhood, mode: 'insensitive' }
     if (query.city) where.city = { contains: query.city, mode: 'insensitive' }
@@ -1012,7 +1042,15 @@ export class MissionsService {
       })
       where.id = { in: joined.map(row => row.missionId) }
     }
-    if (query.mine || query.joined) where.status = { in: [MissionStatus.PUBLISHED, MissionStatus.CANCELLED, MissionStatus.COMPLETED] }
+    const mine = Boolean(query.mine && viewerId)
+    const visible = mine ? [MissionStatus.DRAFT, ...PUBLIC_STATUSES] : PUBLIC_STATUSES
+    if (query.status) {
+      // Asking for a status never widens what the caller may see.
+      where.status = { in: visible.filter(status => status === query.status) }
+    } else {
+      where.status = { in: mine || query.joined ? visible : [MissionStatus.PUBLISHED, MissionStatus.COMPLETED] }
+    }
+    if (!mine) where.organizer = activeAccountWhere
 
     const limit = Math.min(Math.max(query.limit ?? 20, 1), 50)
     const offset = Math.max(query.offset ?? 0, 0)
@@ -1382,6 +1420,7 @@ export class MissionsService {
     // An organizer someone has blocked, or who blocked them, is not someone to
     // spend an afternoon next to.
     await assertNotBlocked(this.prisma, userId, mission.organizerId)
+    await assertActiveAccount(this.prisma, mission.organizerId, 'This mission is not open for joining right now')
     return mission
   }
 
@@ -1403,6 +1442,12 @@ export class MissionsService {
       throw new ForbiddenException('A suspended account cannot organize missions')
     }
   }
+}
+
+function statusBeforeHide(mission: { completedAt: Date | null; cancelledAt: Date | null; publishedAt: Date | null }) {
+  if (mission.completedAt) return MissionStatus.COMPLETED
+  if (mission.cancelledAt) return MissionStatus.CANCELLED
+  return mission.publishedAt ? MissionStatus.PUBLISHED : MissionStatus.DRAFT
 }
 
 /** Raw field reference for the guarded capacity claim. */

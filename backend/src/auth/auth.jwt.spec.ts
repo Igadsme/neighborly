@@ -73,7 +73,7 @@ describe('JWT subject mapping', () => {
 
     await guard.canActivate(context)
 
-    expect(request.user).toEqual({ id: user.id, email: user.email })
+    expect(request.user).toEqual({ id: user.id, email: user.email, emailVerified: false })
     expect(request.user?.id).toBe(payload.sub)
   })
 })

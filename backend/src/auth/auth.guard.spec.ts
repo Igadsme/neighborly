@@ -43,10 +43,10 @@ describe('AuthGuard', () => {
     const { context, request } = contextFor(`Bearer ${token}`)
 
     await expect(guard.canActivate(context)).resolves.toBe(true)
-    expect(request.user).toEqual({ id: 'user-123', email: 'ada@neighborly.test' })
+    expect(request.user).toEqual({ id: 'user-123', email: 'ada@neighborly.test', emailVerified: false })
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: 'user-123' },
-      select: { id: true, email: true, status: true, deletedAt: true }
+      select: { id: true, email: true, status: true, deletedAt: true, emailVerifiedAt: true }
     })
   })
 

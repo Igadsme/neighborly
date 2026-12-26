@@ -68,7 +68,7 @@ describe('Safety HTTP', () => {
     delete process.env.RATE_LIMIT_ENFORCE
     prisma.user.findUnique.mockImplementation(async (args: { select?: { email?: boolean }; where?: { id?: string } }) => {
       if (args?.select?.email) {
-        return { id: args.where?.id ?? reporterId, email: 'ada@example.com', status: 'ACTIVE', deletedAt: null }
+        return { id: args.where?.id ?? reporterId, email: 'ada@example.com', status: 'ACTIVE', deletedAt: null, emailVerifiedAt: new Date() }
       }
       return null
     })
@@ -206,7 +206,7 @@ describe('Abuse limits on auth, messaging, listings, and offers', () => {
           user: {
             findUnique: async (args: { select?: { email?: boolean }; where?: { id?: string } }) =>
               args?.select?.email
-                ? { id: args.where?.id ?? reporterId, email: 'ada@example.com', status: 'ACTIVE', deletedAt: null }
+                ? { id: args.where?.id ?? reporterId, email: 'ada@example.com', status: 'ACTIVE', deletedAt: null, emailVerifiedAt: new Date() }
                 : null
           }
         }
@@ -250,6 +250,7 @@ describe('Abuse limits on auth, messaging, listings, and offers', () => {
               id: args?.where?.id ?? reporterId,
               email: 'ada@example.com',
               status: 'ACTIVE',
+              emailVerifiedAt: new Date(),
               deletedAt: null
             })
           }
@@ -294,6 +295,7 @@ describe('Abuse limits on auth, messaging, listings, and offers', () => {
               id: args?.where?.id ?? reporterId,
               email: 'ada@example.com',
               status: 'ACTIVE',
+              emailVerifiedAt: new Date(),
               deletedAt: null
             })
           }

@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
+import { assertActiveAccount } from '../common/active-account'
 import { assertNotBlocked } from '../common/blocks'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeText } from '../common/text'
@@ -11,6 +12,9 @@ function redactMessage<T extends { body: string; hiddenAt?: Date | null }>(messa
   if (!hiddenAt) return rest
   return { ...rest, body: 'This message was removed' }
 }
+
+/** The inbox shows the most recent threads. */
+const CONVERSATION_PAGE = 200
 
 @Injectable()
 export class MessagingService {
@@ -40,7 +44,8 @@ export class MessagingService {
           select: { id: true, conversationId: true, senderId: true, body: true, createdAt: true, hiddenAt: true }
         }
       },
-      orderBy: { updatedAt: 'desc' }
+      orderBy: { updatedAt: 'desc' },
+      take: CONVERSATION_PAGE
     })
     return rows.map(row => ({
       ...row,
@@ -138,7 +143,10 @@ export class MessagingService {
       where: { conversationId, NOT: { userId } },
       select: { userId: true }
     })
-    for (const other of others) await assertNotBlocked(this.prisma, userId, other.userId)
+    for (const other of others) {
+      await assertNotBlocked(this.prisma, userId, other.userId)
+      await assertActiveAccount(this.prisma, other.userId, 'This person cannot receive messages')
+    }
     const clean = sanitizeText(body, 4000)
     if (!clean) throw new BadRequestException('Message body is required')
     const { message, counts } = await this.prisma.$transaction(async tx => {
