@@ -132,11 +132,8 @@ describe("Navigation accessibility", () => {
     // visible text, so an unscoped query would pass even with the labels gone.
     const bottomNav = document.querySelector('nav[aria-label="Primary"]')
     expect(bottomNav).toBeTruthy()
-    const labels = [...bottomNav!.querySelectorAll("button")].map(
-      button => button.getAttribute("aria-label"),
-    )
-    // These are icon-only, so without aria-label they are unnamed buttons
-    // as far as a screen reader is concerned.
+    // The words under the icons are the names, so what is said matches what is seen.
+    const labels = [...bottomNav!.querySelectorAll("button")].map(button => button.textContent?.trim())
     expect(labels).toEqual(["Home", "Requests", "Explore", "Post", "Messages", "Profile"])
   })
 })

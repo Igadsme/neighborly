@@ -37,7 +37,7 @@ export function Button({
     primary:
       "bg-[#2D6A4F] text-white hover:bg-[#1B4332] active:scale-[0.98] focus-visible:outline-[#2D6A4F] shadow-sm",
     secondary:
-      "bg-[#E8694A] text-white hover:bg-[#C4512D] active:scale-[0.98] focus-visible:outline-[#E8694A] shadow-sm",
+      "bg-[#C4512D] text-white hover:bg-[#A63D27] active:scale-[0.98] focus-visible:outline-[#E8694A] shadow-sm",
     ghost:
       "bg-transparent text-[#1B2A4A] hover:bg-[#F5F4EF] active:scale-[0.98] focus-visible:outline-[#2D6A4F]",
     danger:
@@ -654,7 +654,10 @@ export function ListingCard({
               compact ? "text-sm" : "text-sm"
             }`}
           >
-            {listing.title}
+            {/* The card's click handler catches this. It is what a keyboard reaches. */}
+            <button type="button" className="text-left">
+              {listing.title}
+            </button>
           </p>
           <span
             className={`flex-shrink-0 font-bold text-[#1B2A4A] ${
@@ -949,7 +952,7 @@ export function StatCard({
   const colors = {
     green: "bg-[#D8F3DC] text-[#2D6A4F]",
     coral: "bg-[#FDE8E0] text-[#B94C2A]",
-    blue: "bg-[#DDEEFF] text-[#4A7FB5]",
+    blue: "bg-[#DDEEFF] text-[#2B5F8E]",
     amber: "bg-[#FEF3C7] text-[#D97706]",
   }
   return (

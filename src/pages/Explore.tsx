@@ -553,7 +553,7 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
                       </div>
                       <div className="flex-1">
                         <div className="flex items-start justify-between gap-3">
-                          <h2 className="font-semibold text-[#1B2A4A]">{listing.title}</h2>
+                          <h2 className="font-semibold text-[#1B2A4A]"><button type="button" className="text-left">{listing.title}</button></h2>
                           <span className="font-bold text-[#1B2A4A] text-lg flex-shrink-0">
                             {listing.isFree ? <span className="text-[#2D6A4F]">Free</span> : priceLabel(listing)}
                           </span>

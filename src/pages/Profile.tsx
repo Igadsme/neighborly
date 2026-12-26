@@ -211,7 +211,7 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
             <div key={stat.label} className={`${stat.bg} rounded-2xl p-4 text-center`}>
               <div className="text-2xl mb-1">{stat.icon}</div>
               <p className={`font-bold text-lg font-display ${stat.color}`}>{stat.value}</p>
-              <p className="text-xs text-[#5C6E8A] font-medium">{stat.label}</p>
+              <p className="text-xs text-[#4F607B] font-medium">{stat.label}</p>
             </div>
           ))}
         </div>

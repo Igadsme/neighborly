@@ -1,3 +1,4 @@
+import { DialogPanel } from '../components/a11y'
 import ResendVerification from '../components/ResendVerification'
 import { useEffect, useState } from 'react'
 import { Card, StatCard, Badge, Button, Icon, SectionHeader, TabBar, EmptyState, LoadState } from '../components/ui'
@@ -378,7 +379,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                   {meetups.map(({ tx, appointment, name }) => (
                     <Card key={tx.id} className="flex items-start gap-3">
                       <div className="w-10 h-10 rounded-xl bg-[#DDEEFF] flex items-center justify-center flex-shrink-0">
-                        <Icon name="calendar" size={18} className="text-[#4A7FB5]" />
+                        <Icon name="calendar" size={18} className="text-[#2B5F8E]" />
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold text-sm text-[#1B2A4A]">{name}</p>
@@ -461,12 +462,13 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
               return (
               <Card key={listing.id} padding="none">
                 <div className="flex gap-4 p-4">
-                  <div className="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 bg-[#F5F4EF] cursor-pointer" onClick={() => openListing(listing.id)}>
+                  {/* The title opens the same page, so this stays out of the tab order. */}
+                  <button type="button" tabIndex={-1} aria-hidden="true" className="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 bg-[#F5F4EF]" onClick={() => openListing(listing.id)}>
                     {photo && <img src={photo} alt={listing.title} className="w-full h-full object-cover" />}
-                  </div>
+                  </button>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1 cursor-pointer hover:text-[#2D6A4F]" onClick={() => openListing(listing.id)}>{listing.title}</p>
+                      <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1 hover:text-[#2D6A4F]"><button type="button" className="text-left" onClick={() => openListing(listing.id)}>{listing.title}</button></p>
                       <span className="font-bold text-[#1B2A4A] flex-shrink-0">{listing.isFree ? 'Free' : listing.price == null ? '—' : `$${listing.price.toLocaleString()}`}</span>
                     </div>
                     <div className="flex items-center gap-2 mt-1 mb-3">
@@ -589,7 +591,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                   <p className="text-sm text-[#1B2A4A]">{item.text}</p>
                   <p className="text-xs text-[#5C6E8A] mt-0.5">{item.time}</p>
                 </div>
-                {item.type === 'message' && <button onClick={() => onNavigate('messages')} className="text-xs text-[#4A7FB5] font-medium flex-shrink-0">Reply →</button>}
+                {item.type === 'message' && <button onClick={() => onNavigate('messages')} className="text-xs text-[#2B5F8E] font-medium flex-shrink-0">Reply →</button>}
                 {item.conversationId && <button onClick={() => onNavigate('messages', item.conversationId)} className="text-xs text-[#2D6A4F] font-medium flex-shrink-0">Open exchange →</button>}
                 {item.type === 'offer' && <button onClick={() => setActiveTab('Offers')} className="text-xs text-[#2D6A4F] font-medium flex-shrink-0">View offer →</button>}
               </div>
@@ -600,9 +602,9 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
 
       {reviewing && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-end md:items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md p-6">
+          <DialogPanel label={`Rate ${reviewing.subjectName ?? 'neighbor'}`} onClose={() => setReviewing(null)} className="bg-white rounded-3xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-lg font-semibold text-[#1B2A4A]">Rate {reviewing.subjectName ?? 'neighbor'}</h3>
+              <h2 className="font-display text-lg font-semibold text-[#1B2A4A]">Rate {reviewing.subjectName ?? 'neighbor'}</h2>
               <button
                 type="button"
                 aria-label="Close"
@@ -664,7 +666,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                 </div>
               </>
             )}
-          </div>
+          </DialogPanel>
         </div>
       )}
     </div>

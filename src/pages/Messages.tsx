@@ -381,7 +381,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
                     <span className={`block text-xs truncate ${unread ? 'font-semibold text-[#1B2A4A]' : 'text-[#5C6E8A]'}`}>{latest?.body ?? 'No messages yet'}</span>
                   </span>
                   {unread && (
-                    <span className="min-w-5 h-5 px-1 bg-[#E8694A] text-white text-[10px] font-bold rounded-full flex items-center justify-center flex-shrink-0"><span className="sr-only">Unread messages: </span>{Math.max(1, conv.unreadCount ?? 1)}</span>
+                    <span className="min-w-5 h-5 px-1 bg-[#C4512D] text-white text-[10px] font-bold rounded-full flex items-center justify-center flex-shrink-0"><span className="sr-only">Unread messages: </span>{Math.max(1, conv.unreadCount ?? 1)}</span>
                   )}
                 </button>
               )

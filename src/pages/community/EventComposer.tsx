@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { api, readStatus } from "../../api/client"
+import { DialogPanel } from "../../components/a11y"
 import { Alert, Field, inputClass } from "../../components/account-ui"
 import NeighborhoodSelect, { useNeighborhoodChoice } from "../../components/NeighborhoodSelect"
 import { eventLabels } from "../../lib/event-time"
@@ -12,14 +13,6 @@ export default function EventComposer({ onClose, onCreated }: { onClose: () => v
   const [neighborhood, setNeighborhood] = useNeighborhoodChoice()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [onClose])
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -49,10 +42,9 @@ export default function EventComposer({ onClose, onCreated }: { onClose: () => v
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 backdrop-blur-sm md:items-center">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="event-composer-title"
+      <DialogPanel
+        onClose={onClose}
+        labelledBy="event-composer-title"
         className="max-h-[90vh] w-full max-w-md animate-fade-in-up overflow-y-auto rounded-3xl bg-white p-6"
       >
         <h2 id="event-composer-title" className="mb-4 font-display text-xl font-semibold text-[#1B2A4A]">
@@ -119,7 +111,7 @@ export default function EventComposer({ onClose, onCreated }: { onClose: () => v
             </button>
           </div>
         </form>
-      </div>
+      </DialogPanel>
     </div>
   )
 }

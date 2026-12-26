@@ -120,6 +120,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
 
   return (
     <div className="relative flex flex-col md:flex-row h-[calc(100vh-64px)] pb-14 md:pb-0 bg-[#FAFAF7] overflow-hidden">
+      <h1 className="sr-only">Listings on the map</h1>
 
       {/* Map panel */}
       <div className={`relative flex-1 min-h-0 ${view === 'list' ? 'hidden' : 'block'}`}>
@@ -230,13 +231,16 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
             {visible.map(pin => {
               const isSelected = selectedPin === pin.id
               return (
-                <div
+                <button
                   key={pin.id}
+                  type="button"
+                  aria-label={`${pin.title}, ${pin.isFree ? 'Free' : priceLabel(pin)}`}
+                  aria-pressed={isSelected}
                   className="absolute cursor-pointer map-pin"
                   style={{ left: `${pin.x}%`, top: `${pin.y}%`, transform: 'translate(-50%, -100%)' }}
                   onClick={() => setSelectedPin(isSelected ? null : pin.id)}
                 >
-                  <div className={`flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold shadow-md border-2 transition-all ${
+                  <span className={`flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold shadow-md border-2 transition-all ${
                     isSelected
                       ? 'bg-[#1B2A4A] text-white border-white scale-110'
                       : pin.isFree
@@ -244,9 +248,9 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
                         : 'bg-white text-[#1B2A4A] border-white hover:bg-[#1B2A4A] hover:text-white'
                   }`}>
                     {pin.price === null ? 'Ask' : priceLabel(pin)}
-                  </div>
-                  <div className={`w-2 h-2 mx-auto rounded-full ${isSelected ? 'bg-[#1B2A4A]' : pin.price === null ? 'bg-[#2D6A4F]' : 'bg-white border border-[#E8E6DF]'}`} />
-                </div>
+                  </span>
+                  <span className={`block w-2 h-2 mx-auto rounded-full ${isSelected ? 'bg-[#1B2A4A]' : pin.price === null ? 'bg-[#2D6A4F]' : 'bg-white border border-[#E8E6DF]'}`} />
+                </button>
               )
             })}
           </div>
@@ -362,7 +366,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1">{pin.title}</p>
+                  <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1"><button type="button" className="text-left">{pin.title}</button></p>
                   <p className="text-xs text-[#5C6E8A] mt-0.5">{pin.category}</p>
                   <div className="flex items-center justify-between mt-1.5">
                     <span className="font-bold text-sm text-[#1B2A4A]">
@@ -373,6 +377,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
                         e.stopPropagation()
                         onNavigate('listing', pin.id)
                       }}
+                      aria-label={`View ${pin.title}`}
                       className="text-xs text-[#2D6A4F] font-medium hover:underline"
                     >
                       View →

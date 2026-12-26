@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Avatar, StarRating, Badge, Button, Icon, InlineAlert, LoadState, SaveButton } from '../components/ui'
-import { Modal } from '../components/a11y'
+import { DialogPanel, Modal } from '../components/a11y'
 import PostEditor from '../components/PostEditor'
 import ShareButton from '../components/ShareButton'
 import type { ApiServiceListing } from '../api/types'
@@ -223,7 +223,7 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
           />
           <button
             onClick={() => setQuery(searchDraft)}
-            className="absolute right-2 top-1/2 -translate-y-1/2 bg-[#E8694A] text-white px-4 py-2 rounded-xl text-sm font-semibold hover:bg-[#C4512D] transition-colors"
+            className="absolute right-2 top-1/2 -translate-y-1/2 bg-[#C4512D] text-white px-4 py-2 rounded-xl text-sm font-semibold hover:bg-[#A63D27] transition-colors"
           >
             Search
           </button>
@@ -266,7 +266,7 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
         ) : rows.length === 0 ? (
           <div className="py-20 text-center">
             <div className="text-5xl mb-4">🔧</div>
-            <h3 className="font-display text-xl font-semibold text-[#1B2A4A] mb-2">No services match your search</h3>
+            <h2 className="font-display text-xl font-semibold text-[#1B2A4A] mb-2">No services match your search</h2>
             <p className="text-[#5C6E8A]">Try another category or keyword.</p>
           </div>
         ) : (
@@ -313,9 +313,9 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
                       </div>
                     </div>
 
-                    <h3 className="font-display text-lg font-semibold text-[#1B2A4A] mb-1">
+                    <h2 className="font-display text-lg font-semibold text-[#1B2A4A] mb-1">
                       <button type="button" className="text-left hover:underline" onClick={() => setSelected(row)}>{svc.title}</button>
-                    </h3>
+                    </h2>
 
                     <div className="flex items-center gap-2 mb-3">
                       {hasDisplayableRating(svc.rating, svc.reviews) && (
@@ -427,9 +427,9 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
       {/* Booking modal */}
       {showBooking && bookingService && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-end md:items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up">
+          <DialogPanel label="Request a quote" onClose={() => setShowBooking(false)} className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-xl font-semibold text-[#1B2A4A]">Request a quote</h3>
+              <h2 className="font-display text-xl font-semibold text-[#1B2A4A]">Request a quote</h2>
               <button onClick={() => setShowBooking(false)} aria-label="Close" className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
                 <Icon name="x" size={14} />
               </button>
@@ -453,8 +453,9 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">Preferred date</label>
+                    <label htmlFor="quote-date" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">Preferred date</label>
                     <input
+                      id="quote-date"
                       type="date"
                       value={bookingDate}
                       onChange={e => setBookingDate(e.target.value)}
@@ -470,8 +471,9 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">Tell them about your needs</label>
+                  <label htmlFor="quote-needs" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">Tell them about your needs</label>
                   <textarea
+                    id="quote-needs"
                     value={bookingNotes}
                     onChange={e => setBookingNotes(e.target.value)}
                     rows={3}
@@ -480,8 +482,9 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">Your address</label>
+                  <label htmlFor="quote-address" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">Your address</label>
                   <input
+                    id="quote-address"
                     type="text"
                     value={bookingAddress}
                     onChange={e => setBookingAddress(e.target.value)}
@@ -499,15 +502,15 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
                 </Button>
               </div>
             )}
-          </div>
+          </DialogPanel>
         </div>
       )}
 
       {providerOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-end md:items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up">
+          <DialogPanel label="Become a provider" onClose={() => setProviderOpen(false)} className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-xl font-semibold text-[#1B2A4A]">Become a provider</h3>
+              <h2 className="font-display text-xl font-semibold text-[#1B2A4A]">Become a provider</h2>
               <button onClick={() => setProviderOpen(false)} aria-label="Close" className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
                 <Icon name="x" size={14} />
               </button>
@@ -535,7 +538,7 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
                 </Button>
               </div>
             )}
-          </div>
+          </DialogPanel>
         </div>
       )}
     </div>

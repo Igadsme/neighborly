@@ -44,7 +44,7 @@ function thread(
 function messageBadges() {
   return [...document.querySelectorAll("span")].filter(
     (el) =>
-      el.className.includes("bg-[#E8694A]") &&
+      el.className.includes("bg-[#C4512D]") &&
       el.className.includes("rounded-full"),
   )
 }

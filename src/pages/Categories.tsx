@@ -192,7 +192,7 @@ export default function Categories({ onNavigate }: CategoriesProps) {
                 )}
 
                 <span className="text-3xl mb-2">{cat.emoji}</span>
-                <h3 className="font-display text-xl font-semibold text-white mb-0.5">{cat.label}</h3>
+                <h2 className="font-display text-xl font-semibold text-white mb-0.5">{cat.label}</h2>
                 <p className="text-sm text-white/70">{cat.desc}</p>
               </div>
             </button>

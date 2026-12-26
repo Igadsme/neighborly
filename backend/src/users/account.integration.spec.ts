@@ -140,7 +140,7 @@ describe('Account lifecycle against real PostgreSQL', () => {
   it('never verifies an account through an address that is not its own', async () => {
     const result = await createUser('verify-foreign')
     const stranger = `stranger-${randomUUID()}@example.com`
-    await auth.requestVerification(result.user.id, stranger).catch(() => undefined)
+    await auth.requestVerification(result.user.id, { email: stranger }).catch(() => undefined)
     expect(await lastEmailTo(stranger)).toBeNull()
 
     // A token issued for another address (as the old code allowed) is refused too.

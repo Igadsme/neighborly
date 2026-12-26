@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DialogPanel } from '../components/a11y'
 import { Avatar, StarRating, Badge, Button, Icon, ListingCard } from '../components/ui'
 import type { Listing } from '../data'
 import { api, ApiError, readError, readStatus } from '../api/client'
@@ -337,7 +338,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                   )}
                 </div>
                 {/* Image counter */}
-                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 text-white text-xs font-medium px-3 py-1 rounded-full backdrop-blur-sm">
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/60 text-white text-xs font-medium px-3 py-1 rounded-full backdrop-blur-sm">
                   {listing.images.length ? `${activeImage + 1} / ${listing.images.length}` : 'No photos'}
                 </div>
                 {/* Condition badge */}
@@ -422,7 +423,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
             <div className="bg-white rounded-2xl border border-[#E8E6DF] p-5 mb-6">
               <h2 className="font-display text-lg font-semibold text-[#1B2A4A] mb-4">Pickup & delivery</h2>
               <div className="space-y-3">
-                <div className={`flex items-center gap-3 p-3 rounded-xl ${listing.pickupAvailable ? 'bg-[#F0FBF3]' : 'bg-[#F5F4EF] opacity-50'}`}>
+                <div className={`flex items-center gap-3 p-3 rounded-xl ${listing.pickupAvailable ? 'bg-[#F0FBF3]' : 'bg-[#F5F4EF]'}`}>
                   <div className="w-9 h-9 rounded-full bg-[#D8F3DC] flex items-center justify-center"><Icon name="mapPin" size={15} className="text-[#2D6A4F]" /></div>
                   <div>
                     <p className="font-medium text-sm text-[#1B2A4A]">{listing.pickupAvailable ? 'Pickup available' : 'Pickup — not available'}</p>
@@ -430,7 +431,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                   </div>
                   {listing.pickupAvailable && <Icon name="check" size={14} className="ml-auto text-[#2D6A4F]" />}
                 </div>
-                <div className={`flex items-center gap-3 p-3 rounded-xl ${listing.deliveryAvailable ? 'bg-[#F0FBF3]' : 'bg-[#F5F4EF] opacity-50'}`}>
+                <div className={`flex items-center gap-3 p-3 rounded-xl ${listing.deliveryAvailable ? 'bg-[#F0FBF3]' : 'bg-[#F5F4EF]'}`}>
                   <div className="w-9 h-9 rounded-full bg-[#EEF0F5] flex items-center justify-center"><Icon name="truck" size={15} className="text-[#5C6E8A]" /></div>
                   <div>
                     <p className="font-medium text-sm text-[#1B2A4A]">{listing.deliveryAvailable ? 'Delivery available' : 'Delivery — not available'}</p>
@@ -678,9 +679,9 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
       {/* Message modal */}
       {messageOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-end md:items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up">
+          <DialogPanel label={`Message ${listing.seller.name.split(' ')[0]}`} onClose={() => setMessageOpen(false)} className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-lg font-semibold text-[#1B2A4A]">Message {listing.seller.name.split(' ')[0]}</h3>
+              <h2 className="font-display text-lg font-semibold text-[#1B2A4A]">Message {listing.seller.name.split(' ')[0]}</h2>
               <button type="button" aria-label="Close message" onClick={() => setMessageOpen(false)} className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center hover:bg-[#E8E6DF] transition-colors">
                 <Icon name="x" size={14} />
               </button>
@@ -734,7 +735,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                 </div>
               </>
             )}
-          </div>
+          </DialogPanel>
         </div>
       )}
     </div>

@@ -654,7 +654,11 @@ export default function App() {
         )}
 
         {page === "passport-settings" && isSignedIn && (
-          <PassportSettings onNavigate={navigate} />
+          <PassportSettings key="settings" onNavigate={navigate} />
+        )}
+
+        {page === "passport-privacy" && isSignedIn && (
+          <PassportSettings key="privacy" initialTab="privacy" onNavigate={navigate} />
         )}
 
         {page === "passport-edit" && isSignedIn && <PassportEdit onNavigate={navigate} />}

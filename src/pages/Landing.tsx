@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react"
+import { DialogPanel } from "../components/a11y"
 import { Button, Badge, Avatar, Icon } from "../components/ui"
 import type { Listing } from "../data"
 import { api, ApiError } from "../api/client"
@@ -615,7 +616,7 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
               </div>
               <div className="p-3">
                 <p className="text-sm font-semibold text-[#1B2A4A] line-clamp-1">
-                  {listing.title}
+                  <button type="button" className="text-left">{listing.title}</button>
                 </p>
                 <div className="flex items-center justify-between mt-1">
                   <span className="text-sm font-bold text-[#1B2A4A]">
@@ -784,11 +785,8 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
       {signInOpen && (
         <div
           className="fixed inset-0 z-[60] bg-[#1B2A4A]/50 backdrop-blur-sm flex items-center justify-center px-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Sign in to Neighborly"
         >
-          <div className="w-full max-w-md bg-white rounded-3xl border border-[#E8E6DF] shadow-2xl p-6">
+          <DialogPanel label="Sign in to Neighborly" onClose={() => setSignInOpen(false)} className="w-full max-w-md bg-white rounded-3xl border border-[#E8E6DF] shadow-2xl p-6">
             <div className="flex items-start justify-between mb-6">
               <div>
                 <h2 className="font-display text-2xl font-semibold text-[#1B2A4A]">
@@ -885,7 +883,7 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
                 New to Neighborly? Create an account
               </button>
             </div>
-          </div>
+          </DialogPanel>
         </div>
       )}
     </div>
