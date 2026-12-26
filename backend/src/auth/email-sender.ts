@@ -14,7 +14,12 @@ export interface OutboundEmail {
   to: string
   subject: string
   body: string
+  /** Stable across retries of one message, so the provider can drop a repeat. */
+  idempotencyKey?: string
 }
+
+/** A hung provider call must end well inside the outbox lease. */
+const PROVIDER_TIMEOUT_MS = 15_000
 
 export const EMAIL_SENDER = Symbol('EMAIL_SENDER')
 
@@ -78,7 +83,9 @@ export class ResendEmailSender implements EmailSender {
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json',
+        ...(message.idempotencyKey ? { 'Idempotency-Key': message.idempotencyKey } : {}),
       },
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
       body: JSON.stringify({
         from: this.from,
         to: [message.to],

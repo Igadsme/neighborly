@@ -20,7 +20,8 @@ import { SavedSearchAlertWorker } from './saved-search-worker'
  *
  * The workers are driven by `onApplicationBootstrap` and then by a periodic
  * tick. The tick is the durability guarantee: if the process dies mid-run,
- * the `PENDING` rows simply stay pending and the next tick picks them up.
+ * the `PENDING` rows stay pending, and the one row it was processing becomes
+ * due again when its lease ends.
  */
 @Injectable()
 export class NotificationDispatcher implements OnModuleInit {

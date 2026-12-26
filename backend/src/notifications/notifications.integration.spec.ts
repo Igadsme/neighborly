@@ -320,7 +320,9 @@ describe('Messaging and notifications against real PostgreSQL', () => {
           offererId: randomUUID()
         },
         dedupeKey: `broken:${id}`,
-        attempts: 0
+        attempts: 0,
+        // The column default can round to just after "now".
+        availableAt: new Date(Date.now() - 1_000)
       }
     })
 

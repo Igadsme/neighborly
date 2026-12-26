@@ -7,7 +7,7 @@
 **A community-first marketplace for buying, selling, borrowing, and getting things done—closer to home.**
 
 [![Status](https://img.shields.io/badge/status-in%20development-FFB547?style=for-the-badge)](#project-status)
-[![CI](https://img.shields.io/badge/main%20CI-8%2F8%20passed-28A745?style=for-the-badge)](#quality-assurance)
+[![CI](https://github.com/Igadsme/neighborly/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Igadsme/neighborly/actions/workflows/ci.yml?query=branch%3Amain)
 [![Release](https://img.shields.io/badge/production-not%20ready-ED5555?style=for-the-badge)](#project-status)
 
 **[Why Neighborly](#why-neighborly) · [Features](#features) · [Architecture](#architecture) · [Local development](#local-development) · [Roadmap](#roadmap)**
@@ -17,7 +17,7 @@
 ---
 
 > [!IMPORTANT]
-> **Neighborly is actively under development and has not been deployed to production.** The latest reported `main` commit is `f3e60fd`. CI passed 8/8 checks after the recent merges, but real-service end-to-end, security, accessibility, and backup/restore validation is still pending. Passing CI does **not** imply production readiness.
+> **Neighborly is actively under development and has not been deployed to production.** The badge above shows the live CI result for `main`. Real-service end-to-end, security, accessibility, and backup/restore validation is still pending. Passing CI does **not** imply production readiness.
 
 ## The idea
 
@@ -204,12 +204,19 @@ Use the scripts listed in the package manifests for the web and API processes. T
 
 A successful build or a green CI badge is only one part of a release decision. Neighborly's remaining verification work is centered on **real running services**, not static code review.
 
-### Reported CI state
+### Continuous integration
 
-- PR **#32 — DevOps**: merged as `860cf71`.
-- PR **#33 — Frontend**: merged as `d15c5b2`.
-- PR **#34 — Backend**: merged as `f3e60fd`.
-- **8 of 8 CI checks passed** after each merge, per the latest project report.
+The [CI workflow](.github/workflows/ci.yml) runs on every pull request and on every push to `main`. The badge at the top of this page is the live result, so this file does not repeat a pass count or a commit. The jobs cover:
+
+- lint, type checks, unit tests and builds for the frontend and backend
+- backend tests against real PostgreSQL, and storage tests against a real S3-compatible server
+- migrations compared with the Prisma schema
+- known vulnerabilities in production dependencies
+- an API marketplace journey, abuse controls, and browser and accessibility checks of the landing page
+- backup and restore of the local Docker database
+- the production Compose file, built and started with production settings
+
+The browser suite does not yet cover signed-in journeys.
 
 ### Outstanding release tests
 
@@ -241,22 +248,22 @@ These safeguards require adversarial testing before any production-readiness cla
 
 **Current release verdict: `NOT READY`**
 
-**Latest reported `main`:** `f3e60fd`  
-**CI:** 8/8 reported passing after recent merges  
+**CI:** see the [latest runs on `main`](https://github.com/Igadsme/neighborly/actions/workflows/ci.yml?query=branch%3Amain)  
 **Production deployment:** none  
 **Real-service validation:** outstanding
 
 ### What the status means
 
 - **Implemented / merged:** engineering changes have landed in `main`.
-- **CI passing:** configured automated checks passed in the reported runs.
+- **CI passing:** the configured automated checks passed for that commit, and nothing more.
 - **Not yet verified:** full workflows, security probes, accessibility and disaster recovery against real services.
 - **Not deployed:** no production instance or public launch is being claimed.
 
 ## Roadmap
 
 - [x] Merge recent DevOps, frontend and backend hardening work
-- [x] Obtain passing CI on the updated main branch
+- [x] Patch known vulnerabilities in production dependencies
+- [x] Build and start the production Compose file in CI
 - [ ] Run the complete synthetic and real-service two-user journeys
 - [ ] Execute security and authorization probes
 - [ ] Complete browser and accessibility testing

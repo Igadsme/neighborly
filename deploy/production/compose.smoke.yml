@@ -1,0 +1,23 @@
+# CI only. Stands in for the managed PostgreSQL and Redis a real host would
+# use, so scripts/production-compose-smoke.sh can start compose.production.yml.
+# Never combine this file with a real production environment.
+services:
+  smoke-postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: neighborly
+      POSTGRES_USER: smoke
+      POSTGRES_PASSWORD: ${SMOKE_DB_PASSWORD:?}
+    healthcheck:
+      # -h: the image's first-run server listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U smoke -d neighborly"]
+      interval: 2s
+      timeout: 5s
+      retries: 45
+  smoke-redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

@@ -34,11 +34,11 @@
     "express": "^5.2.1",
     "helmet": "^8.0.0",
     "ioredis": "^5.4.0",
-    "joi": "^17.13.3",
+    "joi": "^17.13.9",
     "pg": "^8.13.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "socket.io": "^4.8.1"
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.0",
@@ -62,7 +62,12 @@
   },
   "pnpm": {
     "overrides": {
-      "multer": "2.4.0",
+      "multer": "2.5.0",
+      "effect": "3.22.1",
+      "socket.io": "4.8.4",
+      "body-parser@2": "^2.4.0",
+      "qs@6": "^6.16.1",
+      "semver@7": "^7.8.6",
       "deepmerge-ts": "8.0.2",
       "js-yaml": "5.4.1",
       "handlebars": "4.7.10",
