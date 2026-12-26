@@ -908,7 +908,7 @@ export interface ApiConversation {
 }
 
 export interface ApiMessage {
-  /** Set once the caller has read past this message; it is the caller's own state. */
+  /** On the caller's own messages, when the other person read it. On theirs, when the caller did. */
   readAt?: string | null
   id: string
   conversationId: string

@@ -213,7 +213,7 @@ The [CI workflow](.github/workflows/ci.yml) runs on every pull request and on ev
 - migrations compared with the Prisma schema
 - known vulnerabilities in production dependencies
 - an API marketplace journey, abuse controls, and browser and accessibility checks of the landing page
-- a two-user browser journey against the real API and database: sign up, post a request, offer, accept, message, schedule, complete and review
+- a two-user browser journey against the real API and database: sign up, post a request, offer, counteroffer, accept, message, schedule, complete and review
 - backup and restore of the local Docker database
 - the production Compose file, built and started with production settings
 

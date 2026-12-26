@@ -111,6 +111,22 @@ describe("Map screen", () => {
     expect(await screen.findByText("Sign in to continue.")).toBeTruthy()
   })
 
+  it("shows only the map, only the list, or both, and can always switch back", async () => {
+    route(() => json({ items: [published], total: 1, limit: 100, offset: 0 }))
+    render(<MapDiscovery onNavigate={() => undefined} />)
+    await screen.findByText("1 listing")
+    const pane = (node: HTMLElement) => node.closest("div.flex-1.min-h-0")!.classList.contains("hidden")
+    const list = screen.getByText("1 listing")
+    const map = screen.getByPlaceholderText("Search these listings...")
+    const layout = screen.getByRole("group", { name: "Map layout" })
+    expect([pane(map), pane(list)]).toEqual([false, false])
+    fireEvent.click(screen.getByRole("button", { name: "list" }))
+    expect([pane(map), pane(list)]).toEqual([true, false])
+    fireEvent.click(screen.getByRole("button", { name: "map" }))
+    expect([pane(map), pane(list)]).toEqual([false, true])
+    expect(layout.closest(".hidden")).toBeNull()
+  })
+
   it("does not call a listing without a price free", async () => {
     route(() => json({ items: [{ ...published, priceCents: null }], total: 1, limit: 100, offset: 0 }))
     render(<MapDiscovery onNavigate={() => undefined} />)

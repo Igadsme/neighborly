@@ -282,7 +282,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                 </div>
                 {/* Image counter */}
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 text-white text-xs font-medium px-3 py-1 rounded-full backdrop-blur-sm">
-                  {listing.images.length ? activeImage + 1 : 0} / {listing.images.length}
+                  {listing.images.length ? `${activeImage + 1} / ${listing.images.length}` : 'No photos'}
                 </div>
                 {/* Condition badge */}
                 <div className="absolute top-4 left-4">

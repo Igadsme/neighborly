@@ -143,7 +143,7 @@ Map pins are not a new route and not a radius query. `GET /listings` still omits
 | `POST` | `/requests` | Yes | Creates `PUBLISHED`. Ignores any attempt to save `DRAFT` because status is hardcoded. |
 | `POST` | `/requests/:id/offers` | Yes | Offer on a published request. Offerer cannot be the requester (400). Optional `listingIds` must all be the offerer's published listings (403 otherwise). |
 | `POST` | `/requests/offers/:id/counter` | Yes | Requester or offerer only, and only while status is `PENDING` or `COUNTERED`. Sets the offer to `COUNTERED` and inserts a counter row. The handler returns the Prisma transaction array `[offer, counterOffer]`. |
-| `POST` | `/requests/:id/offers/:offerId/accept` | Yes | Requester only, and only while the offer is `PENDING` or `COUNTERED`. Sets `ACCEPTED`. Creates one conversation (requester and offerer), one transaction linked by `offerId` (`status: ACCEPTED`, roles `REQUESTER` and `OFFERER`), and the first milestone (`toStatus: ACCEPTED`). |
+| `POST` | `/requests/:id/offers/:offerId/accept` | Yes | Only while the offer is `PENDING` or `COUNTERED`. The requester accepts the offer or the offerer's latest counter; the offerer accepts the requester's latest counter; nobody accepts their own. Optional body `expectedAmountCents`: a different current amount answers 409. Stores the agreed amount and sets `ACCEPTED`. Creates one conversation (requester and offerer), one transaction linked by `offerId` (`status: ACCEPTED`, roles `REQUESTER` and `OFFERER`), and the first milestone (`toStatus: ACCEPTED`). |
 | `POST` | `/requests/:id/offers/:offerId/reject` | Yes | Requester only, same negotiable statuses. Sets `REJECTED`. Does not create a conversation or transaction. |
 
 The public requester card is `id` plus profile `displayName`, `firstName`, `neighborhood`, and `city`. It does not include `passwordHash`, `email`, coordinates, account status, or verification flags. The same card is used for the offerer on `GET /requests/:id`.
@@ -498,7 +498,7 @@ These routes are the remainder of the v1 contract. They are not implemented. Pat
 2. `POST /listings` or `POST /requests` publishes immediately.
 3. Another user `POST /requests/:id/offers`.
 4. Either party `POST /requests/offers/:id/counter` while the offer is `PENDING` or `COUNTERED`.
-5. The requester `POST /requests/:id/offers/:offerId/accept` (or `reject`). Accept opens one conversation and one `ACCEPTED` transaction.
+5. The person who did not speak last sends `POST /requests/:id/offers/:offerId/accept`; the requester may `reject` instead. Accept opens one conversation and one `ACCEPTED` transaction.
 6. A participant `PATCH /transactions/:id/status` along the legal edges until `IN_PROGRESS`. Both participants then `PATCH` `{ "status": "COMPLETED" }`. The exchange is `COMPLETED` only after the second confirm. Staff, not either participant, resolve a `DISPUTED` row.
 7. A participant `POST /reviews` for that completed transaction. A one-sided completion confirm is not enough.
 

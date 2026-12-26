@@ -25,7 +25,7 @@ The June Sprint 1 notes below are the handoff from `d0dab1c`. Where they disagre
 - **Backend:** NestJS modular monolith under `backend/`, Prisma/PostgreSQL, global prefix `/api/v1`, Swagger at `/docs`.
 - **June Sprint 1 write scope was** `docs/` only. Sprint 2 added `backend/` persistence for housing, jobs, services, and community. The wiring pass points the existing Figma pages at those routes. It does not add page ids or a new visual design.
 
-v1 product docs do not add OpenAI, embeddings, or semantic search. Copy already painted into the Figma screens (the Create Listing "AI Review" step, the landing "Scam Detection" line) stays on screen and is not a v1 capability.
+v1 product docs do not add OpenAI, embeddings, or semantic search. Milestone 15 removed the copy that implied otherwise. See `docs/MILESTONE_15_HONEST_PRODUCT.md`, which wins over older notes on this board about painted copy and local-only controls.
 
 ## Sprint 1 outcome
 
@@ -66,7 +66,7 @@ The product flow is: post a need, receive offers, compare and counter, message, 
 
 | Step | UI that already exists | API that already exists | Gap Nova must not invent a screen for |
 | --- | --- | --- | --- |
-| Compose and publish a listing | `create` → `src/pages/CreateListing.tsx` wizard | `POST /api/v1/listings` and `POST /api/v1/listings/drafts` | The wizard does not post a need. AI Review is still copy only. |
+| Compose and publish a listing | `create` → `src/pages/CreateListing.tsx` wizard | `POST /api/v1/listings` and `POST /api/v1/listings/drafts` | The wizard does not post a need. It has no AI step. |
 | See offers | `dashboard` Offers tab and Overview pending cards; `messages` offer card | Dashboard: `GET /api/v1/requests/offers?scope=all`. Messages still uses `GET /api/v1/requests` and `GET /api/v1/requests/:id`. | Public request list is still every published request. |
 | Accept / decline | Dashboard and Messages buttons | `POST /api/v1/requests/:id/offers/:offerId/accept` and `.../reject`. Counter: `POST /api/v1/requests/offers/:id/counter`. | Accept opens one conversation and one `ACCEPTED` transaction. |
 | Thread | `messages` | Conversation read/send for an existing participant. Accept creates a thread. Listing Detail message send calls `POST /conversations`, which reuses a pairwise thread when one already exists. `/realtime` requires a JWT. | The Messages plus button does not create a thread. |
@@ -89,8 +89,8 @@ Signed-out visitors can open `landing` and `onboarding`. Any other id shows the 
 1. Read `docs/DECISIONS.md` before changing behavior.
 2. Wire only the states in `docs/UX_REQUEST_FLOW_STATES.md`. Do not add page ids, routes, or layouts.
 3. Treat `docs/API_SPEC.md` and `docs/DATABASE_DESIGN.md` **IMPLEMENTED** sections as the contract that exists. **TARGET** sections are not permission to pretend the UI is persisted.
-4. Where a control has no endpoint (Promote, profile follow, the Messages plus button), keep the control and surface the existing error treatment when a call is attempted. Do not flip local fixture state and call it success. Pause, mark sold, save draft, and Listing Detail message send call the API.
-5. Leave Figma sample copy and the AI Review step on the Create Listing wizard. Do not call a model.
+4. Where a feature has no endpoint, leave its control out. Do not flip local fixture state and call it success. Pause, mark sold, save draft, and Listing Detail message send call the API.
+5. Do not add sample copy, AI claims, or a control with nothing behind it. Do not call a model.
 
 ## Explicitly not in this status
 

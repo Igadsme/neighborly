@@ -300,7 +300,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
           </div>
           <div className="bg-white rounded-2xl border border-[#E8E6DF] p-3 text-center">
             <p className="font-bold font-display text-[#B94C2A] text-xl">{loading ? '…' : events.length}</p>
-            <p className="text-xs text-[#5C6E8A]">Upcoming events</p>
+            <p className="text-xs text-[#5C6E8A]">Events</p>
           </div>
         </div>
 
@@ -457,11 +457,11 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
             {/* Events tab */}
             {activeTab === 'events' && (
               <div>
-                <SectionHeader title="Upcoming events" subtitle="What's happening in your neighborhoods" />
+                <SectionHeader title="Community events" subtitle="What's happening in your neighborhoods" />
                 {events.length === 0 ? (
                   <div className="py-16 text-center">
                     <div className="text-4xl mb-3">🎭</div>
-                    <p className="font-semibold text-[#1B2A4A]">No upcoming events</p>
+                    <p className="font-semibold text-[#1B2A4A]">No events yet</p>
                     <p className="text-sm text-[#5C6E8A] mt-1">Neighborhood events will show up here.</p>
                   </div>
                 ) : (
@@ -470,7 +470,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                       const photo = mediaSrc(event.image, 'w=500&h=300&fit=crop&auto=format')
                       const going = attending.includes(event.id)
                       return (
-                        <div key={event.id} className="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden card-hover cursor-pointer">
+                        <div key={event.id} className="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden">
                           <div className="relative h-40 bg-[#F5F4EF] overflow-hidden">
                             {photo && <img src={photo} alt={event.title} className="w-full h-full object-cover" />}
                             <div className="absolute inset-0 bg-gradient-to-t from-[#1B2A4A]/60 to-transparent" />

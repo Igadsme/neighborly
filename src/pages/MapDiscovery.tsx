@@ -119,10 +119,10 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
   }
 
   return (
-    <div className="flex flex-col md:flex-row h-[calc(100vh-64px)] bg-[#FAFAF7] overflow-hidden">
+    <div className="relative flex flex-col md:flex-row h-[calc(100vh-64px)] pb-14 md:pb-0 bg-[#FAFAF7] overflow-hidden">
 
       {/* Map panel */}
-      <div className={`relative flex-1 ${view === 'list' ? 'hidden md:block' : 'block'}`}>
+      <div className={`relative flex-1 min-h-0 ${view === 'list' ? 'hidden' : 'block'}`}>
 
         {/* Map controls overlay */}
         <div className="absolute top-4 left-4 right-4 z-30 flex flex-col gap-2">
@@ -251,44 +251,44 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
             })}
           </div>
         </div>
+      </div>
 
-        {/* Bottom controls */}
-        <div className="absolute bottom-4 left-4 right-4 z-30 flex items-end justify-end">
-          <div className="flex gap-2">
-            <div className="bg-white/90 backdrop-blur-sm border border-[#E8E6DF] rounded-xl shadow-md p-1 flex">
-              {(['split', 'map', 'list'] as const).map(v => (
-                <button
-                  key={v}
-                  onClick={() => setView(v)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all capitalize ${view === v ? 'bg-[#2D6A4F] text-white' : 'text-[#5C6E8A] hover:text-[#1B2A4A]'}`}
-                >
-                  {v}
-                </button>
-              ))}
-            </div>
-          </div>
+      {/* Outside both panes, so it is still there when either one is hidden. */}
+      <div className="absolute bottom-20 md:bottom-4 left-4 z-30">
+        <div role="group" aria-label="Map layout" className="bg-white/90 backdrop-blur-sm border border-[#E8E6DF] rounded-xl shadow-md p-1 flex">
+          {(['split', 'map', 'list'] as const).map(v => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => setView(v)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all capitalize ${view === v ? 'bg-[#2D6A4F] text-white' : 'text-[#5C6E8A] hover:text-[#1B2A4A]'}`}
+            >
+              {v}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* Listing panel */}
-      <div className={`w-full md:w-96 flex flex-col bg-white border-l border-[#E8E6DF] ${view === 'map' ? 'hidden md:flex' : 'flex'}`} style={{ height: view === 'split' ? undefined : '100%' }}>
+      <div className={`w-full flex-1 min-h-0 overflow-y-auto md:overflow-hidden flex-col bg-white border-l border-[#E8E6DF] ${view === 'map' ? 'hidden' : 'flex'} ${view === 'split' ? 'md:w-96 md:flex-none' : ''}`}>
 
         {/* Panel header */}
-        <div className="p-4 border-b border-[#E8E6DF]">
+        <div className="flex-shrink-0 p-4 border-b border-[#E8E6DF]">
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="font-semibold text-[#1B2A4A]">{loading ? 'Listings' : `${visible.length} ${visible.length === 1 ? 'listing' : 'listings'}`}</h2>
               <p className="text-xs text-[#5C6E8A]">Illustrated map, not to scale. Pins sit near the neighborhood each seller named.</p>
             </div>
             <div className="flex items-center gap-2">
-              <button
+              {view !== 'list' && <button
                 type="button"
                 aria-label="Focus map filters"
                 onClick={() => document.getElementById('map-filter-chips')?.focus()}
                 className="w-8 h-8 rounded-lg bg-[#F5F4EF] flex items-center justify-center"
               >
                 <Icon name="sliders" size={14} className="text-[#5C6E8A]" />
-              </button>
+              </button>}
             </div>
           </div>
           <select
@@ -304,7 +304,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
 
         {/* Selected listing preview */}
         {selectedListing && (
-          <div className="mx-4 mt-4 bg-[#F0FBF3] border-2 border-[#2D6A4F] rounded-2xl overflow-hidden">
+          <div className="flex-shrink-0 mx-4 mt-4 bg-[#F0FBF3] border-2 border-[#2D6A4F] rounded-2xl overflow-hidden">
             <div className="flex gap-3 p-3">
               <div className="w-20 h-20 rounded-xl overflow-hidden flex-shrink-0 bg-[#E8E6DF]">
                 {mediaSrc(selectedListing.image, 'w=160&h=160&fit=crop&auto=format') && (
@@ -338,7 +338,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
         )}
 
         {/* Listings list */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div className="md:flex-1 md:overflow-y-auto p-4 pb-16 space-y-3">
           {(loading || error) && <LoadState loading={loading} error={error} loadingLabel="Loading listings…" />}
           {!loading && !error && visible.length === 0 && (
             <p className="text-sm text-[#5C6E8A] text-center py-8">No listings match.</p>

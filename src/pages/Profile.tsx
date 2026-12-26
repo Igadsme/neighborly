@@ -154,14 +154,14 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
         {profile && !loading && !error && (
           <>
         {/* Profile header */}
-        <div className="relative -mt-16 md:-mt-20 mb-6">
+        <div className="relative -mt-16 md:-mt-3 mb-6">
           <div className="flex items-end justify-between">
             <div className="flex items-end gap-4">
               <div className="relative">
                 <Avatar
                   name={name}
                   size="xl"
-                  className="border-4 border-white shadow-lg"
+                  className="rounded-full border-4 border-white shadow-lg"
                 />
                 {profile.emailVerified && (
                   <div className="absolute -bottom-1 -right-1 w-7 h-7 bg-[#2D6A4F] rounded-full flex items-center justify-center border-2 border-white shadow-sm">

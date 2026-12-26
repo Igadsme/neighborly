@@ -79,6 +79,8 @@ test('two neighbors go from sign-up to reviews', async ({ browser }) => {
     await page.getByLabel('Search requests').fill(title)
     await page.getByRole('button', { name: 'Search', exact: true }).click()
     await expect(page.getByRole('heading', { name: title })).toBeVisible()
+    // The request is also in the unfiltered list, so wait for the search itself.
+    await expect(page.getByRole('button', { name: 'View request' })).toHaveCount(1)
     await page.getByRole('button', { name: 'View request' }).click()
     await expect(page).toHaveURL(new RegExp(`${requestPath}$`))
     await expect(page.getByRole('heading', { name: title })).toBeVisible()

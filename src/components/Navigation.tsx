@@ -240,7 +240,7 @@ export default function Navigation({
                   type="search"
                   name="q"
                   aria-label="Search listings"
-                  placeholder="Search listings..."
+                  placeholder="Search..."
                   className="w-full h-9 pl-9 pr-4 bg-[#F5F4EF] border border-transparent rounded-full text-sm text-[#1B2A4A] placeholder:text-[#5C6E8A] focus:outline-none focus:bg-white focus:border-[#2D6A4F] transition-all"
                 />
               </form>

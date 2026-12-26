@@ -67,7 +67,7 @@ const trustPoints = [
   {
     icon: "📍",
     title: "Neighborhood, Not Address",
-    desc: "Listings show the neighborhood you choose. Nobody sees your street address.",
+    desc: "Listings show the neighborhood you choose, never your street address.",
   },
   {
     icon: "🚫",

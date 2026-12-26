@@ -287,7 +287,7 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
                       placeholder="Min"
                       value={minPrice}
                       onChange={e => changeMinPrice(e.target.value)}
-                      className="flex-1 h-9 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-lg text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
+                      className="flex-1 min-w-0 h-9 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-lg text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
                     />
                     <span className="flex items-center text-[#5C6E8A] text-sm" aria-hidden="true">
                       –
@@ -302,7 +302,7 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
                       value={maxPrice}
                       disabled={freeOnly}
                       onChange={e => changeMaxPrice(e.target.value)}
-                      className="flex-1 h-9 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-lg text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
+                      className="flex-1 min-w-0 h-9 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-lg text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
                     />
                   </div>
                 </div>

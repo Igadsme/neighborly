@@ -436,7 +436,7 @@ export function Chip({
 }) {
   // min-height keeps the chip a usable tap target; the visual padding stays
   // small so the pill keeps its original proportions.
-  const shell = `inline-flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full text-sm font-medium border transition-all ${
+  const shell = `inline-flex flex-shrink-0 items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full text-sm whitespace-nowrap font-medium border transition-all ${
     active
       ? "bg-[#2D6A4F] text-white border-[#2D6A4F]"
       : "bg-white text-[#1B2A4A] border-[#E8E6DF] hover:border-[#2D6A4F] hover:text-[#2D6A4F]"
