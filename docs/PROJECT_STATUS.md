@@ -1,5 +1,7 @@
 # Project Status
 
+**26 Dec 2026 — Milestone 16 (complete modules).** Listing offers become exchanges, posts carry an approximate location so radius search finds them, and the missing screens exist: job applicants, service quotes, event creation, Passport appeals, staff decisions on disputes, and rescheduling. Every module's main journey runs in CI in a real browser from both sides. Payments, insurance and AI are not implemented. The release verdict is still NOT READY. `docs/MILESTONE_16_COMPLETE_MODULES.md`.
+
 **19 Oct 2026 — `main` at `12540f8`.** Milestones 1–12 are in this tree. BL-001 through BL-010 are merged (PRs #29, #30, and #31). Screens are History API paths in `src/lib/paths.ts`, not only in-memory page ids. The app is not launched. The dated notes below are the earlier board; where they disagree with this paragraph, this paragraph is the current contract. Progress after the takeover audit is `docs/IMPLEMENTATION_PROGRESS.md`.
 
 **12 Oct 2026 — Milestone 7 (Neighborly Borrow & Lending).** Borrowable items on the existing listing model, an explicit borrowing lifecycle, server-enforced double-booking prevention via a partial GiST exclusion constraint, two-sided pickup and return confirmation, extensions, an idempotent overdue sweep, condition reports, and a dispute workflow with private evidence. `docs/MILESTONE_7_NEIGHBORLY_BORROW.md`.

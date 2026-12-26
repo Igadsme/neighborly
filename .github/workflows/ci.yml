@@ -461,6 +461,11 @@ jobs:
       # Every account here signs up from one address, and the default allows
       # five in fifteen minutes. The security job tests the real limits.
       RATE_LIMIT_AUTH_REGISTER: 50
+      # Throwaway storage for the photo a neighbor attaches to a dispute.
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_BUCKET: neighborly-e2e
+      S3_ACCESS_KEY: neighborly-e2e
+      S3_SECRET_KEY: neighborly-e2e-only
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -477,6 +482,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: backend
       - run: docker compose up -d --wait postgres redis
+      - run: >-
+          docker run -d --name neighborly-e2e-s3 -p 127.0.0.1:9000:9000
+          -e RUSTFS_ACCESS_KEY="$S3_ACCESS_KEY" -e RUSTFS_SECRET_KEY="$S3_SECRET_KEY"
+          rustfs/rustfs:1.0.1
+      - run: node scripts/e2e-bucket.cjs
       - run: pnpm exec prisma generate && pnpm exec prisma migrate deploy && pnpm prisma:seed
         working-directory: backend
       - run: pnpm build

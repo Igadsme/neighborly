@@ -6,6 +6,12 @@ import type {
   ApiCommunityComment,
   ApiCommunityEvent,
   ApiCommunityPost,
+  ApiEmployerJob,
+  ApiExchangeDispute,
+  ApiListingOffer,
+  ApiMyServiceQuote,
+  ApiProviderService,
+  CommunityEventInput,
   ApiConversation,
   ApiFavorite,
   ApiGiveaway,
@@ -41,6 +47,7 @@ import type {
   BorrowAvailability,
   PublicUserCard,
   BorrowDispute,
+  OpenBorrowDispute,
   BorrowExtension,
   BorrowItemPage,
   BorrowItemQuery,
@@ -200,15 +207,12 @@ function announceSessionExpired() {
   sessionExpiredListeners.forEach(listener => listener())
 }
 
-async function request<T>(
-  path: string,
-  options: RequestInit = {},
-  retried = false
-): Promise<T> {
+async function send(path: string, options: RequestInit = {}, retried = false): Promise<Response> {
   const method = options.method ?? "GET"
   const headers = authHeaders(new Headers(options.headers), method)
   headers.set("Accept", "application/json")
-  if (options.body && !headers.has("Content-Type"))
+  // The browser writes the multipart boundary itself.
+  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type"))
     headers.set("Content-Type", "application/json")
 
   const response = await fetch(`${API_URL}${path}`, {
@@ -221,7 +225,7 @@ async function request<T>(
   // is only torn down when the server rejected the refresh credential.
   if (response.status === 401 && !retried && !path.startsWith("/auth/")) {
     const renewal = await renewAccessToken()
-    if (renewal === "renewed") return request<T>(path, options, true)
+    if (renewal === "renewed") return send(path, options, true)
     if (renewal === "unauthorized") announceSessionExpired()
   }
 
@@ -232,8 +236,17 @@ async function request<T>(
       response.status,
     )
   }
+  return response
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await send(path, options)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
+}
+
+async function requestBlob(path: string) {
+  return (await send(path)).blob()
 }
 
 function readMessage(message: string | string[] | undefined, status: number) {
@@ -581,6 +594,33 @@ export const api = {
     deleteSavedSearch: (id: string) =>
       request<void>(`/listings/saved-searches/${id}`, { method: "DELETE" }),
   },
+  listingOffers: {
+    mine: () => request<ApiListingOffer[]>("/listing-offers"),
+    forListing: (listingId: string) => request<ApiListingOffer[]>(`/listings/${listingId}/offers`),
+    create: (listingId: string, input: { amountCents?: number; message?: string }) =>
+      request<ApiListingOffer>(`/listings/${listingId}/offers`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    counter: (offerId: string, input: { amountCents: number; message?: string }) =>
+      request<ApiListingOffer>(`/listing-offers/${offerId}/counter`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    /** Sends the price on screen, so a price that just changed is refused. */
+    accept: (offerId: string, amountCents: number | null) =>
+      request<ApiListingOffer>(`/listing-offers/${offerId}/accept`, {
+        method: "POST",
+        body: JSON.stringify(amountCents == null ? {} : { amountCents }),
+      }),
+    /** Withdraws the buyer's own offer, or declines it for the seller. */
+    close: (offerId: string) =>
+      request<ApiListingOffer>(`/listing-offers/${offerId}/close`, { method: "POST" }),
+  },
+  neighborhoods: {
+    list: () =>
+      request<Array<{ name: string; latitude: number; longitude: number }>>("/neighborhoods"),
+  },
   passport: {
     member: (userId: string) => request<Passport>(`/passport/members/${userId}`),
     me: () => request<Passport>("/passport/me"),
@@ -900,8 +940,20 @@ export const api = {
       request<Array<{ id: string; note?: string | null; contentType: string; createdAt: string; uploadedBy: PublicUserCard }>>(
         `/borrow/disputes/${disputeId}/evidence`
       ),
-    uploadEvidenceUrl: (disputeId: string, evidenceId: string) =>
-      `/api/v1/borrow/evidence/${evidenceId}/file`,
+    uploadEvidence: (disputeId: string, file: File, note?: string) => {
+      const form = new FormData()
+      form.append("file", file)
+      if (note) form.append("note", note)
+      return request<unknown>(`/borrow/disputes/${disputeId}/evidence`, { method: "POST", body: form })
+    },
+    /** The photo itself. The route needs a signed-in reader, so an `<img src>` cannot load it. */
+    evidencePhoto: (evidenceId: string) => requestBlob(`/borrow/evidence/${evidenceId}/file`),
+    openDisputes: () => request<OpenBorrowDispute[]>("/borrow/disputes/staff"),
+    decideDispute: (disputeId: string, status: "RESOLVED" | "CLOSED", resolution: string) =>
+      request<BorrowDispute>(`/borrow/disputes/${disputeId}/review`, {
+        method: "POST",
+        body: JSON.stringify({ status, resolution })
+      }),
   },
   notifications: {
     list: (query: { unreadOnly?: boolean; limit?: number; offset?: number } = {}) => {
@@ -1041,6 +1093,14 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify({ status, ...details }),
       }),
+    /** Moves an agreed meetup. Only a scheduled exchange has one to move. */
+    reschedule: (transactionId: string, input: { startsAt: string; locationNote?: string }) =>
+      request<unknown>(`/transactions/${transactionId}/appointment`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    /** Staff only. */
+    disputes: () => request<ApiExchangeDispute[]>("/transactions/disputes"),
   },
   reviews: {
     create: (input: ReviewInput) =>
@@ -1095,6 +1155,8 @@ export const api = {
     list: (query: JobQuery = {}) => request<ApiJob[]>(`/jobs${queryString(query)}`),
     saved: () => request<ApiJobSave[]>("/jobs/saved"),
     applications: () => request<ApiJobApplication[]>("/jobs/applications"),
+    /** The employer's own postings, each with everyone who applied. */
+    mine: () => request<ApiEmployerJob[]>("/jobs/mine"),
     apply: (id: string, message?: string) =>
       request<unknown>(`/jobs/${id}/apply`, {
         method: "POST",
@@ -1117,6 +1179,17 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       }),
+    /** Quote requests the member sent. */
+    myQuotes: () => request<ApiMyServiceQuote[]>("/services/quotes/mine"),
+    /** The member's own services, each with the quote requests it received. */
+    mine: () => request<ApiProviderService[]>("/services/mine"),
+    acceptQuote: (quoteId: string, priceCents?: number) =>
+      request<ApiServiceQuote>(`/services/quotes/${quoteId}/accept`, {
+        method: "POST",
+        body: JSON.stringify(priceCents === undefined ? {} : { priceCents }),
+      }),
+    declineQuote: (quoteId: string) =>
+      request<ApiServiceQuote>(`/services/quotes/${quoteId}/decline`, { method: "POST" }),
   },
   community: {
     summary: () => request<CommunitySummary>("/community/summary"),
@@ -1140,6 +1213,13 @@ export const api = {
         body: JSON.stringify({ emoji }),
       }),
     events: () => request<ApiCommunityEvent[]>("/community/events"),
+    createEvent: (input: CommunityEventInput) =>
+      request<ApiCommunityEvent>("/community/events", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    /** Ids of the events the member said they are going to. */
+    attending: () => request<string[]>("/community/events/attending"),
     rsvp: (id: string) =>
       request<{ attending: boolean; attendingCount: number }>(
         `/community/events/${id}/rsvp`,

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import { AuthGuard } from '../auth/auth.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
-import { CreateQuoteDto, CreateServiceDto, ListServicesQuery, UpdateServiceDto } from './dto'
+import { AcceptQuoteDto, CreateQuoteDto, CreateServiceDto, ListServicesQuery, UpdateServiceDto } from './dto'
 import { ServicesService } from './services.service'
 
 @ApiTags('services')
@@ -21,6 +21,13 @@ export class ServicesController {
   @UseGuards(AuthGuard)
   myQuotes(@Req() request: AuthenticatedRequest) {
     return this.services.listMyQuotes(request.user.id)
+  }
+
+  @Get('mine')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  mine(@Req() request: AuthenticatedRequest) {
+    return this.services.listForProvider(request.user.id)
   }
 
   @Get(':id')
@@ -46,9 +53,17 @@ export class ServicesController {
   @Post('quotes/:id/accept')
   @ApiBearerAuth()
   @UseGuards(AuthGuard)
-  async accept(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+  async accept(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: AcceptQuoteDto = {}) {
     await enforceRateLimit('services', request.user.id)
-    return this.services.acceptQuote(request.user.id, id)
+    return this.services.acceptQuote(request.user.id, id, input.priceCents)
+  }
+
+  @Post('quotes/:id/decline')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  async decline(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    await enforceRateLimit('services', request.user.id)
+    return this.services.declineQuote(request.user.id, id)
   }
 
   @Post(':id/quotes')

@@ -97,6 +97,13 @@ export class CommunityController {
     return this.community.createEvent(request.user.id, input)
   }
 
+  @Get('events/attending')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  attending(@Req() request: AuthenticatedRequest) {
+    return this.community.listAttending(request.user.id)
+  }
+
   @Get('events/:id')
   getEvent(@Param('id', ParseUUIDPipe) id: string) {
     return this.community.getEvent(id)

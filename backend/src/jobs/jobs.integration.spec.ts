@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ForbiddenException } from '@nestjs/common'
 import { JobsService } from './jobs.service'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { createTestPrisma } from '../common/testing/integration-fixtures'
 
@@ -15,7 +16,7 @@ describe('Jobs against real PostgreSQL', () => {
   beforeAll(async () => {
     prisma = createTestPrisma()
     await prisma.$connect()
-    service = new JobsService(prisma)
+    service = new JobsService(prisma, new OutboxWriter(prisma))
     owner = await makeUser('job-owner')
     other = await makeUser('job-other')
   })
@@ -58,5 +59,25 @@ describe('Jobs against real PostgreSQL', () => {
     await expect(service.update(other, created.id, { title: 'Taken over' })).rejects.toBeInstanceOf(ForbiddenException)
     expect((await service.get(created.id)).title).toBe('Owner only role')
     await service.archive(owner, created.id)
+  })
+
+  it('shows the employer who applied, and nobody else', async () => {
+    const job = await service.create(owner, { ...input, title: 'Barista' })
+    await service.apply(other, job.id, { message: 'I live two blocks away.' } as never)
+    const mine = (await service.listForEmployer(owner)).find(row => row.id === job.id)!
+    expect(mine.applications).toHaveLength(1)
+    expect(JSON.stringify(mine)).toContain('I live two blocks away.')
+    expect(JSON.stringify(mine)).not.toContain('@example.com')
+    const event = await prisma.domainEventOutbox.findFirst({ where: { type: 'job.applied', actorId: other } })
+    expect(event?.payload).toMatchObject({ recipientId: owner, jobTitle: 'Barista' })
+    expect(JSON.stringify(event?.payload)).not.toContain('two blocks away')
+    expect((await service.listForEmployer(other)).some(row => row.id === job.id)).toBe(false)
+  })
+
+  it('finds a job by radius from the location it was posted with', async () => {
+    const { latitude: _lat, longitude: _lng, ...typed } = input
+    const job = await service.create(owner, { ...typed, title: 'Midtown barista' })
+    const found = await service.list({ latitude: 33.78, longitude: -84.38, radiusMiles: 1, limit: 48, offset: 0 } as never)
+    expect(found.map(item => item.id)).toContain(job.id)
   })
 })

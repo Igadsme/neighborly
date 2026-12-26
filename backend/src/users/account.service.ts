@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { audit } from '../common/logger'
 import { sanitizeOptional, sanitizeText } from '../common/text'
+import { releaseListingOffers } from '../listings/listing-offers.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuthService } from '../auth/auth.service'
 import { EMAIL_SENDER, EmailSender } from '../auth/email-sender'
@@ -206,6 +207,7 @@ export class AccountService {
       await tx.notificationPreference.deleteMany({ where: { userId } })
       await tx.blockedUser.deleteMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] } })
       await tx.report.deleteMany({ where: { reporterId: userId } })
+      await releaseListingOffers(tx, userId)
       await tx.transactionParticipant.deleteMany({ where: { userId } })
       // Withdraw anything still live for sale; completed history stays.
       await tx.listing.updateMany({

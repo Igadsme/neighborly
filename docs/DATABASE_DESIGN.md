@@ -13,20 +13,20 @@ v1 does not add an embeddings table, a vector column, or a semantic-index job.
 | Enum | Values |
 | --- | --- |
 | `UserStatus` | `ACTIVE`, `SUSPENDED`, `DELETED` |
-| `ListingStatus` | `DRAFT`, `PUBLISHED`, `SOLD`, `ARCHIVED`, `DELETED` |
+| `ListingStatus` | `DRAFT`, `PUBLISHED`, `RESERVED`, `SOLD`, `ARCHIVED`, `DELETED` |
 | `RequestStatus` | `DRAFT`, `PUBLISHED`, `CLOSED`, `EXPIRED`, `CANCELLED` |
 | `OfferStatus` | `PENDING`, `COUNTERED`, `ACCEPTED`, `REJECTED`, `WITHDRAWN`, `EXPIRED` |
 | `TransactionStatus` | `DRAFT`, `PUBLISHED`, `OFFER_RECEIVED`, `NEGOTIATING`, `ACCEPTED`, `SCHEDULED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`, `DISPUTED`, `REFUNDED`, `EXPIRED` |
 | `ExchangeMode` | `BUY`, `BORROW`, `RENT`, `HIRE`, `TRADE`, `SKILL_SWAP`, `FREE` |
 | `PublishStatus` | `PUBLISHED`, `ARCHIVED` |
-| `QuoteStatus` | `PENDING`, `ACCEPTED` |
+| `QuoteStatus` | `PENDING`, `ACCEPTED`, `DECLINED` |
 | `StaffRole` | `MODERATOR`, `ADMIN` |
 | `ReportTargetType` | `LISTING`, `USER`, `MESSAGE`, `COMMUNITY_POST` |
 | `ReportReason` | `SPAM`, `SCAM`, `HARASSMENT`, `INAPPROPRIATE`, `OTHER` |
 | `ReportStatus` | `OPEN`, `REVIEWING`, `RESOLVED`, `DISMISSED` |
 | `ModerationActionKind` | `DISMISS`, `RESOLVE`, `HIDE`, `SUSPEND_USER`, `RESTORE_USER` |
 
-Marketplace create handlers set listing and request status to `PUBLISHED`. Housing, jobs, services, community posts, events, lost-and-found, and giveaways do the same with `PublishStatus`. Owner delete sets `ARCHIVED` and `deletedAt`. Offer create leaves `PENDING`. Counter sets `COUNTERED`. Accept sets `ACCEPTED` and inserts the conversation and transaction. Transaction statuses after that change through `PATCH /transactions/:id/status`. Service quotes start `PENDING`; provider accept sets `ACCEPTED`.
+Marketplace create handlers set listing and request status to `PUBLISHED`. Housing, jobs, services, community posts, events, lost-and-found, and giveaways do the same with `PublishStatus`. Owner delete sets `ARCHIVED` and `deletedAt`. Offer create leaves `PENDING`. Counter sets `COUNTERED`. Accept sets `ACCEPTED` and inserts the conversation and transaction. Transaction statuses after that change through `PATCH /transactions/:id/status`. Service quotes start `PENDING`; provider accept sets `ACCEPTED` and decline sets `DECLINED`.
 
 ### Identity
 
@@ -67,10 +67,11 @@ Offer accept and `POST /conversations` insert `Conversation` and `ConversationPa
 
 ### Transactions and reviews
 
-- `Transaction` — optional `conversationId`, optional `offerId` (no FK to `RequestOffer`), status. Includes participants, milestones, appointments, reviews.
+- `Transaction` — optional `conversationId`, optional `offerId` (no FK to `RequestOffer`), optional unique `listingOfferId` (FK to `ListingOffer`), status. Includes participants, milestones, appointments, reviews.
 - `TransactionParticipant` — composite id, string `role`.
-- `TransactionMilestone` — `fromStatus`, `toStatus`. Written by the status patch.
-- `Appointment` — `startsAt`, `locationNote`. **No writer.** Included when transactions are listed.
+- `TransactionMilestone` — `fromStatus`, `toStatus`, `actorId`, `note`. Written by the status patch.
+- `ListingOffer` — listing, buyer, current `amountCents`, `proposedById` (who named it), `OfferStatus`. `ListingOfferRevision` keeps every price and message in order. Added in `0017`.
+- `Appointment` — `startsAt`, `locationNote`. Written when a meetup is scheduled. Rescheduling adds a row, and the newest one is current.
 - `Review` — `transactionId`, `authorId`, `subjectId`, `rating` int, `body`. Written by `POST /reviews` when the transaction is `COMPLETED`. No unique constraint yet.
 
 ### What the schema does not do
@@ -85,6 +86,8 @@ Offer accept and `POST /conversations` insert `Conversation` and `ConversationPa
 Added in `0003_verticals`. Screens still read `src/data/index.ts` until the wiring PR. Seed rows in `backend/prisma/seed.ts` follow those fixtures (dollars converted to cents). Local seed users are `seed.<firstname>@example.com`. The shared password is `SEED_PASSWORD` in that file, for local boot only.
 
 Latitude and longitude stay `Decimal(9, 6)` and are write-only on public reads. Migration `0015_postgis_geography` enables PostGIS and adds a nullable `geog geography(Point,4326)` column, maintained by a trigger, on `Listing`, `NeedRequest`, `HousingListing`, `JobListing`, and `ServiceListing`. Each has a GiST index. Prisma Client does not read or write `geog`. Profile coordinates stay off the public card. Service quote `address` is stored and returned to the requester, and to the provider only after `ACCEPTED`.
+
+Migration `0017` gives every post without coordinates the center of the neighborhood it names, or of Atlanta. It is additive and changes no coordinate that was already there. `0018_condition_report_per_person` allows one borrow condition report per person per handoff instead of one per handoff.
 
 #### Rolling back `0015_postgis_geography`
 
@@ -118,9 +121,9 @@ Revert the Prisma schema in that same change: remove `geog Unsupported("geograph
 
 - `HousingListing` — owner, `propertyType` (Apartment, House, Room, Studio, Condo, Sublet), `listingType` (`rent` or `sale`), `priceCents`, optional `priceUnit`, beds, baths, sqft, neighborhood, city, `available`, `lease`, pets, furnished, utilities, verified, `PublishStatus`, write-only lat/lng, `deletedAt`. `HousingImage.objectKey` is the unsplash id the card already uses. Indexes: `[status, listingType, createdAt]`, `[ownerId, status]`, `[city, neighborhood]`.
 - `JobListing` — owner, title, company, `logoKey`, description, `responsibilities` text array, `employmentType` (Full-time, Part-time, Freelance, Internship), `level`, `salary` display string, location, `remote` (Remote, Hybrid, On-site), deadline, `tags`, verified, write-only lat/lng. `JobApplication` is unique on `(jobId, applicantId)`. `JobSave` is composite `(userId, jobId)`.
-- `ServiceListing` — owner, title, `businessName`, description, `category` (the Services pills), `startingPriceCents`, location, availability, tags, `imageKey`, `backgroundCheck`, `rating` `Decimal(2, 1)`, `reviewCount`. `ServiceQuote` stores `preferredDate`, `preferredTime`, `notes`, private `address`, and `QuoteStatus`.
+- `ServiceListing` — owner, title, `businessName`, description, `category` (the Services pills), `startingPriceCents`, location, availability, tags, `imageKey`, `backgroundCheck`, `rating` `Decimal(2, 1)`, `reviewCount`. `ServiceQuote` stores `preferredDate`, `preferredTime`, `notes`, private `address`, the provider's optional `priceCents`, and `QuoteStatus`.
 - `CommunityPost` — author, `type` (discussion, announcement, lost_found, recommendation, event, giveaway), title, body, neighborhood, city. `CommunityReaction` is one emoji per `(postId, userId)` (`👍`, `❤️`, `😮`). `CommunityComment` is the reply.
-- `CommunityEvent` — organizer, title, description, neighborhood, city, `dateLabel`, `timeLabel`, `imageKey`. `CommunityEventRsvp` is composite `(eventId, userId)`. `attending` in the API is the RSVP count, not a stored column.
+- `CommunityEvent` — organizer, title, description, neighborhood, city, `startsAt` (null on events older than `0017`), `dateLabel`, `timeLabel`, `imageKey`. `CommunityEventRsvp` is composite `(eventId, userId)`. `attending` in the API is the RSVP count, not a stored column.
 - `LostFoundItem` — author, `kind` (`lost` or `found`; the API calls it `type`), item, neighborhood, city, `imageKey`.
 - `Giveaway` — author, item, neighborhood, city, `claimed`, optional `claimedById`. Public reads do not include `claimedBy`.
 

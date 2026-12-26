@@ -92,6 +92,8 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
   const pendingExtension = record.extensions?.find(row => row.status === "REQUESTED")
   const openDispute = record.disputes?.find(row => row.status === "OPEN" || row.status === "UNDER_REVIEW")
 
+  const decided = record.disputes?.filter(row => row.resolution) ?? []
+
   return (
     <section className="mx-auto w-full max-w-4xl px-6 py-12 space-y-6">
       <header className="space-y-2">
@@ -457,6 +459,12 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
           </button>
         </section>
       )}
+
+      {decided.map(row => (
+        <Alert key={row.id} tone="info">
+          Staff decision: {row.resolution}
+        </Alert>
+      ))}
 
       {/* -------------------------------------------------------------- record */}
       {record.conditionReports && record.conditionReports.length > 0 && (

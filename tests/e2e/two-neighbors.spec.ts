@@ -1,5 +1,15 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import {
+  browse,
+  expectNoSeriousA11yIssues,
+  firstCategoryId,
+  member,
+  newStamp,
+  openAs,
+  PASSWORD,
+  PHONE,
+  tomorrow,
+} from './helpers'
 
 /**
  * Two people, two browsers, one exchange, with nothing stubbed.
@@ -9,17 +19,7 @@ import AxeBuilder from '@axe-core/playwright'
  * request and nobody could finish an exchange in the app.
  */
 
-const PASSWORD = 'Neighborly-e2e-2026'
-const PHONE = { width: 390, height: 844 }
-const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`
-
-async function openAs(browser: Browser, viewport?: { width: number; height: number }) {
-  const context = await browser.newContext(viewport ? { viewport } : {})
-  const page = await context.newPage()
-  const crashes: string[] = []
-  page.on('pageerror', error => crashes.push(String(error)))
-  return { page, crashes, close: () => context.close() }
-}
+const stamp = newStamp()
 
 async function signUp(page: Page, first: string, last: string) {
   await page.goto('/onboarding')
@@ -35,21 +35,6 @@ async function signUp(page: Page, first: string, last: string) {
   await page.getByRole('button', { name: /^Finish setup/ }).click()
   await page.getByRole('button', { name: /^Go to my feed/ }).click()
   await expect(page).toHaveURL(/\/home$/)
-}
-
-/** `datetime-local` takes the viewer's own wall-clock time. */
-function tomorrow() {
-  const date = new Date(Date.now() + 86_400_000)
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-}
-
-async function expectNoSeriousA11yIssues(page: Page, selector: string) {
-  const { violations } = await new AxeBuilder({ page }).include(selector).analyze()
-  expect(
-    violations
-      .filter(row => row.impact === 'critical' || row.impact === 'serious')
-      .map(row => `${row.id}: ${row.nodes.map(node => node.html).join(' | ')}`),
-  ).toEqual([])
 }
 
 test('two neighbors go from sign-up to reviews', async ({ browser }) => {
@@ -214,36 +199,21 @@ test('two neighbors go from sign-up to reviews', async ({ browser }) => {
  * steps the journey above already proved are done through the API.
  */
 async function acceptedExchange(request: APIRequestContext, label: string) {
-  const register = async (name: string) => {
-    const response = await request.post('/api/v1/auth/register', {
-      data: { email: `${name}-${label}-${stamp}@example.com`, password: PASSWORD, firstName: name, lastName: 'Tester' },
-    })
-    expect(response.ok(), await response.text()).toBe(true)
-    return (await response.json()) as { accessToken: string }
-  }
-  const post = async (token: string, path: string, data?: object) => {
-    const response = await request.post(`/api/v1${path}`, { data, headers: { authorization: `Bearer ${token}` } })
-    expect(response.ok(), await response.text()).toBe(true)
-    return response.json()
-  }
-  const requester = await register('Rosa')
-  const offerer = await register('Omar')
-  const categories = (await (await request.get('/api/v1/categories')).json()) as Array<{ id: string }>
-  const need = await post(requester.accessToken, '/requests', {
-    categoryId: categories[0].id,
+  const requester = await member(request, `${label}-${stamp}`, 'Rosa')
+  const offerer = await member(request, `${label}-${stamp}`, 'Omar')
+  const need = await requester.post('/requests', {
+    categoryId: await firstCategoryId(requester),
     title: `Ladder ${label} ${stamp}`,
     description: 'Need a tall ladder for the weekend.',
     mode: 'BUY',
   })
-  const offer = await post(offerer.accessToken, `/requests/${need.id}/offers`, { message: 'You can have mine.' })
-  const accepted = await post(requester.accessToken, `/requests/${need.id}/offers/${offer.id}/accept`)
-  return { token: requester.accessToken, conversationId: accepted.conversation.id as string }
+  const offer = await offerer.post(`/requests/${need.id}/offers`, { message: 'You can have mine.' })
+  const accepted = await requester.post(`/requests/${need.id}/offers/${offer.id}/accept`)
+  return { requester, conversationId: accepted.conversation.id as string }
 }
 
-async function openExchange(browser: Browser, exchange: { token: string; conversationId: string }) {
-  const session = await openAs(browser)
-  await session.page.addInitScript(token => window.localStorage.setItem('neighborly.access_token', token), exchange.token)
-  await session.page.goto(`/messages/${exchange.conversationId}`)
+async function openExchange(browser: Browser, exchange: Awaited<ReturnType<typeof acceptedExchange>>) {
+  const session = await browse(browser, exchange.requester, `/messages/${exchange.conversationId}`)
   return { ...session, panel: session.page.getByRole('region', { name: 'Exchange' }) }
 }
 

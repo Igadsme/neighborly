@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer'
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -137,8 +138,7 @@ export class ModerateReviewDto {
 }
 
 export class SubmitAppealDto {
-  @IsEnum(VerificationMethod, { message: 'subjectType must be REVIEW or VERIFICATION' })
-  @IsString()
+  @IsIn(['REVIEW', 'VERIFICATION', 'REPORT'])
   subjectType!: 'REVIEW' | 'VERIFICATION' | 'REPORT'
 
   @IsUUID()

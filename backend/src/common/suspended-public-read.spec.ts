@@ -41,7 +41,7 @@ describe('suspended accounts are omitted from public reads', () => {
     expect(findFirst.mock.calls[0][0].where).toEqual({
       id: 'listing-1',
       deletedAt: null,
-      status: { in: ['PUBLISHED', 'SOLD'] },
+      status: { in: ['PUBLISHED', 'RESERVED', 'SOLD'] },
       seller: activeAccountWhere
     })
     expect(groupBy.mock.calls[0][0].where).toEqual({
@@ -63,10 +63,10 @@ describe('suspended accounts are omitted from public reads', () => {
       providers: [HousingService, { provide: PrismaService, useValue: { housingListing: { findMany: housingFindMany, findFirst: housingFindFirst } } }]
     }).compile()
     const jobs = await Test.createTestingModule({
-      providers: [JobsService, { provide: PrismaService, useValue: { jobListing: { findMany: jobsFindMany, findFirst: jobsFindFirst } } }]
+      providers: [JobsService, { provide: OutboxWriter, useValue: {} }, { provide: PrismaService, useValue: { jobListing: { findMany: jobsFindMany, findFirst: jobsFindFirst } } }]
     }).compile()
     const services = await Test.createTestingModule({
-      providers: [ServicesService, { provide: PrismaService, useValue: { serviceListing: { findMany: servicesFindMany, findFirst: servicesFindFirst } } }]
+      providers: [ServicesService, { provide: OutboxWriter, useValue: {} }, { provide: PrismaService, useValue: { serviceListing: { findMany: servicesFindMany, findFirst: servicesFindFirst } } }]
     }).compile()
 
     await housing.get(HousingService).list({ limit: 24, offset: 0, sort: 'newest' })

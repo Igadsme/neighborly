@@ -130,8 +130,6 @@ describe("controls without a feature behind them", () => {
     expect(await screen.findByRole("heading", { name: "Oak chair" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: /video/i })).toBeNull()
     expect(document.body.textContent).not.toMatch(/AI Summary|buyer protection|\d views|\d saves|Publix|or best offer/i)
-    const offer = screen.getAllByRole("button", { name: /make an offer/i })[0]
-    expect((offer as HTMLButtonElement).disabled).toBe(true)
-    expect(offer.textContent).toMatch(/coming soon/i)
+    expect(screen.queryByText(/coming soon/i)).toBeNull()
   })
 })

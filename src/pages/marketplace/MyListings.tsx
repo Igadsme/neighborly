@@ -157,7 +157,7 @@ export default function MyListings({ onNavigate }: MyListingsProps) {
                     <Action label="Mark sold" onClick={() => act(listing, "sold")} disabled={live} />
                   </>
                 )}
-                {listing.status !== "SOLD" && (
+                {!["SOLD", "RESERVED"].includes(listing.status ?? "") && (
                   <Action
                     label="Edit"
                     onClick={async () => {
@@ -167,12 +167,16 @@ export default function MyListings({ onNavigate }: MyListingsProps) {
                     disabled={live}
                   />
                 )}
-                <Action
-                  label="Delete"
-                  tone="danger"
-                  onClick={() => remove(listing)}
-                  disabled={live}
-                />
+                {listing.status === "RESERVED" ? (
+                  <p className="text-sm text-[#5A6B85]">Reserved. Finish or cancel the exchange to change it.</p>
+                ) : (
+                  <Action
+                    label="Delete"
+                    tone="danger"
+                    onClick={() => remove(listing)}
+                    disabled={live}
+                  />
+                )}
               </div>
             </li>
           )

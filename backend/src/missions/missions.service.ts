@@ -279,7 +279,7 @@ export class MissionsService {
           { actorId: userId, dedupe: [missionId, userId] },
           tx
         )
-        return { participant: row, confirmed: false, waitlisted: true }
+        return { participant: row, confirmed: false, waitlisted: false }
       }
 
       const claimed = await this.claimSlot(tx, mission.id)
@@ -328,7 +328,15 @@ export class MissionsService {
             }
           })
         : await tx.missionParticipant.create({
-            data: { missionId, userId, status: MissionParticipantStatus.WAITLISTED, waitlistPosition: position }
+            data: {
+              missionId,
+              userId,
+              status: MissionParticipantStatus.WAITLISTED,
+              waitlistPosition: position,
+              // Recorded on joining, whichever way they join. Without it the
+              // organizer could never confirm someone who came off the waitlist.
+              consentedAt: new Date()
+            }
           })
       await this.outbox.record(
         DOMAIN_EVENTS.missionJoined,
@@ -372,7 +380,7 @@ export class MissionsService {
   async leave(userId: string, missionId: string) {
     const participant = await this.prisma.missionParticipant.findUnique({
       where: { missionId_userId: { missionId, userId } },
-      select: { id: true, status: true }
+      select: { id: true, status: true, mission: { select: { requiresApproval: true } } }
     })
     if (!participant) throw new NotFoundException('You are not on this mission')
     if (
@@ -402,7 +410,8 @@ export class MissionsService {
           where: { id: missionId, confirmedCount: { gt: 0 } },
           data: { confirmedCount: { decrement: 1 } }
         })
-        await this.promoteFromWaitlist(tx, missionId, null)
+        // Someone waiting for approval has not been approved by a free place.
+        if (!participant.mission.requiresApproval) await this.promoteFromWaitlist(tx, missionId, null)
       }
     })
     audit('mission.left', { userId, missionId })

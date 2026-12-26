@@ -6,6 +6,7 @@ import type { ApiListing } from '../api/types'
 import { copyShareUrl, pathFor } from '../lib/paths'
 import { hasDisplayableRating } from '../lib/ratings'
 import { isUuid, listingFromApi, mediaSrc } from '../lib/view'
+import ListingOffers, { OfferDialog } from './marketplace/ListingOffers'
 
 type Page = 'listing' | 'messages' | 'profile' | 'explore'
 
@@ -21,6 +22,10 @@ const safetyTips = [
   "Tell someone where you're going",
   'Leave if something feels off',
 ]
+
+function saleOf(row: ApiListing) {
+  return { status: row.status ?? 'PUBLISHED', priceCents: row.priceCents ?? null, borrowable: row.borrowable ?? false }
+}
 
 async function loadRelated(currentId: string, categoryId?: string) {
   let rows: ApiListing[] = []
@@ -54,6 +59,9 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
   const [messageError, setMessageError] = useState('')
   const [actionNote, setActionNote] = useState('')
   const [zoomed, setZoomed] = useState(false)
+  const [sale, setSale] = useState<{ status: string; priceCents: number | null; borrowable: boolean } | null>(null)
+  const [offerMode, setOfferMode] = useState<'offer' | 'reserve' | null>(null)
+  const [offersKey, setOffersKey] = useState(0)
   const [relatedRows, setRelatedRows] = useState<Listing[]>([])
   const [relatedLoading, setRelatedLoading] = useState(fromApi)
   const [relatedError, setRelatedError] = useState('')
@@ -73,6 +81,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
     setMessage('')
     setMessageError('')
     setMessageSent(false)
+    setOfferMode(null)
     const savedIds = api.auth.hasSession()
       ? api.listings
           .favorites()
@@ -84,6 +93,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
         if (!active) return
         const next = listingFromApi(row, ids.has(row.id))
         setApiListing(next)
+        setSale(saleOf(row))
         setSaved(next.saved)
       })
       .catch((cause: unknown) => {
@@ -125,8 +135,6 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
   }, [fromApi, apiListing])
 
   const listing = apiListing
-  // Nobody can message or report themselves, so those controls are left out.
-  const own = Boolean(viewerId && apiListing?.seller.id === viewerId)
   const relatedListings = relatedRows
 
   useEffect(() => {
@@ -203,6 +211,22 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
     )
   }
 
+  // Nobody can message, make an offer to or report themselves.
+  const isSeller = Boolean(viewerId) && viewerId === listing.seller.id
+  const available = sale?.status === 'PUBLISHED' && !sale.borrowable
+  const closedLabel =
+    sale?.status === 'RESERVED' ? 'Reserved for a neighbor' : sale?.status === 'SOLD' ? 'Sold' : 'Not taking offers'
+  const openOffer = (mode: 'offer' | 'reserve') => {
+    setActionNote('')
+    setOfferMode(mode)
+  }
+  const refreshSale = () => {
+    api.listings
+      .get(listing.id)
+      .then(row => setSale(saleOf(row)))
+      .catch(() => undefined)
+  }
+
   const cover = (image: string | undefined, params: string) => mediaSrc(image, params)
   const detailRows = [
     { label: 'Condition', value: listing.condition || '—' },
@@ -215,7 +239,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
   ]
 
   return (
-    <div className="min-h-screen bg-[#FAFAF7] pb-32 md:pb-16">
+    <div className="min-h-screen bg-[#FAFAF7] pb-32 lg:pb-16">
 
       {/* Breadcrumb */}
       <div className="bg-white border-b border-[#E8E6DF]">
@@ -316,6 +340,8 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
               </div>
 
               <div className="flex flex-wrap items-center gap-2 mb-3">
+                {sale?.status === 'RESERVED' && <Badge variant="amber">Reserved</Badge>}
+                {sale?.status === 'SOLD' && <Badge variant="gray">Sold</Badge>}
                 {listing.condition && <Badge variant="blue">{listing.condition}</Badge>}
                 {listing.pickupAvailable && <Badge variant="green">Pickup available</Badge>}
                 {listing.deliveryAvailable && <Badge variant="blue">Delivery</Badge>}
@@ -326,6 +352,16 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                 <span className="flex items-center gap-1"><Icon name="calendar" size={13} />Posted {listing.postedAt}</span>
               </div>
             </div>
+
+            {viewerId && (
+              <ListingOffers
+                listingId={listing.id}
+                viewerId={viewerId}
+                refreshKey={offersKey}
+                onChanged={refreshSale}
+                onNavigate={onNavigate}
+              />
+            )}
 
             {/* Description */}
             <div className="mb-6">
@@ -432,18 +468,24 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                 {saveError && <p className="text-xs text-[#C4512D] mb-3">{saveError}</p>}
 
                 <div className="space-y-3">
-                  {!own && (
-                    <Button variant="primary" size="lg" fullWidth onClick={() => setMessageOpen(true)}>
-                      <Icon name="message" size={16} />
-                      Message seller
-                    </Button>
+                  {isSeller ? (
+                    <p className="text-sm text-[#5C6E8A]">This is your listing. Offers from neighbors show up on this page.</p>
+                  ) : (
+                    <>
+                      <Button variant="primary" size="lg" fullWidth onClick={() => setMessageOpen(true)}>
+                        <Icon name="message" size={16} />
+                        Message seller
+                      </Button>
+                      <Button variant="secondary" size="lg" fullWidth disabled={!available} onClick={() => openOffer('offer')}>
+                        <Icon name="dollar" size={16} />
+                        {available ? 'Make an offer' : closedLabel}
+                      </Button>
+                    </>
                   )}
-                  <Button variant="secondary" size="lg" fullWidth disabled>
-                    <Icon name="dollar" size={16} />
-                    Make an offer · Coming soon
-                  </Button>
                   {actionNote && <p className="text-xs text-[#A63D27]" role="alert">{actionNote}</p>}
-                  <Button variant="outline" size="md" fullWidth disabled>Reserve item · Coming soon</Button>
+                  {!isSeller && available && (
+                    <Button variant="outline" size="md" fullWidth onClick={() => openOffer('reserve')}>Reserve item</Button>
+                  )}
                 </div>
 
                 <div className="mt-5 pt-5 border-t border-[#F5F4EF] space-y-2">
@@ -483,7 +525,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
               </div>
 
               {/* Report */}
-              {!own && (
+              {!isSeller && (
                 <button
                   onClick={() => void reportListing()}
                   className="w-full text-xs font-medium text-center py-2 transition-colors text-[#5C6E8A] hover:text-[#5C6E8A]"
@@ -491,27 +533,43 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                   Report this listing
                 </button>
               )}
-              {actionNote && <p className="text-xs text-[#A63D27] text-center" role="alert">{actionNote}</p>}
             </div>
           </div>
         </div>
       </div>
 
       {/* Mobile sticky actions */}
-      <div className="fixed bottom-16 md:bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E8E6DF] px-4 py-3 flex gap-3 md:hidden">
+      <div className="fixed bottom-16 md:bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E8E6DF] px-4 py-3 flex gap-3 lg:hidden">
         <button type="button" aria-label="Save listing" onClick={() => void toggleSaved()} className={`w-12 h-12 rounded-full border flex items-center justify-center flex-shrink-0 ${saved ? 'bg-[#FDE8E0] border-[#E8694A]' : 'bg-white border-[#E8E6DF]'}`}>
           <Icon name="heart" size={18} className={saved ? 'fill-[#E8694A] stroke-[#E8694A]' : 'stroke-[#5C6E8A]'} />
         </button>
-        {!own && (
-          <Button variant="primary" size="md" fullWidth onClick={() => setMessageOpen(true)}>
-            <Icon name="message" size={15} />
-            Message seller
-          </Button>
+        {isSeller ? (
+          <p className="self-center text-sm text-[#5C6E8A]">This is your listing.</p>
+        ) : (
+          <>
+            <Button variant="primary" size="md" fullWidth onClick={() => setMessageOpen(true)}>
+              <Icon name="message" size={15} />
+              Message seller
+            </Button>
+            <Button variant="secondary" size="md" fullWidth disabled={!available} onClick={() => openOffer('offer')}>
+              {available ? 'Make offer' : closedLabel}
+            </Button>
+          </>
         )}
-        <Button variant="secondary" size="md" fullWidth disabled>
-          Make offer · Coming soon
-        </Button>
       </div>
+
+      {offerMode && (
+        <OfferDialog
+          mode={offerMode}
+          listing={{ id: listing.id, title: listing.title, priceCents: sale?.priceCents ?? null }}
+          onClose={() => setOfferMode(null)}
+          onSent={() => {
+            setOfferMode(null)
+            setActionNote('Offer sent. The seller has been told.')
+            setOffersKey(key => key + 1)
+          }}
+        />
+      )}
 
       {/* Message modal */}
       {messageOpen && (

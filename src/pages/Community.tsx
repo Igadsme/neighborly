@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Avatar, Badge, Button, Icon, SectionHeader, InlineAlert, LoadState } from '../components/ui'
 import { api, readStatus } from '../api/client'
 import type { ApiCommunityComment } from '../api/types'
+import EventComposer from './community/EventComposer'
 import NeighborhoodSelect, { useNeighborhoodChoice } from '../components/NeighborhoodSelect'
 import { HOME_CITY } from '../lib/neighborhoods'
 import { mediaSrc, personName } from '../lib/view'
@@ -60,6 +61,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
   const [composerError, setComposerError] = useState('')
   const [composerSending, setComposerSending] = useState(false)
   const [composerSent, setComposerSent] = useState(false)
+  const [eventOpen, setEventOpen] = useState(false)
   const [contactingId, setContactingId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -73,9 +75,11 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
       api.community.giveaways(),
       api.auth.me().catch(() => null),
       api.community.summary().catch(() => null),
+      api.community.attending().catch(() => []),
     ])
-      .then(([postRows, eventRows, lostRows, giveawayRows, me, summary]) => {
+      .then(([postRows, eventRows, lostRows, giveawayRows, me, summary, going]) => {
         if (!active) return
+        if (Array.isArray(going)) setAttending(going)
         if (summary && typeof summary.neighbors === 'number') setNeighbors(summary.neighbors)
         setPosts(postRows.map(communityPostCard))
         setEvents(eventRows.map(communityEventCard))
@@ -457,7 +461,19 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
             {/* Events tab */}
             {activeTab === 'events' && (
               <div>
-                <SectionHeader title="Community events" subtitle="What's happening in your neighborhoods" />
+                <div className="flex items-center justify-between mb-5">
+                  <SectionHeader title="Community events" subtitle="What's happening in your neighborhoods" />
+                  <Button variant="secondary" size="sm" onClick={() => setEventOpen(true)}>+ Create event</Button>
+                </div>
+                {eventOpen && (
+                  <EventComposer
+                    onClose={() => setEventOpen(false)}
+                    onCreated={() => {
+                      setEventOpen(false)
+                      setReloadKey(key => key + 1)
+                    }}
+                  />
+                )}
                 {events.length === 0 ? (
                   <div className="py-16 text-center">
                     <div className="text-4xl mb-3">🎭</div>
@@ -490,6 +506,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                                 <p className="text-xs text-[#5C6E8A]">attending</p>
                               </div>
                             </div>
+                            {event.description && <p className="mb-3 text-sm text-[#5C6E8A]">{event.description}</p>}
                             <button
                               onClick={() => void toggleAttending(event.id)}
                               className={`w-full py-2 rounded-xl text-sm font-semibold transition-all ${

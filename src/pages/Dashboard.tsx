@@ -7,6 +7,7 @@ import type { ApiConversation, ApiTransaction, PublicProfile } from '../api/type
 import { activityItems, unreadConversations, type ActivityItem } from '../lib/activity'
 import {
   dollars,
+  exchangeTitle,
   firstName,
   listingFromApi,
   matchesOfferChip,
@@ -18,6 +19,7 @@ import {
   type OfferRow,
 } from '../lib/view'
 import type { Listing } from '../data'
+import { MyListingOffers } from './marketplace/ListingOffers'
 
 type Page = 'create' | 'listing' | 'messages' | 'request-create' | 'request-detail' | 'my-listings'
 
@@ -112,7 +114,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         transactionId: tx.id,
         subjectId: other?.userId ?? '',
         subjectName: other?.user?.profile?.firstName ?? null,
-        title: tx.offer?.request.title ?? 'Completed exchange',
+        title: exchangeTitle(tx) ?? 'Completed exchange',
         status: tx.status,
       }
     })
@@ -410,8 +412,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                       <span className="font-bold text-[#1B2A4A] flex-shrink-0">{listing.isFree ? 'Free' : listing.price == null ? '—' : `$${listing.price.toLocaleString()}`}</span>
                     </div>
                     <div className="flex items-center gap-2 mt-1 mb-3">
-                      <Badge variant={listingStatus[listing.id] === 'SOLD' ? 'gray' : listingStatus[listing.id] === 'ARCHIVED' ? 'amber' : listingStatus[listing.id] === 'DRAFT' ? 'blue' : 'green'} size="sm">
-                        {listingStatus[listing.id] === 'ARCHIVED' ? 'Paused' : listingStatus[listing.id] === 'SOLD' ? 'Sold' : listingStatus[listing.id] === 'DRAFT' ? 'Draft' : 'Active'}
+                      <Badge variant={listingStatus[listing.id] === 'SOLD' ? 'gray' : ['ARCHIVED', 'RESERVED'].includes(listingStatus[listing.id]) ? 'amber' : listingStatus[listing.id] === 'DRAFT' ? 'blue' : 'green'} size="sm">
+                        {listingStatus[listing.id] === 'ARCHIVED' ? 'Paused' : listingStatus[listing.id] === 'SOLD' ? 'Sold' : listingStatus[listing.id] === 'DRAFT' ? 'Draft' : listingStatus[listing.id] === 'RESERVED' ? 'Reserved' : 'Active'}
                       </Badge>
                       <span className="text-xs text-[#5C6E8A]">Posted {listing.postedAt}</span>
                     </div>
@@ -504,6 +506,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                 )
               })
             )}
+            <MyListingOffers onNavigate={onNavigate} />
           </div>
         )}
 

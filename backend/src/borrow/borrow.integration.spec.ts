@@ -1084,6 +1084,107 @@ describe('Neighborly Borrow against real PostgreSQL', () => {
     ).resolves.toMatchObject({ status: 'RESOLVED' })
   })
 
+  it('takes a condition report from each person at one handoff', async () => {
+    const lender = await makeUser('both-lender')
+    const borrower = await makeUser('both-borrower')
+    const item = await makeItem(lender)
+    const { request } = await requestItem(borrower, item.id)
+    await borrow.decide(lender, request.id, 'approve')
+    await borrow.schedulePickup(lender, request.id, { scheduledAt: future(2).toISOString() })
+    await borrow.confirmHandoff(borrower, request.id, BorrowHandoffKind.PICKUP, { condition: 'good' })
+    // Confirming twice changes nothing and does not add a second report.
+    await borrow.confirmHandoff(borrower, request.id, BorrowHandoffKind.PICKUP, { condition: 'worn' })
+    await expect(
+      borrow.confirmHandoff(lender, request.id, BorrowHandoffKind.PICKUP, { condition: 'like_new' })
+    ).resolves.toEqual({ completed: true })
+    const reports = await prisma.borrowConditionReport.findMany({ where: { borrowRequestId: request.id } })
+    expect(reports.map(row => row.condition).sort()).toEqual(['good', 'like_new'])
+  })
+
+  it('does not let a condition report take the other person’s photo', async () => {
+    const lender = await makeUser('photo-lender')
+    const borrower = await makeUser('photo-borrower')
+    const item = await makeItem(lender)
+    const { request } = await requestItem(borrower, item.id)
+    const dispute = await borrow.openDispute(lender, request.id, {
+      reason: 'DAMAGE',
+      summary: 'There is a crack along the handle.'
+    })
+    const photo = await borrow.addEvidence(lender, dispute.id, {
+      listingId: item.id,
+      objectKey: `evidence/${item.id}/crack.png`,
+      contentType: 'image/png',
+      sizeBytes: 10
+    })
+    await borrow.recordCondition(borrower, request.id, {
+      phase: 'AFTER',
+      condition: 'good',
+      evidenceIds: [photo.id]
+    })
+    expect((await borrow.listEvidence(lender, dispute.id)).map(row => row.id)).toContain(photo.id)
+  })
+
+  it('lets staff send a disputed borrowing back to where it stopped, or end it', async () => {
+    const lender = await makeUser('decide-lender')
+    const borrower = await makeUser('decide-borrower')
+    const staff = await makeUser('decide-staff')
+    await prisma.staffRoleAssignment.create({ data: { userId: staff, role: 'MODERATOR' as never } })
+
+    const disputed = async () => {
+      const item = await makeItem(lender)
+      const { request } = await requestItem(borrower, item.id)
+      await borrow.decide(lender, request.id, 'approve')
+      await borrow.schedulePickup(lender, request.id, { scheduledAt: future(2).toISOString() })
+      await borrow.confirmHandoff(borrower, request.id, BorrowHandoffKind.PICKUP)
+      await borrow.confirmHandoff(lender, request.id, BorrowHandoffKind.PICKUP)
+      const dispute = await borrow.openDispute(lender, request.id, {
+        reason: 'DAMAGE',
+        summary: 'The handle has a crack that was not there.'
+      })
+      return { request, dispute }
+    }
+    const statusOf = async (id: string) =>
+      (await prisma.borrowRequest.findUniqueOrThrow({ where: { id }, select: { status: true } })).status
+
+    const first = await disputed()
+    expect(await statusOf(first.request.id)).toBe('DISPUTED')
+    await expect(borrow.listOpenDisputes(lender)).rejects.toBeInstanceOf(ForbiddenException)
+    expect((await borrow.listOpenDisputes(staff)).map(row => row.id)).toContain(first.dispute.id)
+    await expect(
+      borrow.reviewDispute(staff, first.dispute.id, BorrowDisputeStatus.RESOLVED)
+    ).rejects.toBeInstanceOf(BadRequestException)
+    await borrow.reviewDispute(staff, first.dispute.id, BorrowDisputeStatus.RESOLVED, {
+      resolution: 'The crack was in the pickup photo.'
+    })
+    // They can finish the return themselves from here.
+    expect(await statusOf(first.request.id)).toBe('CHECKED_OUT')
+    expect((await borrow.listOpenDisputes(staff)).map(row => row.id)).not.toContain(first.dispute.id)
+
+    const second = await disputed()
+    await borrow.reviewDispute(staff, second.dispute.id, BorrowDisputeStatus.CLOSED, {
+      resolution: 'The item is not coming back.'
+    })
+    expect(await statusOf(second.request.id)).toBe('CANCELLED')
+    expect(
+      await prisma.borrowReservation.count({ where: { borrowRequestId: second.request.id, releasedAt: null } })
+    ).toBe(0)
+  })
+
+  it('does not let staff decide a dispute they are part of', async () => {
+    const lender = await makeUser('self-lender')
+    const borrower = await makeUser('self-borrower')
+    await prisma.staffRoleAssignment.create({ data: { userId: lender, role: 'MODERATOR' as never } })
+    const item = await makeItem(lender)
+    const { request } = await requestItem(borrower, item.id)
+    const dispute = await borrow.openDispute(lender, request.id, {
+      reason: 'OTHER',
+      summary: 'We could not agree on the pickup.'
+    })
+    await expect(
+      borrow.reviewDispute(lender, dispute.id, BorrowDisputeStatus.CLOSED, { resolution: 'I win.' })
+    ).rejects.toBeInstanceOf(ForbiddenException)
+  })
+
   it('attaches evidence only for the item in the dispute', async () => {
     const lender = await makeUser('ev-lender')
     const borrower = await makeUser('ev-borrower')

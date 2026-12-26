@@ -8,6 +8,7 @@ import {
 import { ListingStatus, Prisma } from '@prisma/client'
 import { activeAccountWhere } from '../common/active-account'
 import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeOptional, sanitizeText } from '../common/text'
 import { PrismaService } from '../prisma/prisma.service'
@@ -40,6 +41,7 @@ const publicListingSelect = {
   priceCents: true,
   condition: true,
   status: true,
+  borrowable: true,
   neighborhood: true,
   city: true,
   radiusMiles: true,
@@ -104,7 +106,7 @@ export class ListingsService {
     const limit = clampLimit(query.limit)
     const offset = query.offset ?? 0
     if (origin) {
-      const page = await pageWithinRadius(this.prisma, 'Listing', origin, this.radiusExtra(query), limit, offset)
+      const page = await pageWithinRadius(this.prisma, 'Listing', origin, this.radiusExtra(query), limit, offset, radiusOrder(query.sort))
       if (page.ids.length === 0) return { items: [], total: page.total, limit, offset }
       const rows = await this.prisma.listing.findMany({
         where: { id: { in: page.ids } },
@@ -145,7 +147,7 @@ export class ListingsService {
       // publish them again. They are not a public detail read. Sold rows stay
       // readable; drafts never are. A suspended seller's rows stay in the
       // database and reappear when the account is ACTIVE again.
-      where: { id, deletedAt: null, status: { in: ['PUBLISHED', 'SOLD'] }, seller: activeAccountWhere },
+      where: { id, deletedAt: null, status: { in: ['PUBLISHED', 'RESERVED', 'SOLD'] }, seller: activeAccountWhere },
       select: { ...listingWithImages.select, latitude: true, longitude: true }
     })
     if (!listing) throw new NotFoundException('Listing not found')
@@ -182,6 +184,7 @@ export class ListingsService {
 
   async publish(userId: string, id: string) {
     const listing = await this.ownedListing(userId, id)
+    assertNotReserved(listing)
     if (listing.status === 'PUBLISHED') return listing
     if (listing.status === 'ARCHIVED') {
       // Restoring an archived listing is the same transition as publishing.
@@ -203,8 +206,7 @@ export class ListingsService {
     if (input.condition !== undefined) data.condition = input.condition
     if (input.neighborhood !== undefined) data.neighborhood = sanitizeOptional(input.neighborhood, 80)
     if (input.city !== undefined) data.city = sanitizeOptional(input.city, 80)
-    if (input.latitude !== undefined) data.latitude = input.latitude
-    if (input.longitude !== undefined) data.longitude = input.longitude
+    Object.assign(data, await locationForEdit(this.prisma, userId, input))
     if (input.radiusMiles !== undefined) data.radiusMiles = input.radiusMiles
     if (input.pickupAvailable !== undefined) data.pickupAvailable = input.pickupAvailable
     if (input.deliveryAvailable !== undefined) data.deliveryAvailable = input.deliveryAvailable
@@ -222,6 +224,7 @@ export class ListingsService {
    */
   async archive(userId: string, id: string) {
     const listing = await this.ownedListing(userId, id)
+    assertNotReserved(listing)
     if (listing.status === 'ARCHIVED') return listing
     return this.prisma.listing.update({ where: { id }, data: { status: 'ARCHIVED', deletedAt: new Date() } })
   }
@@ -239,6 +242,7 @@ export class ListingsService {
    */
   async remove(userId: string, id: string) {
     const listing = await this.ownedListing(userId, id)
+    assertNotReserved(listing)
     const imageKeys = listing.images.map(image => image.objectKey)
     await this.prisma.$transaction([
       // Detach the rows that would otherwise cascade away.
@@ -254,6 +258,7 @@ export class ListingsService {
 
   async pause(userId: string, id: string) {
     const listing = await this.ownedListing(userId, id)
+    assertNotReserved(listing)
     if (listing.status === 'ARCHIVED') return listing
     if (listing.status !== 'PUBLISHED') throw new ConflictException('Only a published listing can be paused')
     return this.prisma.listing.update({ where: { id }, data: { status: 'ARCHIVED', deletedAt: null } })
@@ -261,6 +266,7 @@ export class ListingsService {
 
   async markSold(userId: string, id: string) {
     const listing = await this.ownedListing(userId, id)
+    assertNotReserved(listing)
     if (listing.status === 'SOLD') return listing
     if (listing.status !== 'PUBLISHED' && listing.status !== 'ARCHIVED') {
       throw new ConflictException('Only a published or paused listing can be marked sold')
@@ -371,7 +377,7 @@ export class ListingsService {
 
   listFavorites(userId: string) {
     return this.prisma.favorite.findMany({
-      where: { userId, listing: { deletedAt: null, status: { in: ['PUBLISHED', 'SOLD'] } } },
+      where: { userId, listing: { deletedAt: null, status: { in: ['PUBLISHED', 'RESERVED', 'SOLD'] } } },
       include: { listing: { select: listingWithImages.select as ListingWithImagesSelect } },
       orderBy: { createdAt: 'desc' }
     })
@@ -583,7 +589,8 @@ export class ListingsService {
     return listing
   }
 
-  private persist(sellerId: string, input: Partial<CreateListingDto>, status: 'DRAFT' | 'PUBLISHED') {
+  private async persist(sellerId: string, input: Partial<CreateListingDto>, status: 'DRAFT' | 'PUBLISHED') {
+    const location = await locationForPost(this.prisma, sellerId, input)
     return this.prisma.listing.create({
       data: {
         sellerId,
@@ -597,8 +604,7 @@ export class ListingsService {
         condition: input.condition,
         neighborhood: sanitizeOptional(input.neighborhood, 80),
         city: sanitizeOptional(input.city, 80),
-        latitude: input.latitude,
-        longitude: input.longitude,
+        ...location,
         radiusMiles: input.radiusMiles,
         pickupAvailable: input.pickupAvailable ?? true,
         deliveryAvailable: input.deliveryAvailable ?? false,
@@ -616,6 +622,29 @@ export class ListingsService {
 function mediaUrl(image: { objectKey: string }) {
   const [, listingId, file] = image.objectKey.split('/')
   return listingId && file ? `/api/v1/media/listings/${listingId}/${file}` : ''
+}
+
+/** An accepted offer holds the item until that exchange is finished or cancelled. */
+function assertNotReserved(listing: { status: ListingStatus }) {
+  if (listing.status === 'RESERVED') {
+    throw new ConflictException('This listing is reserved for an accepted offer. Finish or cancel that exchange first.')
+  }
+}
+
+/** Search results inside a radius are nearest first unless another order is asked for. */
+function radiusOrder(sort: ListListingsQuery['sort']): Prisma.Sql | undefined {
+  switch (sort) {
+    case 'newest':
+      return Prisma.sql`row."createdAt" DESC`
+    case 'oldest':
+      return Prisma.sql`row."createdAt" ASC`
+    case 'price_asc':
+      return Prisma.sql`row."priceCents" ASC NULLS LAST`
+    case 'price_desc':
+      return Prisma.sql`row."priceCents" DESC NULLS LAST`
+    default:
+      return undefined
+  }
 }
 
 function clampLimit(limit?: number) {

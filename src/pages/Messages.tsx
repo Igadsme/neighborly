@@ -6,6 +6,8 @@ import type { ApiConversation, ApiMessage, ApiTransaction } from '../api/types'
 import ExchangePanel from './messages/ExchangePanel'
 import { unreadConversations } from '../lib/activity'
 import {
+  exchangeAmount,
+  exchangeTitle,
   dollars,
   offerBadge,
   personName,
@@ -218,6 +220,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
   const activeConversation = conversations.find((conv) => conv.id === selected)
   const transaction = selected ? txByConversation.get(selected) : undefined
   const offer = transaction?.offer
+  const amount = exchangeAmount(transaction)
   const filledStep = transactionStepIndex(transaction?.status)
   const transactionSteps = ['Offer sent', 'Offer accepted', 'Meetup scheduled', 'Exchange started', 'Completed']
 
@@ -359,7 +362,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               const other = otherOf(conv)
               const name = personName(other?.user)
               const latest = conv.messages[0]
-              const title = txByConversation.get(conv.id)?.offer?.request.title
+              const title = exchangeTitle(txByConversation.get(conv.id))
               // The open conversation has just been marked read.
               const unread = selected !== conv.id && unreadConversations([conv], userId) > 0
               return (
@@ -419,11 +422,11 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
                 <p className="text-xs text-[#5C6E8A]">{otherOf(activeConversation)?.user?.profile?.neighborhood}</p>
               )}
             </div>
-            {offer && (
+            {transaction && (
               <div className="hidden md:block px-3 py-2 bg-[#F5F4EF] rounded-xl">
-                <p className="text-xs font-semibold text-[#1B2A4A] line-clamp-1 max-w-[160px]">{offer.request.title}</p>
-                {offer.amountCents != null && (
-                  <p className="text-xs text-[#2D6A4F] font-semibold">${dollars(offer.amountCents)}</p>
+                <p className="text-xs font-semibold text-[#1B2A4A] line-clamp-1 max-w-[160px]">{exchangeTitle(transaction)}</p>
+                {amount != null && (
+                  <p className="text-xs text-[#2D6A4F] font-semibold">${dollars(amount)}</p>
                 )}
               </div>
             )}

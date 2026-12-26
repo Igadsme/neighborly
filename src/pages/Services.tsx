@@ -6,7 +6,7 @@ import { mediaSrc } from '../lib/view'
 import { serviceCard, type ServiceCard } from '../lib/verticals'
 
 interface ServicesProps {
-  onNavigate: (p: 'messages', id?: string) => void
+  onNavigate: (p: 'messages' | 'service-quotes', id?: string) => void
 }
 
 const serviceCategories = [
@@ -205,6 +205,10 @@ export default function Services({ onNavigate }: ServicesProps) {
 
       <div className="max-w-7xl mx-auto px-4 md:px-6 py-8">
 
+        <div className="mb-4 flex justify-end">
+          <Button variant="outline" size="sm" onClick={() => onNavigate('service-quotes')}>Quote requests</Button>
+        </div>
+
         {/* Category pills */}
         <div className="flex flex-wrap gap-2 mb-8">
           <button
@@ -349,7 +353,7 @@ export default function Services({ onNavigate }: ServicesProps) {
               <div className="text-center py-8">
                 <div className="text-4xl mb-3">✅</div>
                 <p className="font-semibold text-[#1B2A4A]">Request sent!</p>
-                <p className="text-sm text-[#5C6E8A]">{bookingService.providerName} can see it now. You can also message them.</p>
+                <p className="text-sm text-[#5C6E8A]">{bookingService.providerName} can see it now. The answer will show up in your quote requests.</p>
               </div>
             ) : (
               <div className="space-y-4">

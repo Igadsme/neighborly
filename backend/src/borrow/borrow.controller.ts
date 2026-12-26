@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger'
-import { BorrowAvailabilityKind, BorrowDisputeStatus, BorrowHandoffKind } from '@prisma/client'
+import { BorrowAvailabilityKind, BorrowHandoffKind } from '@prisma/client'
 import type { Response } from 'express'
 import { AuthGuard } from '../auth/auth.guard'
 import { OptionalAuthGuard } from '../auth/optional-auth.guard'
@@ -36,6 +36,7 @@ import {
   ListBorrowRequestsQuery,
   OpenDisputeDto,
   RecordConditionDto,
+  ReviewDisputeDto,
   ScheduleHandoffDto,
   UpdateBorrowableItemDto,
   UpdateBorrowRequestDto
@@ -344,6 +345,13 @@ export class BorrowController {
     return this.borrow.listDisputes(req.user.id)
   }
 
+  @Get('disputes/staff')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  listOpenDisputes(@Req() req: AuthenticatedRequest) {
+    return this.borrow.listOpenDisputes(req.user.id)
+  }
+
   @Get('disputes/:disputeId')
   @ApiBearerAuth()
   @UseGuards(AuthGuard)
@@ -370,7 +378,7 @@ export class BorrowController {
   reviewDispute(
     @Req() req: AuthenticatedRequest,
     @Param('disputeId', ParseUUIDPipe) disputeId: string,
-    @Body() body: { status: BorrowDisputeStatus; resolution?: string }
+    @Body() body: ReviewDisputeDto
   ) {
     return this.borrow.reviewDispute(req.user.id, disputeId, body.status, { resolution: body.resolution })
   }

@@ -471,10 +471,13 @@ export class PassportService {
     if (subjectType === 'VERIFICATION') {
       const record = await this.prisma.verificationRecord.findUnique({
         where: { id: subjectId },
-        select: { userId: true }
+        select: { userId: true, status: true }
       })
       if (!record) throw new NotFoundException('Verification not found')
       if (record.userId !== userId) throw new ForbiddenException('You can only appeal your own verification')
+      if (record.status !== VerificationStatus.REJECTED && record.status !== VerificationStatus.REVOKED) {
+        throw new BadRequestException('That verification has not been turned down')
+      }
       return
     }
     const report = await this.prisma.report.findFirst({
@@ -490,6 +493,7 @@ export class PassportService {
     await this.assertStaff(staffId)
     const appeal = await this.prisma.moderationAppeal.findUnique({ where: { id: appealId } })
     if (!appeal) throw new NotFoundException('Appeal not found')
+    if (appeal.userId === staffId) throw new ForbiddenException('Another staff member has to decide your appeal')
     if (appeal.status === AppealStatus.RESOLVED) throw new ConflictException('That appeal is already resolved')
 
     const updated = await this.prisma.$transaction(async tx => {
@@ -515,6 +519,18 @@ export class PassportService {
           tx,
           { refId: appeal.subjectId, actorId: staffId }
         )
+      }
+      if (input.status === AppealStatus.RESOLVED && appeal.subjectType === 'VERIFICATION') {
+        const approved = await tx.verificationRecord.updateMany({
+          where: { id: appeal.subjectId, status: { in: [VerificationStatus.REJECTED, VerificationStatus.REVOKED] } },
+          data: { status: VerificationStatus.APPROVED, reviewedById: staffId, decidedAt: new Date(), revokedAt: null }
+        })
+        if (approved.count > 0) {
+          await this.recordAudit(appeal.userId, 'APPEAL_RESOLVED', 'An appeal approved a verification', tx, {
+            refId: appeal.subjectId,
+            actorId: staffId
+          })
+        }
       }
       return row
     })

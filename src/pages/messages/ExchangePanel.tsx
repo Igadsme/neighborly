@@ -3,9 +3,9 @@ import { api, readStatus } from "../../api/client"
 import type { ApiTransaction } from "../../api/types"
 import { Alert, Field, formatDate, inputClass } from "../../components/account-ui"
 import ReviewComposer from "../../components/ReviewComposer"
-import { personName } from "../../lib/view"
+import { dollars, personName } from "../../lib/view"
 
-type OpenForm = "schedule" | "cancel" | "dispute" | null
+type OpenForm = "schedule" | "reschedule" | "cancel" | "dispute" | null
 
 const solid =
   "min-h-9 rounded-xl bg-[#2D6A4F] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1B4332] disabled:opacity-50"
@@ -48,6 +48,9 @@ export default function ExchangePanel({
   const other = transaction.participants.find(person => person.userId !== userId)
   const name = personName(other?.user, "your neighbor")
   const meetup = transaction.appointments?.at(-1)
+  const listing = transaction.listingOffer?.listing
+  const price = transaction.listingOffer?.amountCents
+  const decision = transaction.milestones?.find(step => step.fromStatus === "DISPUTED")?.note
   const iConfirmed = Boolean(me?.completionConfirmedAt)
   const theyConfirmed = Boolean(other?.completionConfirmedAt)
 
@@ -80,10 +83,15 @@ export default function ExchangePanel({
       setError("Choose a date and time in the future.")
       return
     }
-    void move("SCHEDULED", {
+    const meeting = {
       startsAt: when.toISOString(),
       ...(place.trim() ? { locationNote: place.trim() } : {}),
-    })
+    }
+    if (form === "reschedule") {
+      void run(() => api.transactions.reschedule(id, meeting), "The new time could not be saved.")
+      return
+    }
+    void move("SCHEDULED", meeting)
   }
 
   function submitDispute(event: React.FormEvent) {
@@ -114,6 +122,10 @@ export default function ExchangePanel({
 
   function show(next: OpenForm) {
     setError("")
+    if (next === "reschedule" && meetup) {
+      setStartsAt(localInputValue(new Date(meetup.startsAt)))
+      setPlace(meetup.locationNote ?? "")
+    }
     setForm(next)
   }
 
@@ -142,6 +154,19 @@ export default function ExchangePanel({
       <div role="status" className="text-sm text-[#1B2A4A]">
         {summary[status] ?? "This exchange is being set up."}
       </div>
+      {listing && (
+        <p className="text-sm text-[#5A6B85]">
+          <span className="font-semibold text-[#1B2A4A]">Item: </span>
+          {listing.title}
+          {price ? ` · $${dollars(price)}` : ""}
+        </p>
+      )}
+      {decision && (
+        <p className="text-sm text-[#5A6B85]">
+          <span className="font-semibold text-[#1B2A4A]">Staff decision: </span>
+          {decision}
+        </p>
+      )}
       {meetup && ["SCHEDULED", "IN_PROGRESS"].includes(status) && (
         <p className="text-sm text-[#5A6B85]">
           <span className="font-semibold text-[#1B2A4A]">Meetup: </span>
@@ -163,6 +188,11 @@ export default function ExchangePanel({
               Start exchange
             </button>
           )}
+          {status === "SCHEDULED" && (
+            <button type="button" className={outline} disabled={busy} onClick={() => show("reschedule")}>
+              Change time
+            </button>
+          )}
           {status === "IN_PROGRESS" && !iConfirmed && (
             <button type="button" className={solid} disabled={busy} onClick={() => void move("COMPLETED")}>
               Mark complete
@@ -179,7 +209,7 @@ export default function ExchangePanel({
         </div>
       )}
 
-      {form === "schedule" && status === "ACCEPTED" && (
+      {((form === "schedule" && status === "ACCEPTED") || (form === "reschedule" && status === "SCHEDULED")) && (
         <form className="space-y-3" onSubmit={submitSchedule} noValidate>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field id="meetup-time" label="Date and time">
@@ -206,7 +236,7 @@ export default function ExchangePanel({
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="submit" className={solid} disabled={busy}>
-              Save meetup
+              {form === "reschedule" ? "Save new time" : "Save meetup"}
             </button>
             <button type="button" className={outline} disabled={busy} onClick={() => show(null)}>
               Back
@@ -218,7 +248,9 @@ export default function ExchangePanel({
       {form === "cancel" && ["ACCEPTED", "SCHEDULED"].includes(status) && (
         <div className="space-y-3">
           <p className="text-sm text-[#5A6B85]">
-            Cancel this exchange? This can’t be undone, and the request stays closed.
+            {listing
+              ? "Cancel this exchange? This can’t be undone. The listing becomes available again."
+              : "Cancel this exchange? This can’t be undone, and the request stays closed."}
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" autoFocus className={danger} disabled={busy} onClick={() => void move("CANCELLED")}>

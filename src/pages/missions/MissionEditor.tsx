@@ -281,7 +281,7 @@ export default function MissionEditor({ missionId, onNavigate }: MissionEditorPr
           <button
             type="button"
             className={secondaryButton()}
-            onClick={() => onNavigate(editing ? `mission-manage:${missionId}` : "missions")}
+            onClick={() => (editing ? onNavigate("mission-manage", missionId ?? undefined) : onNavigate("missions"))}
           >
             Cancel
           </button>

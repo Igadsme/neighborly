@@ -1,5 +1,5 @@
 import type { ApiConversation, ApiTransaction } from "../api/types"
-import { firstName, personName, relativeTime, type OfferRow } from "./view"
+import { exchangeTitle, firstName, personName, relativeTime, type OfferRow } from "./view"
 
 export interface ActivityItem {
   id: string
@@ -54,7 +54,7 @@ export function activityItems(input: {
   }
 
   for (const tx of input.transactions) {
-    const title = tx.offer?.request.title ?? ((tx.offerId && input.titles.get(tx.offerId)) || "Exchange")
+    const title = exchangeTitle(tx) ?? ((tx.offerId && input.titles.get(tx.offerId)) || "Exchange")
     items.push({
       id: `tx-${tx.id}`,
       icon: "✅",

@@ -61,9 +61,8 @@ describe("claims in the source", () => {
     expect(found).toEqual([])
   })
 
-  it("leaves coming soon only on the listing offer and reserve buttons", () => {
-    const found = files("src").filter((path) => /coming soon/i.test(shown(path)))
-    expect(found.filter((path) => !path.endsWith(join("pages", "ListingDetail.tsx")))).toEqual([])
+  it("labels nothing as coming soon", () => {
+    expect(files("src").filter((path) => /coming soon/i.test(shown(path)))).toEqual([])
   })
 })
 

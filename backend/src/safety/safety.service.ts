@@ -140,7 +140,7 @@ export class SafetyService {
   private async assertReportable(reporterId: string, targetType: ReportTargetTypeName, targetId: string) {
     if (targetType === 'LISTING') {
       const listing = await this.prisma.listing.findFirst({
-        where: { id: targetId, deletedAt: null, status: { in: ['PUBLISHED', 'SOLD', 'ARCHIVED'] } },
+        where: { id: targetId, deletedAt: null, status: { in: ['PUBLISHED', 'RESERVED', 'SOLD', 'ARCHIVED'] } },
         select: { sellerId: true }
       })
       if (!listing) throw new NotFoundException('Report target not found')

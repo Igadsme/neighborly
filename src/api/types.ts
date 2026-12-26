@@ -205,7 +205,7 @@ export interface ListingQueryParams {
   latitude?: number
   longitude?: number
   radiusMiles?: number
-  sort?: "newest" | "oldest" | "price_asc" | "price_desc" | "relevance"
+  sort?: "newest" | "oldest" | "price_asc" | "price_desc" | "relevance" | "distance"
   limit?: number
   offset?: number
 }
@@ -306,7 +306,9 @@ export interface NeighborhoodCount {
 export interface ApiListing {
   id: string
   sellerId?: string
-  status?: "DRAFT" | "PUBLISHED" | "SOLD" | "ARCHIVED" | string
+  status?: "DRAFT" | "PUBLISHED" | "RESERVED" | "SOLD" | "ARCHIVED" | string
+  /** Lent through Borrow, so it takes no purchase offers. */
+  borrowable?: boolean
   title: string
   description: string
   priceCents?: number | null
@@ -755,6 +757,18 @@ export interface BorrowDispute {
   openedBy: PublicUserCard
 }
 
+/** What staff see of a dispute that is waiting for a decision. */
+export interface OpenBorrowDispute extends BorrowDispute {
+  borrowRequest: {
+    id: string
+    status: BorrowRequestStatus
+    endAt: string
+    listing: { title: string }
+    lender: PublicUserCard
+    borrower: PublicUserCard
+  }
+}
+
 export interface BorrowRequest {
   id: string
   listingId: string
@@ -884,13 +898,69 @@ export interface ApiTransaction {
     offererId: string
     request: { id: string; title: string }
   } | null
+  /** The accepted listing offer, when the exchange came from a listing. */
+  listingOffer?: {
+    id: string
+    amountCents?: number | null
+    listing: { id: string; title: string }
+  } | null
   reviewedByMe?: boolean
-  milestones?: Array<{ toStatus: string; fromStatus?: string | null }>
+  /** `note` is only present on the step staff took to close a dispute. */
+  milestones?: Array<{ toStatus: string; fromStatus?: string | null; note?: string | null }>
   appointments?: Array<{
     id: string
     startsAt: string
     locationNote?: string | null
   }>
+}
+
+/** An exchange staff have to decide. Staff only. */
+export interface ApiExchangeDispute {
+  id: string
+  title: string
+  amountCents: number | null
+  source: "listing" | "request"
+  participants: Array<{
+    userId: string
+    role: string
+    user?: PublicUserCard | null
+    completionConfirmedAt?: string | null
+  }>
+  appointment: { startsAt: string; locationNote?: string | null } | null
+  reportedById: string | null
+  reportedAt: string
+  statusBefore: string | null
+  reason: string | null
+}
+
+export interface ApiListingOffer {
+  id: string
+  listingId: string
+  buyerId: string
+  /** The price on the table. Null on an item with no price. */
+  amountCents: number | null
+  /** Who put that price forward. Only the other person can accept it. */
+  proposedById: string
+  status: string
+  createdAt: string
+  updatedAt: string
+  buyer: PublicUserCard
+  listing: {
+    id: string
+    title: string
+    priceCents?: number | null
+    status: string
+    sellerId: string
+    seller: PublicUserCard
+  }
+  revisions: Array<{
+    id: string
+    fromUserId: string
+    amountCents: number | null
+    message?: string | null
+    createdAt: string
+  }>
+  transaction: { id: string; conversationId: string | null; status: string } | null
 }
 
 export interface ApiConversation {
@@ -1025,6 +1095,20 @@ export interface ApiJobApplication {
   job: ApiJob
 }
 
+export interface ApiEmployerJob {
+  id: string
+  title: string
+  company: string
+  status: string
+  createdAt: string
+  applications: Array<{
+    id: string
+    message?: string | null
+    createdAt: string
+    applicant: PublicUserCard
+  }>
+}
+
 export interface ServiceQuery {
   query?: string
   category?: string
@@ -1065,7 +1149,30 @@ export interface ApiServiceQuote {
   notes: string
   address?: string | null
   status: string
+  /** The provider's price, once they accept with one. */
+  priceCents?: number | null
   createdAt: string
+}
+
+export interface ApiMyServiceQuote extends ApiServiceQuote {
+  service: ApiServiceListing
+}
+
+export interface ApiProviderService {
+  id: string
+  title: string
+  status: string
+  quotes: Array<ApiServiceQuote & { requester: PublicUserCard }>
+}
+
+export interface CommunityEventInput {
+  title: string
+  description?: string
+  neighborhood: string
+  city?: string
+  dateLabel: string
+  timeLabel: string
+  startsAt: string
 }
 
 export interface CommunityPostQuery {
@@ -1140,6 +1247,7 @@ export interface ApiCommunityEvent {
   city?: string | null
   dateLabel: string
   timeLabel: string
+  startsAt?: string | null
   image?: string | null
   createdAt: string
   attending: number

@@ -19,6 +19,8 @@ describe('Listing draft HTTP', () => {
   let stored: Record<string, unknown> | null = null
   let created: { data?: Record<string, unknown> } | undefined
   const prisma = {
+    profile: { findUnique: jest.fn(async () => null) },
+    passportPrivacySettings: { findUnique: jest.fn(async () => null) },
     listing: {
       create: jest.fn(async (args: { data: Record<string, unknown> }) => {
         created = args

@@ -177,7 +177,7 @@ describe('Housing HTTP', () => {
     expect(prisma.housingListing.create).not.toHaveBeenCalled()
   })
 
-  it('POST /api/v1/housing stores coordinates and does not return them', async () => {
+  it('POST /api/v1/housing stores coarse coordinates and does not return them', async () => {
     const response = await fetch(`${baseUrl}/api/v1/housing`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -200,7 +200,7 @@ describe('Housing HTTP', () => {
       })
     })
     expect(response.status).toBe(201)
-    expect(created?.data).toMatchObject({ ownerId: 'user-1', propertyType: 'Apartment', latitude: 33.761111, longitude: -84.363333 })
+    expect(created?.data).toMatchObject({ ownerId: 'user-1', propertyType: 'Apartment', latitude: 33.76, longitude: -84.36 })
     expect(created?.data?.verified).toBeUndefined()
     expectPublic(await response.json())
   })

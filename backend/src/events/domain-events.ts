@@ -26,7 +26,14 @@ export const DOMAIN_EVENTS = {
   offerUpdated: 'offer.updated',
   offerAccepted: 'offer.accepted',
   offerRejected: 'offer.rejected',
+  listingOfferReceived: 'listing_offer.received',
+  listingOfferCountered: 'listing_offer.countered',
+  listingOfferAccepted: 'listing_offer.accepted',
+  listingOfferClosed: 'listing_offer.closed',
   transactionStatusChanged: 'transaction.status_changed',
+  jobApplied: 'job.applied',
+  serviceQuoteRequested: 'service_quote.requested',
+  serviceQuoteAnswered: 'service_quote.answered',
   // Milestone 7 borrowing.
   borrowRequested: 'borrow.requested',
   borrowApproved: 'borrow.approved',
@@ -128,6 +135,34 @@ export interface OfferAcceptedPayload {
   conversationId: string
 }
 
+/** Offers on listings. `recipientId` is the person who did not act. */
+export interface ListingOfferPayload {
+  offerId: string
+  listingId: string
+  listingTitle: string
+  recipientId: string
+  transactionId?: string
+  conversationId?: string
+  /** On a closed offer: WITHDRAWN by the buyer or REJECTED by the seller. */
+  status?: string
+}
+
+/** Someone applied to a job. The applicant's message stays on the application. */
+export interface JobAppliedPayload {
+  jobId: string
+  jobTitle: string
+  recipientId: string
+}
+
+/** A quote request or its answer. The address and notes stay on the request. */
+export interface ServiceQuotePayload {
+  quoteId: string
+  serviceTitle: string
+  recipientId: string
+  /** On an answer: ACCEPTED or DECLINED. */
+  status?: string
+}
+
 export interface OfferRejectedPayload {
   offerId: string
   requestId: string
@@ -217,6 +252,8 @@ export interface TransactionStatusChangedPayload {
   participantIds: string[]
   /** One side confirmed completion and the other still has to. */
   awaitingConfirmation?: boolean
+  /** The status is unchanged; the meetup moved. */
+  rescheduled?: boolean
 }
 
 /**
@@ -259,7 +296,14 @@ export interface DomainEventPayloads {
   'offer.updated': OfferUpdatedPayload
   'offer.accepted': OfferAcceptedPayload
   'offer.rejected': OfferRejectedPayload
+  'listing_offer.received': ListingOfferPayload
+  'listing_offer.countered': ListingOfferPayload
+  'listing_offer.accepted': ListingOfferPayload
+  'listing_offer.closed': ListingOfferPayload
   'transaction.status_changed': TransactionStatusChangedPayload
+  'job.applied': JobAppliedPayload
+  'service_quote.requested': ServiceQuotePayload
+  'service_quote.answered': ServiceQuotePayload
   'borrow.requested': BorrowRequestedPayload
   'borrow.approved': BorrowDecisionPayload
   'borrow.declined': BorrowDecisionPayload

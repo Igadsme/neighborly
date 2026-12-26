@@ -49,7 +49,9 @@ export default function StaffQueue({ onNavigate }: StaffQueueProps) {
 
   const loadAppeals = useCallback(async () => {
     try {
-      setAppeals(await api.passport.staff.appeals())
+      const rows = await api.passport.staff.appeals()
+      // The API returns decided appeals too. Those need nothing from staff.
+      setAppeals(rows.filter(row => row.status !== "RESOLVED" && row.status !== "REJECTED"))
       setError(null)
     } catch (cause) {
       setError(readStatus(cause, "Appeals could not be loaded."))

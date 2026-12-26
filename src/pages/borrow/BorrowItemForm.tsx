@@ -244,7 +244,7 @@ export default function BorrowItemForm({
           <button
             type="button"
             className={secondaryButton()}
-            onClick={() => onNavigate("borrow-mine")}
+            onClick={() => onNavigate("borrow-lent")}
           >
             Cancel
           </button>

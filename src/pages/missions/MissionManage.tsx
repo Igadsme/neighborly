@@ -92,7 +92,7 @@ export default function MissionManage({ missionId, onNavigate }: MissionManagePr
   }
 
   const waiting = roster?.filter(row => row.status === "WAITLISTED") ?? []
-  const confirmed = roster?.filter(row => row.status !== "WAITLISTED") ?? []
+  const confirmed = roster?.filter(row => !["WAITLISTED", "WITHDRAWN", "REMOVED"].includes(row.status)) ?? []
 
   return (
     <section className="mx-auto w-full max-w-3xl px-6 py-12 space-y-6">

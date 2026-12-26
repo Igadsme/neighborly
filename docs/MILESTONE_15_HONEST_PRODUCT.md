@@ -5,7 +5,7 @@ Done when every visible control works and every claim is true.
 ## Rules
 
 - Copy never claims AI, scam detection, ID or background checks, buyer protection, round-the-clock support, or handling of payments. None of them exist. Neighbors pay each other directly, and the landing page, listings and messages say so.
-- A control with nothing behind it is left out, not labeled "coming soon". The two exceptions are "Make an offer" and "Reserve" on a listing, which stay disabled until milestone 16 replaces them.
+- A control with nothing behind it is left out, not labeled "coming soon".
 - A number on screen comes from the API. Where the API has none, no number is shown.
 - `src/pages/honest-product.test.tsx` scans the source for these claims and labels, so putting one back fails the build.
 
@@ -39,5 +39,5 @@ No migration was needed.
 ## Not covered
 
 - There are no Terms or Privacy pages yet (milestone 18).
-- Event dates are free text, so past events cannot be separated from upcoming ones. The screen says "Community events".
+- Event dates were free text until milestone 16 added a real start time.
 - Explore's filter panel is not shown on phones. Category, search, sort and links still filter there.

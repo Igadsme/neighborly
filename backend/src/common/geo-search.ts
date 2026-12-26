@@ -82,8 +82,8 @@ function round1(value: number) {
 
 /**
  * Published, non-deleted rows whose owner is ACTIVE, inside the radius,
- * ordered by distance. Drafts, paused rows, archived rows, and suspended
- * sellers are excluded by the WHERE clause, not by a later filter.
+ * ordered by distance unless the caller passes its own order. Drafts, paused
+ * rows, archived rows, and suspended sellers are excluded by the WHERE clause, not by a later filter.
  * COUNT(*) OVER() is the full match count on each returned row. A page
  * past the last row has no row to carry it, so that case runs a count.
  */
@@ -93,7 +93,8 @@ export async function pageWithinRadius(
   origin: RadiusOrigin,
   extra: Prisma.Sql,
   limit: number,
-  offset: number
+  offset: number,
+  order?: Prisma.Sql
 ): Promise<RadiusPage> {
   const from = TABLES[table]
   const meters = origin.radiusMiles * METERS_PER_MILE
@@ -118,7 +119,7 @@ export async function pageWithinRadius(
            (COUNT(*) OVER())::int AS total
     ${from}
     WHERE ${where()}
-    ORDER BY distance_miles ASC, row.id ASC
+    ORDER BY ${order ?? Prisma.sql`distance_miles ASC`}, row.id ASC
     LIMIT ${limit} OFFSET ${offset}
   `)
   const distances = new Map<string, number>()
