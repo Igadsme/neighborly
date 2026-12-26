@@ -27,6 +27,7 @@ describe('suspended accounts are omitted from public reads', () => {
       providers: [
         ListingsService,
         stubStorage().provider,
+        outbox,
         { provide: PrismaService, useValue: { listing: { findMany, findFirst, count: async () => 0, groupBy } } }
       ]
     }).compile()

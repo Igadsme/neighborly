@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { BadRequestException } from '@nestjs/common'
 import { ListingsService } from '../listings/listings.service'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { createTestPrisma } from '../common/testing/integration-fixtures'
 import { stubStorage } from '../common/testing/stub-storage'
@@ -22,7 +23,7 @@ describe('Listing lifecycle and discovery against real PostgreSQL', () => {
   beforeAll(async () => {
     prisma = createTestPrisma()
     await prisma.$connect()
-    service = new ListingsService(prisma, stubStorage().provider.useValue)
+    service = new ListingsService(prisma, stubStorage().provider.useValue, new OutboxWriter(prisma))
     category = await prisma.category.upsert({
       where: { id: '50000000-0000-4000-8000-000000000900' },
       update: {},

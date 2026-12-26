@@ -21,11 +21,14 @@ export const DOMAIN_EVENTS = {
   requestUpdated: 'request.updated',
   requestStatusChanged: 'request.status_changed',
   requestFulfilled: 'request.fulfilled',
+  requestReopened: 'request.reopened',
   matchFound: 'match.found',
   offerReceived: 'offer.received',
   offerUpdated: 'offer.updated',
   offerAccepted: 'offer.accepted',
   offerRejected: 'offer.rejected',
+  listingPublished: 'listing.published',
+  listingPriceDropped: 'listing.price_dropped',
   listingOfferReceived: 'listing_offer.received',
   listingOfferCountered: 'listing_offer.countered',
   listingOfferAccepted: 'listing_offer.accepted',
@@ -133,6 +136,16 @@ export interface OfferAcceptedPayload {
   offererId: string
   transactionId: string
   conversationId: string
+}
+
+/** A followed neighbor listed something, or a saved listing got cheaper. */
+export interface ListingNewsPayload {
+  listingId: string
+  listingTitle: string
+  recipientIds: string[]
+  sellerName?: string
+  fromCents?: number
+  toCents?: number
 }
 
 /** Offers on listings. `recipientId` is the person who did not act. */

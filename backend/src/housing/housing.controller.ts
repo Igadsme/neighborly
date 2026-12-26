@@ -16,6 +16,21 @@ export class HousingController {
     return this.housing.list(query)
   }
 
+  @Get('saved')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  saved(@Req() request: AuthenticatedRequest) {
+    return this.housing.listSaved(request.user.id)
+  }
+
+  @Post(':id/save')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  async save(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    await enforceRateLimit('saves', request.user.id)
+    return this.housing.toggleSave(request.user.id, id)
+  }
+
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.housing.get(id)

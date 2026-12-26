@@ -76,7 +76,45 @@ export function orderByIds<T extends { id: string }>(rows: T[], ids: string[]): 
   })
 }
 
-function round1(value: number) {
+/** Earth radius in miles, used for the bounding-box prefilter. */
+const EARTH_RADIUS_MILES = 3958.8
+const DEG_TO_RAD = Math.PI / 180
+
+export function distanceMiles(aLat: number, aLng: number, bLat: number, bLng: number) {
+  const dLat = (bLat - aLat) * DEG_TO_RAD
+  const dLng = (bLng - aLng) * DEG_TO_RAD
+  const lat1 = aLat * DEG_TO_RAD
+  const lat2 = bLat * DEG_TO_RAD
+  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2)
+  return 2 * EARTH_RADIUS_MILES * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+
+/** Prisma returns Decimal columns as objects; coerce to a number or null. */
+export function toNumber(value: unknown): number | null {
+  if (value === null || value === undefined) return null
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string') {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  if (typeof value === 'object' && 'toNumber' in value) {
+    const parsed = (value as { toNumber: () => number }).toNumber()
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+/** Miles to a stored point, or null when either end has no coordinates. */
+export function milesFrom(viewer: GeoQuery, stored: { latitude: unknown; longitude: unknown }): number | null {
+  const latitude = toNumber(stored.latitude)
+  const longitude = toNumber(stored.longitude)
+  if (latitude === null || longitude === null) return null
+  if (viewer.latitude === undefined || viewer.longitude === undefined) return null
+  return round1(distanceMiles(viewer.latitude, viewer.longitude, latitude, longitude))
+}
+
+/** Rounds to one decimal place, which is roughly a tenth of a mile. */
+export function round1(value: number) {
   return Math.round(value * 10) / 10
 }
 

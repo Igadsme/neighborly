@@ -7,6 +7,7 @@ import {
   IsInt,
   IsLatitude,
   IsLongitude,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
@@ -230,6 +231,20 @@ export class ListListingsQuery {
   @queryBoolean()
   @IsBoolean()
   deliveryAvailable?: boolean
+
+  /** Only sellers who confirmed their email. This is not an identity check. */
+  @IsOptional()
+  @queryBoolean()
+  @IsBoolean()
+  emailVerifiedSeller?: boolean
+
+  /** Only sellers whose published reviews average at least this many stars. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  @Max(5)
+  minSellerRating?: number
 
   @IsOptional()
   @IsString()

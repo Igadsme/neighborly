@@ -30,6 +30,21 @@ export class ServicesController {
     return this.services.listForProvider(request.user.id)
   }
 
+  @Get('saved')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  saved(@Req() request: AuthenticatedRequest) {
+    return this.services.listSaved(request.user.id)
+  }
+
+  @Post(':id/save')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  async save(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    await enforceRateLimit('saves', request.user.id)
+    return this.services.toggleSave(request.user.id, id)
+  }
+
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.services.get(id)

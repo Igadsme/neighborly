@@ -7,10 +7,13 @@ import {
 } from '@nestjs/common'
 import { ListingStatus, Prisma } from '@prisma/client'
 import { activeAccountWhere } from '../common/active-account'
-import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { assertGeoQuery, distanceMiles, ilikeContains, milesFrom, orderByIds, pageWithinRadius, round1, toNumber } from '../common/geo-search'
 import { locationForEdit, locationForPost } from '../common/neighborhoods'
+import { membersRatedAtLeast, publicRating, ratingsForOwners } from '../common/public-rating'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeOptional, sanitizeText } from '../common/text'
+import { DOMAIN_EVENTS } from '../events/domain-events'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { StorageService } from '../storage/storage.service'
 import {
@@ -25,7 +28,19 @@ import {
   UpdateSavedSearchDto
 } from './dto'
 
-const publicSeller = { select: publicUserSelect }
+const publicSeller = {
+  select: {
+    ...publicUserSelect,
+    emailVerifiedAt: true,
+    passportPrivacy: { select: { showTrustSignals: true } }
+  }
+} satisfies Prisma.UserDefaultArgs
+
+/** Sellers whose confirmed email is shown to the public. */
+const emailConfirmedWhere = {
+  emailVerifiedAt: { not: null },
+  NOT: { passportPrivacy: { is: { showTrustSignals: false } } }
+} satisfies Prisma.UserWhereInput
 
 /**
  * Coordinates are deliberately absent from the public projection. A
@@ -52,7 +67,8 @@ const publicListingSelect = {
   updatedAt: true,
   deletedAt: true,
   category: true,
-  seller: publicSeller
+  seller: publicSeller,
+  _count: { select: { favorites: true } }
 } satisfies Prisma.ListingSelect
 
 const listingWithImages = {
@@ -60,24 +76,6 @@ const listingWithImages = {
 }
 
 type ListingWithImagesSelect = typeof listingWithImages.select
-
-/** Earth radius in miles, used for the bounding-box prefilter. */
-const EARTH_RADIUS_MILES = 3958.8
-const DEG_TO_RAD = Math.PI / 180
-
-function distanceMiles(aLat: number, aLng: number, bLat: number, bLng: number) {
-  const dLat = (bLat - aLat) * DEG_TO_RAD
-  const dLng = (bLng - aLng) * DEG_TO_RAD
-  const lat1 = aLat * DEG_TO_RAD
-  const lat2 = bLat * DEG_TO_RAD
-  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2)
-  return 2 * EARTH_RADIUS_MILES * Math.asin(Math.min(1, Math.sqrt(h)))
-}
-
-/** Rounds to one decimal place, which is roughly a tenth of a mile. */
-function round1(value: number) {
-  return Math.round(value * 10) / 10
-}
 
 /**
  * Reduces a coordinate to a ~1km grid cell. Two listings in the same cell
@@ -88,11 +86,22 @@ function approximate(lat: number, lng: number) {
   return { lat: round1(lat), lng: round1(lng) }
 }
 
+type PresentableListing = {
+  images?: Array<{ id: string; objectKey: string; sortOrder: number }>
+  seller?: {
+    id: string
+    emailVerifiedAt?: Date | null
+    passportPrivacy?: { showTrustSignals: boolean } | null
+  } | null
+  _count?: { favorites: number }
+}
+
 @Injectable()
 export class ListingsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly storage: StorageService
+    private readonly storage: StorageService,
+    private readonly outbox: OutboxWriter
   ) {}
 
   // ------------------------------------------------------------------ discovery
@@ -105,20 +114,22 @@ export class ListingsService {
     const origin = assertGeoQuery(query)
     const limit = clampLimit(query.limit)
     const offset = query.offset ?? 0
+    const ratedSellers =
+      query.minSellerRating === undefined ? undefined : await membersRatedAtLeast(this.prisma, query.minSellerRating)
     if (origin) {
-      const page = await pageWithinRadius(this.prisma, 'Listing', origin, this.radiusExtra(query), limit, offset, radiusOrder(query.sort))
+      const page = await pageWithinRadius(this.prisma, 'Listing', origin, this.radiusExtra(query, ratedSellers), limit, offset, radiusOrder(query.sort))
       if (page.ids.length === 0) return { items: [], total: page.total, limit, offset }
       const rows = await this.prisma.listing.findMany({
         where: { id: { in: page.ids } },
         select: { ...listingWithImages.select, latitude: true, longitude: true }
       })
-      const items = orderByIds(rows, page.ids).map(listing =>
-        this.decorate(this.withDistance(listing, query, page.distances.get(listing.id) ?? null))
+      const items = await this.present(
+        orderByIds(rows, page.ids).map(listing => this.withDistance(listing, query, page.distances.get(listing.id) ?? null))
       )
       return { items, total: page.total, limit, offset }
     }
 
-    const where = this.publicWhere(query)
+    const where = this.publicWhere(query, ratedSellers)
     const [items, total] = await Promise.all([
       this.prisma.listing.findMany({
         where,
@@ -133,7 +144,7 @@ export class ListingsService {
     ])
 
     return {
-      items: items.map(listing => this.decorate(this.withDistance(listing, query))),
+      items: await this.present(items.map(listing => this.withDistance(listing, query))),
       total,
       limit,
       offset
@@ -151,10 +162,10 @@ export class ListingsService {
       select: { ...listingWithImages.select, latitude: true, longitude: true }
     })
     if (!listing) throw new NotFoundException('Listing not found')
-    return this.decorate(this.withDistance(listing, {
-      latitude: viewer?.latitude,
-      longitude: viewer?.longitude
-    }))
+    const [presented] = await this.present([
+      this.withDistance(listing, { latitude: viewer?.latitude, longitude: viewer?.longitude })
+    ])
+    return presented
   }
 
   /**
@@ -169,7 +180,8 @@ export class ListingsService {
       select: { ...listingWithImages.select, latitude: true, longitude: true }
     })
     if (!listing) throw new NotFoundException('Listing not found')
-    return this.decorate(this.withDistance(listing, {}))
+    const [presented] = await this.present([this.withDistance(listing, {})])
+    return presented
   }
 
   // ------------------------------------------------------------------ lifecycle
@@ -194,11 +206,15 @@ export class ListingsService {
     if (listing.title.trim().length < 3 || listing.description.trim().length < 10) {
       throw new BadRequestException('Add a title and description before publishing.')
     }
-    return this.prisma.listing.update({ where: { id }, data: { status: 'PUBLISHED', deletedAt: null } })
+    return this.prisma.$transaction(async tx => {
+      const published = await tx.listing.update({ where: { id }, data: { status: 'PUBLISHED', deletedAt: null } })
+      await this.tellFollowers(tx, published)
+      return published
+    })
   }
 
   async update(userId: string, id: string, input: UpdateListingDto) {
-    await this.ownedListing(userId, id)
+    const before = await this.ownedListing(userId, id)
     const data: Record<string, unknown> = {}
     if (input.title !== undefined) data.title = sanitizeText(input.title, 140)
     if (input.description !== undefined) data.description = sanitizeText(input.description)
@@ -214,7 +230,77 @@ export class ListingsService {
     if (Object.keys(data).length === 0) throw new BadRequestException('No fields to update')
     // Editing a published listing keeps it published; editing a draft keeps
     // it a draft, so an edit never silently changes visibility.
-    return this.prisma.listing.update({ where: { id }, data })
+    if (input.priceCents === undefined || input.priceCents === before.priceCents) {
+      return this.prisma.listing.update({ where: { id }, data })
+    }
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.listing.update({ where: { id }, data })
+      await this.recordPrice(tx, before, updated)
+      return updated
+    })
+  }
+
+  /**
+   * Keeps the price history and tells the people who saved the listing about a
+   * drop. Only a price below every earlier one is news, so raising a price and
+   * lowering it again cannot be used to ping everyone.
+   */
+  private async recordPrice(
+    tx: Prisma.TransactionClient,
+    before: { id: string; priceCents: number | null; createdAt: Date },
+    after: { id: string; sellerId: string; title: string; status: ListingStatus; priceCents: number | null }
+  ) {
+    const history = await tx.priceHistory.findMany({ where: { listingId: before.id }, select: { priceCents: true } })
+    if (history.length === 0) {
+      // Prices were not recorded before this, so the first change also keeps the original.
+      await tx.priceHistory.create({
+        data: { listingId: before.id, priceCents: before.priceCents, createdAt: before.createdAt }
+      })
+    }
+    const change = await tx.priceHistory.create({ data: { listingId: before.id, priceCents: after.priceCents } })
+    if (after.status !== 'PUBLISHED' || after.priceCents === null || before.priceCents === null) return
+    const known = [before.priceCents, ...history.map(row => row.priceCents)].filter((price): price is number => price !== null)
+    if (after.priceCents >= Math.min(...known)) return
+    const savers = await tx.favorite.findMany({
+      where: { listingId: after.id, user: reachableBy(after.sellerId) },
+      select: { userId: true }
+    })
+    if (savers.length === 0) return
+    await this.outbox.record(
+      DOMAIN_EVENTS.listingPriceDropped,
+      {
+        listingId: after.id,
+        listingTitle: after.title,
+        fromCents: before.priceCents,
+        toCents: after.priceCents,
+        recipientIds: savers.map(row => row.userId)
+      },
+      { actorId: after.sellerId, dedupe: [change.id] },
+      tx
+    )
+  }
+
+  /** Once per listing: pausing and publishing again is not a new listing. */
+  private async tellFollowers(tx: Prisma.TransactionClient, listing: { id: string; sellerId: string; title: string }) {
+    const [seller, followers] = await Promise.all([
+      tx.profile.findUnique({ where: { userId: listing.sellerId }, select: { displayName: true, firstName: true } }),
+      tx.neighborFollow.findMany({
+        where: { followedId: listing.sellerId, follower: reachableBy(listing.sellerId) },
+        select: { followerId: true }
+      })
+    ])
+    if (followers.length === 0) return
+    await this.outbox.record(
+      DOMAIN_EVENTS.listingPublished,
+      {
+        listingId: listing.id,
+        listingTitle: listing.title,
+        sellerName: seller?.displayName || seller?.firstName || 'A neighbor',
+        recipientIds: followers.map(row => row.followerId)
+      },
+      { actorId: listing.sellerId, dedupe: [listing.id] },
+      tx
+    )
   }
 
   /**
@@ -274,8 +360,8 @@ export class ListingsService {
     return this.prisma.listing.update({ where: { id }, data: { status: 'SOLD', deletedAt: null } })
   }
 
-  listMine(userId: string, query: MyListingsQuery = {}) {
-    return this.prisma.listing.findMany({
+  async listMine(userId: string, query: MyListingsQuery = {}) {
+    const rows = await this.prisma.listing.findMany({
       where: {
         sellerId: userId,
         deletedAt: query.status === 'ARCHIVED' ? { not: null } : null,
@@ -287,6 +373,7 @@ export class ListingsService {
       take: clampLimit(query.limit),
       skip: query.offset ?? 0
     })
+    return this.present(rows)
   }
 
   // --------------------------------------------------------------------- images
@@ -375,12 +462,29 @@ export class ListingsService {
     return { saved: true }
   }
 
-  listFavorites(userId: string) {
-    return this.prisma.favorite.findMany({
+  /** `priceWhenSavedCents` is null when the listing had no price at the time. */
+  async listFavorites(userId: string) {
+    const rows = await this.prisma.favorite.findMany({
       where: { userId, listing: { deletedAt: null, status: { in: ['PUBLISHED', 'RESERVED', 'SOLD'] } } },
-      include: { listing: { select: listingWithImages.select as ListingWithImagesSelect } },
+      include: {
+        listing: {
+          select: {
+            ...(listingWithImages.select as ListingWithImagesSelect),
+            priceHistory: { select: { priceCents: true, createdAt: true }, orderBy: { createdAt: 'asc' } }
+          }
+        }
+      },
       orderBy: { createdAt: 'desc' }
     })
+    const histories = rows.map(row => row.listing.priceHistory)
+    const listings = await this.present(
+      rows.map(({ listing: { priceHistory: _priceHistory, ...listing } }) => listing)
+    )
+    return rows.map((row, index) => ({
+      ...row,
+      listing: listings[index],
+      priceWhenSavedCents: priceAt(histories[index], row.createdAt, listings[index].priceCents)
+    }))
   }
 
   saveSearch(userId: string, input: SaveSearchDto) {
@@ -429,7 +533,7 @@ export class ListingsService {
 
   // -------------------------------------------------------------------- helpers
 
-  private publicWhere(query: ListListingsQuery): Prisma.ListingWhereInput {
+  private publicWhere(query: ListListingsQuery, ratedSellers?: string[]): Prisma.ListingWhereInput {
     const search = query.query?.trim()
     const where: Prisma.ListingWhereInput = {
       // A draft is never public regardless of the requested status.
@@ -437,8 +541,9 @@ export class ListingsService {
       // reappear when the account is ACTIVE again.
       status: query.status ?? 'PUBLISHED',
       deletedAt: null,
-      seller: activeAccountWhere,
+      seller: { ...activeAccountWhere, ...(query.emailVerifiedSeller ? emailConfirmedWhere : {}) },
       ...(query.sellerId ? { sellerId: query.sellerId } : {}),
+      ...(ratedSellers ? { AND: [{ sellerId: { in: ratedSellers } }] } : {}),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
       ...(query.condition ? { condition: query.condition } : {}),
       ...(query.deliveryAvailable !== undefined ? { deliveryAvailable: query.deliveryAvailable } : {}),
@@ -463,11 +568,18 @@ export class ListingsService {
    * the seller's ACTIVE check live in pageWithinRadius, so a draft, a
    * paused or archived row, and a suspended seller cannot match.
    */
-  private radiusExtra(query: ListListingsQuery): Prisma.Sql {
+  private radiusExtra(query: ListListingsQuery, ratedSellers?: string[]): Prisma.Sql {
     this.priceWhere(query)
     const status = query.status ?? 'PUBLISHED'
     const parts: Prisma.Sql[] = [Prisma.sql`row.status = CAST(${status} AS "ListingStatus")`]
     if (query.sellerId) parts.push(Prisma.sql`row."sellerId" = CAST(${query.sellerId} AS uuid)`)
+    if (ratedSellers) parts.push(Prisma.sql`row."sellerId" = ANY(CAST(${ratedSellers} AS uuid[]))`)
+    if (query.emailVerifiedSeller) {
+      parts.push(Prisma.sql`owner."emailVerifiedAt" IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM "PassportPrivacySettings" AS privacy
+        WHERE privacy."userId" = owner.id AND privacy."showTrustSignals" = false
+      )`)
+    }
     if (query.categoryId) parts.push(Prisma.sql`row."categoryId" = CAST(${query.categoryId} AS uuid)`)
     if (query.condition) parts.push(Prisma.sql`row.condition = ${query.condition}`)
     if (query.deliveryAvailable !== undefined) parts.push(Prisma.sql`row."deliveryAvailable" = ${query.deliveryAvailable}`)
@@ -546,13 +658,7 @@ export class ListingsService {
     const latitude = toNumber(rawLat)
     const longitude = toNumber(rawLng)
     const hasCoords = latitude !== null && longitude !== null
-    const originProvided = query.latitude !== undefined && query.longitude !== undefined
-    const miles =
-      sqlDistance !== undefined
-        ? sqlDistance
-        : hasCoords && originProvided
-          ? round1(distanceMiles(query.latitude as number, query.longitude as number, latitude, longitude))
-          : null
+    const miles = sqlDistance !== undefined ? sqlDistance : milesFrom(query, { latitude, longitude })
     return {
       ...rest,
       hasCoordinates: hasCoords,
@@ -561,13 +667,25 @@ export class ListingsService {
     }
   }
 
-  /** Adds the fetchable media URL to each image row. */
-  private decorate<T extends { images?: Array<{ objectKey: string }> }>(listing: T) {
-    if (!Array.isArray(listing.images)) return listing
-    return {
-      ...listing,
-      images: listing.images.map(image => ({ ...image, url: mediaUrl(image) }))
-    }
+  /**
+   * The last step of every public read: fetchable image URLs, the seller's
+   * public rating, whether their email is confirmed, and how many people saved it.
+   */
+  private async present<T extends PresentableListing>(listings: T[]) {
+    const ratings = await ratingsForOwners(this.prisma, listings.map(listing => listing.seller?.id ?? ''))
+    return listings.map(({ _count, seller, images, ...listing }) => {
+      const { emailVerifiedAt, passportPrivacy, ...person } = seller ?? {}
+      return {
+        ...listing,
+        images: (images ?? []).map(image => ({ ...image, url: mediaUrl(image) })),
+        savedCount: _count?.favorites ?? 0,
+        seller: {
+          ...person,
+          ...publicRating(ratings, seller?.id),
+          emailVerified: Boolean(emailVerifiedAt) && passportPrivacy?.showTrustSignals !== false
+        }
+      }
+    })
   }
 
   private imagesOf(listingId: string) {
@@ -591,28 +709,49 @@ export class ListingsService {
 
   private async persist(sellerId: string, input: Partial<CreateListingDto>, status: 'DRAFT' | 'PUBLISHED') {
     const location = await locationForPost(this.prisma, sellerId, input)
-    return this.prisma.listing.create({
-      data: {
-        sellerId,
-        categoryId: input.categoryId as string,
-        // A draft stores empty strings rather than placeholder copy. Filling
-        // in a real title is what makes it publishable, so placeholder text
-        // cannot be used to bypass the publish-time content check.
-        title: sanitizeText(input.title ?? '', 140),
-        description: sanitizeText(input.description ?? '', 5000),
-        priceCents: input.priceCents,
-        condition: input.condition,
-        neighborhood: sanitizeOptional(input.neighborhood, 80),
-        city: sanitizeOptional(input.city, 80),
-        ...location,
-        radiusMiles: input.radiusMiles,
-        pickupAvailable: input.pickupAvailable ?? true,
-        deliveryAvailable: input.deliveryAvailable ?? false,
-        shippingAvailable: input.shippingAvailable ?? false,
-        status
-      }
+    const data: Prisma.ListingUncheckedCreateInput = {
+      sellerId,
+      categoryId: input.categoryId as string,
+      // A draft stores empty strings rather than placeholder copy. Filling
+      // in a real title is what makes it publishable, so placeholder text
+      // cannot be used to bypass the publish-time content check.
+      title: sanitizeText(input.title ?? '', 140),
+      description: sanitizeText(input.description ?? '', 5000),
+      priceCents: input.priceCents,
+      condition: input.condition,
+      neighborhood: sanitizeOptional(input.neighborhood, 80),
+      city: sanitizeOptional(input.city, 80),
+      ...location,
+      radiusMiles: input.radiusMiles,
+      pickupAvailable: input.pickupAvailable ?? true,
+      deliveryAvailable: input.deliveryAvailable ?? false,
+      shippingAvailable: input.shippingAvailable ?? false,
+      status
+    }
+    if (status === 'DRAFT') return this.prisma.listing.create({ data })
+    return this.prisma.$transaction(async tx => {
+      const created = await tx.listing.create({ data })
+      await this.tellFollowers(tx, created)
+      return created
     })
   }
+}
+
+/** Members who can still be told about this seller's listings. */
+function reachableBy(sellerId: string): Prisma.UserWhereInput {
+  return {
+    ...activeAccountWhere,
+    id: { not: sellerId },
+    blocksGiven: { none: { blockedId: sellerId } },
+    blocksReceived: { none: { blockerId: sellerId } }
+  }
+}
+
+/** The price at a moment in the past. Without a history the price never changed. */
+function priceAt(history: Array<{ priceCents: number | null; createdAt: Date }>, at: Date, current: number | null) {
+  if (history.length === 0) return current
+  const earlier = history.filter(row => row.createdAt.getTime() <= at.getTime())
+  return (earlier.at(-1) ?? history[0]).priceCents
 }
 
 /**
@@ -653,17 +792,3 @@ function clampLimit(limit?: number) {
 }
 
 export { distanceMiles, approximate, clampLimit }
-/** Prisma returns Decimal columns as objects; coerce to a number or null. */
-function toNumber(value: unknown): number | null {
-  if (value === null || value === undefined) return null
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value === 'string') {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) ? parsed : null
-  }
-  if (typeof value === 'object' && 'toNumber' in value) {
-    const parsed = (value as { toNumber: () => number }).toNumber()
-    return Number.isFinite(parsed) ? parsed : null
-  }
-  return null
-}

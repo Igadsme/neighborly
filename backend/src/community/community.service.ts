@@ -203,6 +203,16 @@ export class CommunityService {
     return this.getPost(postId)
   }
 
+  /** Lets the feed show which reaction is the reader's own. */
+  listMyReactions(userId: string) {
+    return this.prisma.communityReaction.findMany({
+      where: { userId, post: published },
+      select: { postId: true, emoji: true },
+      orderBy: { createdAt: 'desc' },
+      take: 500
+    })
+  }
+
   listComments(postId: string) {
     return this.prisma.communityComment.findMany({
       where: { postId, deletedAt: null, author: activeAccountWhere, post: { ...published, author: activeAccountWhere } },

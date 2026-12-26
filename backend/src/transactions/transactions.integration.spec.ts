@@ -129,6 +129,38 @@ describe('Transaction state transitions against real PostgreSQL', () => {
     expect(milestones).toHaveLength(0)
   })
 
+  it('opens the request again when the exchange it closed is cancelled', async () => {
+    const id = '80000000-0000-4000-8000-0000000000c1'
+    const { offerId } = await createTransaction(TransactionStatus.SCHEDULED, id)
+    const requestId = INTEGRATION_IDS.request
+    await prisma.requestOffer.update({ where: { id: offerId! }, data: { status: 'ACCEPTED' } })
+    await prisma.needRequest.update({ where: { id: requestId }, data: { status: 'FULFILLED', fulfilledAt: new Date() } })
+
+    await service.transition(INTEGRATION_IDS.offerer, id, { status: TransactionStatus.CANCELLED })
+
+    const request = await prisma.needRequest.findUniqueOrThrow({ where: { id: requestId } })
+    expect(request).toMatchObject({ status: 'PUBLISHED', fulfilledAt: null })
+    // The cancelled offer no longer counts as accepted, so another one can be.
+    expect((await prisma.requestOffer.findUniqueOrThrow({ where: { id: offerId! } })).status).toBe('WITHDRAWN')
+    const history = await prisma.requestStatusEvent.findFirstOrThrow({ where: { requestId }, orderBy: { createdAt: 'desc' } })
+    expect(history).toMatchObject({ fromStatus: 'FULFILLED', toStatus: 'PUBLISHED', note: 'The exchange was cancelled' })
+    expect(
+      await prisma.domainEventOutbox.count({
+        where: { type: 'request.reopened', payload: { path: ['requestId'], equals: requestId } }
+      })
+    ).toBe(1)
+  })
+
+  it('leaves the request closed when its date has passed', async () => {
+    const id = '80000000-0000-4000-8000-0000000000c2'
+    await createTransaction(TransactionStatus.ACCEPTED, id)
+    const where = { id: INTEGRATION_IDS.request }
+    await prisma.needRequest.update({ where, data: { status: 'FULFILLED', deadline: new Date('2020-01-01') } })
+    await service.transition(INTEGRATION_IDS.requester, id, { status: TransactionStatus.CANCELLED })
+    expect((await prisma.needRequest.findUniqueOrThrow({ where })).status).toBe('FULFILLED')
+    await prisma.needRequest.update({ where, data: { deadline: null } })
+  })
+
   it('rejects transitions by non-participants', async () => {
     const id = '80000000-0000-4000-8000-000000000006'
     await createTransaction(TransactionStatus.ACCEPTED, id)

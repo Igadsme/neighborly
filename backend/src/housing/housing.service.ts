@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { activeAccountWhere } from '../common/active-account'
-import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { assertGeoQuery, ilikeContains, milesFrom, orderByIds, pageWithinRadius, type GeoQuery } from '../common/geo-search'
 import { publicRating, ratingsForOwners, type PublicRating } from '../common/public-rating'
 import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
@@ -34,6 +34,14 @@ const publicHousingSelect = {
   images: { orderBy: { sortOrder: 'asc' }, select: { id: true, objectKey: true, sortOrder: true } }
 } satisfies Prisma.HousingListingSelect
 
+/** Read to work out a distance and never returned. */
+const withCoordinates = { ...publicHousingSelect, latitude: true, longitude: true } satisfies Prisma.HousingListingSelect
+
+function withDistance<T extends { latitude: unknown; longitude: unknown }>(row: T, viewer: GeoQuery) {
+  const { latitude, longitude, ...rest } = row
+  return { ...rest, distanceMiles: milesFrom(viewer, { latitude, longitude }) }
+}
+
 function presentHousing<T extends { propertyType: string }>(row: T) {
   const { propertyType, ...rest } = row
   const publicRow = rest as T & { verified?: boolean }
@@ -52,9 +60,9 @@ export class HousingService {
       if (page.ids.length === 0) return []
       const rows = await this.prisma.housingListing.findMany({
         where: { id: { in: page.ids } },
-        select: publicHousingSelect
+        select: withCoordinates
       })
-      return this.withRatings(orderByIds(rows, page.ids).map(presentHousing))
+      return this.withRatings(orderByIds(rows, page.ids).map(row => presentHousing(withDistance(row, query))))
     }
     const search = query.query?.trim()
     const rows = await this.prisma.housingListing.findMany({
@@ -90,7 +98,7 @@ export class HousingService {
             }
           : {})
       },
-      select: publicHousingSelect,
+      select: withCoordinates,
       orderBy:
         query.sort === 'price_asc'
           ? { priceCents: 'asc' }
@@ -102,7 +110,7 @@ export class HousingService {
       take: query.limit,
       skip: query.offset
     })
-    return this.withRatings(rows.map(presentHousing))
+    return this.withRatings(rows.map(row => presentHousing(withDistance(row, query))))
   }
 
   async get(id: string) {
@@ -113,6 +121,25 @@ export class HousingService {
     if (!row) throw new NotFoundException('Housing listing not found')
     const [presented] = await this.withRatings([presentHousing(row)])
     return presented
+  }
+
+  async toggleSave(userId: string, housingId: string) {
+    await this.get(housingId)
+    const where = { userId, housingId }
+    const removed = await this.prisma.housingSave.deleteMany({ where })
+    if (removed.count > 0) return { saved: false }
+    await this.prisma.housingSave.createMany({ data: [where], skipDuplicates: true })
+    return { saved: true }
+  }
+
+  async listSaved(userId: string) {
+    const rows = await this.prisma.housingSave.findMany({
+      where: { userId, housing: { status: 'PUBLISHED', deletedAt: null, owner: activeAccountWhere } },
+      select: { createdAt: true, housing: { select: publicHousingSelect } },
+      orderBy: { createdAt: 'desc' }
+    })
+    const homes = await this.withRatings(rows.map(row => presentHousing(row.housing)))
+    return rows.map((row, index) => ({ createdAt: row.createdAt, housing: homes[index] }))
   }
 
   async create(ownerId: string, input: CreateHousingDto) {

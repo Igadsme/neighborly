@@ -69,7 +69,7 @@ export class JobsController {
   @ApiBearerAuth()
   @UseGuards(AuthGuard)
   async save(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
-    await enforceRateLimit('jobs', request.user.id)
+    await enforceRateLimit('saves', request.user.id)
     return this.jobs.toggleSave(request.user.id, id)
   }
 

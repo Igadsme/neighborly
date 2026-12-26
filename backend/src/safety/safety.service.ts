@@ -81,10 +81,21 @@ export class SafetyService {
       select: { id: true, createdAt: true }
     })
     if (existing) throw new ConflictException('This person is already blocked')
-    const row = await this.prisma.blockedUser.create({
-      data: { blockerId, blockedId },
-      select: { blockedId: true, createdAt: true }
-    })
+    const [row] = await this.prisma.$transaction([
+      this.prisma.blockedUser.create({
+        data: { blockerId, blockedId },
+        select: { blockedId: true, createdAt: true }
+      }),
+      // Following ends in both directions, and unblocking does not bring it back.
+      this.prisma.neighborFollow.deleteMany({
+        where: {
+          OR: [
+            { followerId: blockerId, followedId: blockedId },
+            { followerId: blockedId, followedId: blockerId }
+          ]
+        }
+      })
+    ])
     return { blocked: true, userId: row.blockedId, createdAt: row.createdAt }
   }
 

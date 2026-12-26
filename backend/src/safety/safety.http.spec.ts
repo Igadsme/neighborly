@@ -231,11 +231,18 @@ describe('Abuse limits on auth, messaging, listings, and offers', () => {
     const booted = await boot([ListingsController], [
       ListingsService,
       stubStorage().provider,
+      { provide: OutboxWriter, useValue: { record: async () => true } },
       AuthGuard,
       {
         provide: PrismaService,
         useValue: {
           listing: { create: async () => ({ id: listingId }) },
+          $transaction: async (run: (tx: unknown) => Promise<unknown>) =>
+            run({
+              listing: { create: async () => ({ id: listingId }) },
+              profile: { findUnique: async () => null },
+              neighborFollow: { findMany: async () => [] }
+            }),
           profile: { findUnique: async () => null },
           passportPrivacySettings: { findUnique: async () => null },
           user: {

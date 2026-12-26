@@ -33,7 +33,7 @@ describe('Public profile HTTP', () => {
       })
     },
     review: {
-      aggregate: jest.fn(async () => ({ _avg: { rating: 4.66 }, _count: { _all: 3 } })),
+      groupBy: jest.fn(async () => [{ subjectId: userId, _avg: { rating: 4.66 }, _count: { _all: 3 } }]),
       findMany: jest.fn(async (args: { select?: unknown }) => {
         reviewSelect = args.select
         return [

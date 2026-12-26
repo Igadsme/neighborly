@@ -30,7 +30,7 @@ describe('Listing offers and the exchanges they start, against real PostgreSQL',
     prisma = createTestPrisma()
     await prisma.$connect()
     const outbox = new OutboxWriter(prisma)
-    listings = new ListingsService(prisma, stubStorage().provider.useValue)
+    listings = new ListingsService(prisma, stubStorage().provider.useValue, new OutboxWriter(prisma))
     offers = new ListingOffersService(prisma, outbox)
     exchanges = new TransactionsService(prisma, outbox)
     worker = new NotificationWorker(prisma, { publishNotification: async () => undefined } as unknown as MessagingGateway)
