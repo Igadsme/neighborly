@@ -1,9 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react"
+import ConfirmEmailNotice from "./components/ConfirmEmailNotice"
 import Navigation from "./components/Navigation"
 import { Alert, secondaryButton } from "./components/account-ui"
 import { LiveRegion, RouteFallback, SkipLink } from "./components/a11y"
-import { api, onSessionExpired, readStatus } from "./api/client"
-import type { ApiRequestSummary } from "./api/types"
+import { api, ApiError, onSessionExpired, readStatus } from "./api/client"
+import { onSessionChangedElsewhere } from "./api/session"
+import type { ApiRequestSummary, CurrentUser } from "./api/types"
 import { unreadConversations } from "./lib/activity"
 import { resetSaved } from "./lib/saved"
 import {
@@ -283,6 +285,11 @@ function OwnPassportRoute({
   return <PassportView userId={userId} viewerId={userId} onNavigate={onNavigate} />
 }
 
+/** Whether the server refused the session, rather than being out of reach. */
+function sessionRejected(cause: unknown) {
+  return cause instanceof ApiError && [401, 403, 404].includes(cause.status)
+}
+
 function readBoot() {
   const next = bootFromLocation(window.location.pathname, window.location.search)
   if (next.replaceWith) {
@@ -305,6 +312,8 @@ export default function App() {
   const [isSignedIn, setIsSignedIn] = useState(false)
   const [authLoading, setAuthLoading] = useState(true)
   const [viewerId, setViewerId] = useState<string | null>(null)
+  /** Set only while the member still has to confirm this address. */
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null)
   const [unreadMessages, setUnreadMessages] = useState(0)
   const [notice, setNotice] = useState("")
   // Single-use deep-link tokens. They are read from the URL once, handed
@@ -347,6 +356,11 @@ export default function App() {
     navigate(destination, id)
   }
 
+  const applyAccount = useCallback((me: CurrentUser) => {
+    setViewerId(me.id)
+    setUnconfirmedEmail(me.emailVerifiedAt ? null : me.email)
+  }, [])
+
   const signOut = () => {
     void api.auth.signOut()
     resetSaved()
@@ -377,15 +391,30 @@ export default function App() {
   }, [applyRoute])
 
   useEffect(() => {
-    // A refresh that fails ends the session wherever the user happens to be.
-    return onSessionExpired(() => {
+    const ended = () => {
       resetSaved()
       setViewerId(null)
       setUnreadMessages(0)
       setIsSignedIn(false)
       navigate("landing")
-    })
+    }
+    // A refresh that fails ends the session wherever the user happens to be.
+    const stopExpired = onSessionExpired(ended)
+    // Everything on screen belongs to the previous person, so start over.
+    const stopElsewhere = onSessionChangedElsewhere(change => (change === "ended" ? ended() : window.location.reload()))
+    return () => {
+      stopExpired()
+      stopElsewhere()
+    }
   }, [navigate])
+
+  useEffect(() => {
+    if (!unconfirmedEmail) return
+    // The link usually opens in another tab, so look again on the way back.
+    const check = () => void api.auth.me().then(applyAccount).catch(() => undefined)
+    window.addEventListener("focus", check)
+    return () => window.removeEventListener("focus", check)
+  }, [unconfirmedEmail, applyAccount])
 
   useEffect(() => {
     if (!api.auth.hasSession()) {
@@ -397,7 +426,7 @@ export default function App() {
       .me()
       .then((me) => {
         if (cancelled) return
-        setViewerId(me.id)
+        applyAccount(me)
         setIsSignedIn(true)
         setPage((current) => {
           if (current !== "landing") return current
@@ -406,9 +435,10 @@ export default function App() {
           return "home"
         })
       })
-      .catch(() => {
+      .catch((cause) => {
         if (cancelled) return
-        api.auth.signOut()
+        // A dropped connection is not a reason to end the session.
+        if (sessionRejected(cause)) void api.auth.signOut()
         setViewerId(null)
         setIsSignedIn(false)
       })
@@ -418,7 +448,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [applyAccount])
 
   useEffect(() => {
     if (!isSignedIn || viewerId) return
@@ -426,11 +456,11 @@ export default function App() {
     api.auth
       .me()
       .then((me) => {
-        if (!cancelled) setViewerId(me.id)
+        if (!cancelled) applyAccount(me)
       })
-      .catch(() => {
+      .catch((cause) => {
         if (cancelled) return
-        api.auth.signOut()
+        if (sessionRejected(cause)) void api.auth.signOut()
         setViewerId(null)
         setUnreadMessages(0)
         setIsSignedIn(false)
@@ -438,7 +468,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [isSignedIn, viewerId])
+  }, [isSignedIn, viewerId, applyAccount])
 
   useEffect(() => {
     if (!isSignedIn || !viewerId) {
@@ -512,6 +542,9 @@ export default function App() {
             </div>
           </div>
         )}
+        {isSignedIn && viewerId && unconfirmedEmail && page !== "onboarding" && page !== "verify-email" && (
+          <ConfirmEmailNotice email={unconfirmedEmail} />
+        )}
         {page === "landing" && (
           <Landing onNavigate={navigate} onSignIn={signIn} />
         )}
@@ -538,6 +571,7 @@ export default function App() {
             token={accountToken}
             onDone={() => {
               setAccountToken(null)
+              if (api.auth.hasSession()) void api.auth.me().then(applyAccount).catch(() => undefined)
               navigate(api.auth.hasSession() ? "home" : "landing")
             }}
           />

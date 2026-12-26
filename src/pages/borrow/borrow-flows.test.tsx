@@ -6,6 +6,7 @@ import BorrowItemForm from "./BorrowItemForm"
 import BorrowDetail from "./BorrowDetail"
 import BorrowLists from "./BorrowLists"
 import DisputeCenter from "./DisputeCenter"
+import { storeSession } from "../../api/session"
 
 const listingId = "11111111-1111-4111-8111-111111111111"
 const requestId = "22222222-2222-4222-8222-222222222222"
@@ -75,7 +76,7 @@ function json(body: unknown, status = 200) {
 beforeEach(() => {
   calls = []
   routes = []
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push({

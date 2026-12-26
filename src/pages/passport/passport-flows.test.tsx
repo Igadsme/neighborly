@@ -4,6 +4,7 @@ import PassportView from "./PassportView"
 import PassportSettings from "./PassportSettings"
 import PassportEdit from "./PassportEdit"
 import StaffQueue from "./StaffQueue"
+import { storeSession } from "../../api/session"
 
 const userId = "11111111-1111-4111-8111-111111111111"
 const viewerId = "22222222-2222-4222-8222-222222222222"
@@ -70,7 +71,7 @@ function json(body: unknown, status = 200) {
 beforeEach(() => {
   calls = []
   routes = []
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push({

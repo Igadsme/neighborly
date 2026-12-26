@@ -89,7 +89,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       setProfileLabel(place ? `${name || 'Neighbor'} · ${place}` : name || 'Neighbor')
       setTransactions(txs)
       setConversations(convos)
-      setTrust(profile && typeof profile.reviewCount === 'number' ? profile : null)
+      // The public profile hides this when the member hides their trust signals.
+      setTrust(profile && typeof profile.reviewCount === 'number' ? { ...profile, emailVerified: Boolean(me.emailVerifiedAt) } : null)
       setListingStatus(Object.fromEntries(listingRows.map((row) => [row.id, row.status ?? 'PUBLISHED'])))
       setMyListings(listingRows.map((row) => listingFromApi(row)))
       setOfferRows(offerRowsForUser(details, me.id))

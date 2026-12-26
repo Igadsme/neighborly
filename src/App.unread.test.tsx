@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
 import Navigation from "./components/Navigation"
 import type { ApiConversation } from "./api/types"
+import { clearSession, hasSession, storeSession } from "./api/session"
 
 const me = { id: "user-1", email: "ada@example.com" }
 
@@ -71,7 +72,7 @@ afterEach(() => {
 
 describe("navigation unread badge", () => {
   it("shows the live unread conversation count when signed in", async () => {
-    window.localStorage.setItem("neighborly.access_token", "test-token")
+    storeSession("test-token", "user-1")
     const fetchMock = route((url) => {
       if (url.includes("/users/me")) return json(me)
       if (url.includes("/notifications"))
@@ -106,7 +107,7 @@ describe("navigation unread badge", () => {
   })
 
   it("hides the badge when every conversation is read", async () => {
-    window.localStorage.setItem("neighborly.access_token", "test-token")
+    storeSession("test-token", "user-1")
     const fetchMock = route((url) => {
       if (url.includes("/users/me")) return json(me)
       if (url.includes("/notifications"))
@@ -134,7 +135,7 @@ describe("navigation unread badge", () => {
   })
 
   it("hides the badge on 401 and when signed out", async () => {
-    window.localStorage.setItem("neighborly.access_token", "expired")
+    storeSession("expired", "user-1")
     const unauthorized = route((url) => {
       if (url.includes("/users/me"))
         return json({ message: "Unauthorized" }, 401)
@@ -148,7 +149,7 @@ describe("navigation unread badge", () => {
     ).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Post Listing" })).toBeNull()
     expect(messageBadges()).toEqual([])
-    expect(window.localStorage.getItem("neighborly.access_token")).toBeNull()
+    expect(hasSession()).toBe(false)
     expect(
       requestedPaths(unauthorized).some((path) =>
         path.includes("/conversations"),
@@ -156,7 +157,7 @@ describe("navigation unread badge", () => {
     ).toBe(false)
     unmount()
 
-    window.localStorage.clear()
+    clearSession()
     const signedOut = route(() =>
       json({ message: "should not be called" }, 500),
     )
@@ -186,7 +187,7 @@ describe("navigation unread badge", () => {
   })
 
   it("hides the badge when the conversation list returns 401", async () => {
-    window.localStorage.setItem("neighborly.access_token", "test-token")
+    storeSession("test-token", "user-1")
     const fetchMock = route((url) => {
       if (url.includes("/users/me")) return json(me)
       if (url.includes("/notifications"))

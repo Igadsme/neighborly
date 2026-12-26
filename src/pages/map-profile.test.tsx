@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import MapDiscovery from "./MapDiscovery"
 import Profile from "./Profile"
+import { storeSession } from "../api/session"
 
 const profile = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -76,7 +77,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
 })
 
 describe("Map screen", () => {

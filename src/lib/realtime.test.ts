@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 /**
  * The realtime client is tested against a fake Socket.IO server so the
@@ -44,7 +44,7 @@ class FakeSocket {
 
 let socket: FakeSocket | null = null
 
-async function loadRealtime() {
+async function loadRealtime({ signedIn = true } = {}) {
   vi.resetModules()
   socket = null
   vi.doMock("socket.io-client", () => ({
@@ -53,12 +53,11 @@ async function loadRealtime() {
       return socket
     }
   }))
+  // After the reset above, so it is the copy that the realtime module uses.
+  const session = await import("../api/session")
+  if (signedIn) session.storeSession("test-token", "user-1")
   return import("./realtime")
 }
-
-beforeEach(() => {
-  window.localStorage.setItem("neighborly.access_token", "test-token")
-})
 
 afterEach(() => {
   vi.doUnmock("socket.io-client")
@@ -70,7 +69,8 @@ describe("realtime client", () => {
   it("authenticates with the stored access token", async () => {
     const { subscribeRealtime } = await loadRealtime()
     const subscription = subscribeRealtime({})
-    expect(socket?.auth).toEqual({ token: "test-token" })
+    const sent = await new Promise(resolve => (socket!.auth as (done: (data: unknown) => void) => void)(resolve))
+    expect(sent).toEqual({ token: "test-token" })
     subscription.disconnect()
   })
 
@@ -82,12 +82,25 @@ describe("realtime client", () => {
   })
 
   it("does not create a socket when there is no session", async () => {
-    window.localStorage.clear()
-    const { subscribeRealtime } = await loadRealtime()
+    const { subscribeRealtime } = await loadRealtime({ signedIn: false })
     const subscription = subscribeRealtime({})
     // Signing out leaves realtime simply unavailable; REST still works.
     expect(socket).toBeNull()
     expect(() => subscription.disconnect()).not.toThrow()
+  })
+
+  it("comes back with a new token when the server ends an expired connection", async () => {
+    const { subscribeRealtime } = await loadRealtime()
+    const subscription = subscribeRealtime({})
+    const connect = vi.fn()
+    Object.assign(socket!, { connect })
+    socket!.server("disconnect", "transport close")
+    expect(connect).not.toHaveBeenCalled()
+    socket!.server("disconnect", "io server disconnect")
+    expect(connect).toHaveBeenCalledTimes(1)
+    subscription.disconnect()
+    socket!.server("disconnect", "io server disconnect")
+    expect(connect).toHaveBeenCalledTimes(1)
   })
 
   it("fans an event out to every subscriber", async () => {

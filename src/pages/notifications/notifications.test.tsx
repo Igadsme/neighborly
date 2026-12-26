@@ -6,6 +6,7 @@ import NotificationCenter from "./NotificationCenter"
 import NotificationPreferencesScreen from "./NotificationPreferencesScreen"
 import SavedSearches from "./SavedSearches"
 import { notificationPath, routeFor } from "../../lib/routes"
+import { storeSession } from "../../api/session"
 
 const listingId = "22222222-2222-4222-8222-222222222222"
 
@@ -39,7 +40,7 @@ function json(body: unknown, status = 200) {
 beforeEach(() => {
   calls = []
   routes = []
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push({

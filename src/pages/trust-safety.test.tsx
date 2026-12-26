@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Messages from "./Messages"
+import { storeSession } from "../api/session"
 
 const meId = "11111111-1111-4111-8111-111111111111"
 const otherId = "22222222-2222-4222-8222-222222222222"
@@ -41,7 +42,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
 })
 
 describe("Message report control", () => {

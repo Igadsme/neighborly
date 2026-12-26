@@ -4,6 +4,7 @@ import AccountSettings from "./AccountSettings"
 import ForgotPassword from "./ForgotPassword"
 import ResetPassword from "./ResetPassword"
 import VerifyEmail from "./VerifyEmail"
+import { storeSession } from "../../api/session"
 
 const userId = "11111111-1111-4111-8111-111111111111"
 const sessionId = "22222222-2222-4222-8222-222222222222"
@@ -55,7 +56,7 @@ function installFetch() {
 beforeEach(() => {
   calls = []
   routes = []
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
   installFetch()
 })
 
@@ -176,11 +177,19 @@ describe("AccountSettings", () => {
       body: {
         id: userId,
         firstName: "Ada",
-        lastName: "L",
+        lastName: "L.",
         displayName: "Ada L",
         bio: "Cyclist",
         neighborhood: "Inman Park",
         city: "Atlanta",
+      },
+    }))
+    // The account itself, with the full last name and the hidden neighborhood.
+    route(/\/users\/me$/, () => ({
+      body: {
+        id: userId,
+        email: "ada@example.com",
+        profile: { firstName: "Ada", lastName: "Lovelace", displayName: "Ada L", bio: "Cyclist", neighborhood: "Inman Park" },
       },
     }))
     route(/\/users\/me\/sessions$/, () => ({
@@ -201,7 +210,7 @@ describe("AccountSettings", () => {
 
     expect(await screen.findByText(/profile saved/i)).toBeTruthy()
     const save = calls.filter(entry => entry.method === "PATCH" && entry.url.includes("/users/me/profile")).at(-1)
-    expect(save?.body).toMatchObject({ displayName: "Ada Lovelace" })
+    expect(save?.body).toMatchObject({ displayName: "Ada Lovelace", firstName: "Ada", lastName: "Lovelace" })
   })
 
   it("revokes a single session and refreshes the list", async () => {

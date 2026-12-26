@@ -2,6 +2,7 @@ import { resetSaved } from "../lib/saved"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import ListingDetail from "./ListingDetail"
+import { storeSession } from "../api/session"
 
 const sellerId = "22222222-2222-4222-8222-222222222222"
 const categoryId = "33333333-3333-4333-8333-333333333333"
@@ -148,7 +149,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
 })
 
 describe("Listing detail", () => {

@@ -93,14 +93,7 @@ import type {
   ServiceQuoteInput,
 } from "./types"
 import { API_URL } from "./base-url"
-
-/**
- * BL-033: the access token stays in localStorage. Refresh stays in the
- * httpOnly cookie, and logout still clears both. Moving the access token to
- * memory is Cipher's call — an XSS bug is session compromise either way, so
- * this lane does not relocate storage on its own.
- */
-const ACCESS_TOKEN_KEY = "neighborly.access_token"
+import { accessToken, clearSession, hasSession, needsRenewal, storeSession } from "./session"
 
 export class ApiError extends Error {
   constructor(
@@ -135,7 +128,7 @@ function readCookie(name: string) {
  * state-changing requests, which a cross-site page cannot do.
  */
 function authHeaders(headers: Headers, method: string) {
-  const token = window.localStorage.getItem(ACCESS_TOKEN_KEY)
+  const token = accessToken()
   if (token) headers.set("Authorization", `Bearer ${token}`)
   if (!["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase())) {
     const csrf = readCookie(CSRF_COOKIE)
@@ -173,13 +166,13 @@ function renewAccessToken(): Promise<Renewal> {
         // network failure is treated as transient so a blip does not sign
         // the user out of a session the server still considers valid.
         if (response.status === 401 || response.status === 403) {
-          window.localStorage.removeItem(ACCESS_TOKEN_KEY)
+          clearSession()
           return "unauthorized"
         }
         return "failed"
       }
       const payload = (await response.json()) as AuthResponse
-      window.localStorage.setItem(ACCESS_TOKEN_KEY, payload.accessToken)
+      storeSession(payload.accessToken, payload.user.id)
       return "renewed"
     } catch {
       return "failed"
@@ -203,7 +196,35 @@ function announceSessionExpired() {
   sessionExpiredListeners.forEach(listener => listener())
 }
 
+/** Sign-in routes that take a password, a link, or the cookie instead of the token. */
+const TOKENLESS_PATHS = new Set(
+  ["register", "login", "refresh", "logout", "verify-email", "forgot-password", "reset-password"].map(name => `/auth/${name}`),
+)
+
+const UNREACHABLE = "Neighborly could not be reached. Check your connection and try again."
+
+/**
+ * Gets a token before the request when there is a session without a usable
+ * one, which is the case after every reload. Returns whether it tried.
+ */
+async function renewIfNeeded(): Promise<boolean> {
+  if (!hasSession() || !needsRenewal()) return false
+  const renewal = await renewAccessToken()
+  // Whether the person is signed in is unknown, which is not the same as signed out.
+  if (renewal === "failed" && accessToken() === null) throw new ApiError(UNREACHABLE, 0)
+  if (renewal === "unauthorized") announceSessionExpired()
+  return true
+}
+
+/** The current token, renewed when it is about to expire, or null when signed out. */
+export async function freshAccessToken(): Promise<string | null> {
+  await renewIfNeeded().catch(() => undefined)
+  return accessToken()
+}
+
 async function send(path: string, options: RequestInit = {}, retried = false): Promise<Response> {
+  const usesToken = !TOKENLESS_PATHS.has(path)
+  if (usesToken && !retried && (await renewIfNeeded())) retried = true
   const method = options.method ?? "GET"
   const headers = authHeaders(new Headers(options.headers), method)
   headers.set("Accept", "application/json")
@@ -219,7 +240,7 @@ async function send(path: string, options: RequestInit = {}, retried = false): P
 
   // One transparent renewal, then surface the original error. The session
   // is only torn down when the server rejected the refresh credential.
-  if (response.status === 401 && !retried && !path.startsWith("/auth/")) {
+  if (response.status === 401 && !retried && usesToken && hasSession()) {
     const renewal = await renewAccessToken()
     if (renewal === "renewed") return send(path, options, true)
     if (renewal === "unauthorized") announceSessionExpired()
@@ -268,7 +289,20 @@ export function readStatus(cause: unknown, fallback: string) {
  * XHR rather than fetch: only XHR exposes upload progress events, and the
  * requirement is a real progress bar rather than a simulated one.
  */
-function uploadWithProgress<T>(
+async function uploadWithProgress<T>(path: string, file: File, onProgress?: (fraction: number) => void): Promise<T> {
+  await renewIfNeeded()
+  try {
+    return await uploadOnce<T>(path, file, onProgress)
+  } catch (cause) {
+    if (!(cause instanceof ApiError) || cause.status !== 401) throw cause
+    const renewal = await renewAccessToken()
+    if (renewal === "unauthorized") announceSessionExpired()
+    if (renewal !== "renewed") throw cause
+    return uploadOnce<T>(path, file, onProgress)
+  }
+}
+
+function uploadOnce<T>(
   path: string,
   file: File,
   onProgress?: (fraction: number) => void
@@ -280,7 +314,7 @@ function uploadWithProgress<T>(
     const xhr = new XMLHttpRequest()
     xhr.open("POST", `${API_URL}${path}`)
     xhr.withCredentials = true
-    const token = window.localStorage.getItem(ACCESS_TOKEN_KEY)
+    const token = accessToken()
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`)
     const csrf = readCookie(CSRF_COOKIE)
     if (csrf) xhr.setRequestHeader(CSRF_HEADER, csrf)
@@ -354,7 +388,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       })
-      window.localStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken)
+      storeSession(result.accessToken, result.user.id)
       return result
     },
     login: async (input: { email: string; password: string }) => {
@@ -362,13 +396,13 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       })
-      window.localStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken)
+      storeSession(result.accessToken, result.user.id)
       return result
     },
     signOut: async () => {
       // Clear locally first so the UI is responsive even if the network
       // call fails, then tell the server to revoke this session.
-      window.localStorage.removeItem(ACCESS_TOKEN_KEY)
+      clearSession()
       try {
         await request<void>("/auth/logout", { method: "POST" })
       } catch {
@@ -377,11 +411,12 @@ export const api = {
     },
     /** Ends every session on every device. */
     signOutEverywhere: async () => {
-      window.localStorage.removeItem(ACCESS_TOKEN_KEY)
+      // The call needs the token, so it goes first.
       await request<void>("/auth/logout-all", { method: "POST" })
+      clearSession()
     },
     me: () => request<CurrentUser>("/users/me"),
-    hasSession: () => Boolean(window.localStorage.getItem(ACCESS_TOKEN_KEY)),
+    hasSession,
     verifyEmail: (token: string) =>
       request<{ verified: boolean; email: string }>("/auth/verify-email", {
         method: "POST",

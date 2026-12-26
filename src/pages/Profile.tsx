@@ -127,7 +127,8 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
 
   const stillFollowed = follows.ready ? following.filter(({ person }) => follows.has(person.id)) : following
   const name = profile ? profileName(profile) : ''
-  const since = profile ? memberSince(profile.memberSince) : ''
+  // Empty when the member chose not to show it.
+  const since = profile?.memberSince ? memberSince(profile.memberSince) : ''
   const area = profile?.neighborhood || profile?.city || HOME_CITY
   const desktopPlace = profile ? [profile.neighborhood, profile.city].filter(Boolean).join(', ') || HOME_CITY : ''
 
@@ -174,7 +175,7 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
                 <div className="flex items-center gap-2 mb-0.5">
                   <h1 className="font-display text-2xl font-semibold text-[#1B2A4A]">{name}</h1>
                 </div>
-                <p className="text-[#5C6E8A] text-sm">{desktopPlace} · Member since {since}</p>
+                <p className="text-[#5C6E8A] text-sm">{desktopPlace}{since && ` · Member since ${since}`}</p>
               </div>
             </div>
             <div className="flex gap-2 pb-2">
@@ -196,7 +197,7 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
             <div className="flex items-center gap-2 mb-0.5">
               <h1 className="font-display text-2xl font-semibold text-[#1B2A4A]">{name}</h1>
             </div>
-            <p className="text-[#5C6E8A] text-sm">{area} · Member since {since}</p>
+            <p className="text-[#5C6E8A] text-sm">{area}{since && ` · Member since ${since}`}</p>
           </div>
         </div>
 
@@ -234,7 +235,7 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
           <Icon name="shield" size={16} className="text-[#2D6A4F] mt-0.5 flex-shrink-0" />
           <div>
             <p className="font-semibold text-sm text-[#1B2A4A]">{profile.emailVerified ? 'Email verified neighbor' : 'Neighborly member'}</p>
-            <p className="text-xs text-[#5C6E8A] mt-0.5">{name} has {profile.reviewCount} {profile.reviewCount === 1 ? 'review' : 'reviews'} and has been a member since {since}.</p>
+            <p className="text-xs text-[#5C6E8A] mt-0.5">{name} has {profile.reviewCount} {profile.reviewCount === 1 ? 'review' : 'reviews'}{since && ` and has been a member since ${since}`}.</p>
           </div>
         </div>
 

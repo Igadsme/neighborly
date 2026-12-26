@@ -12,6 +12,7 @@ import Housing from "./Housing"
 import Jobs from "./Jobs"
 import SavedItems from "./SavedItems"
 import Services from "./Services"
+import { storeSession } from "../api/session"
 
 const me = "11111111-1111-4111-8111-111111111111"
 const neighbor = "22222222-2222-4222-8222-222222222222"
@@ -127,7 +128,7 @@ function serve(answers: Record<string, unknown>) {
   return calls
 }
 
-beforeEach(() => window.localStorage.setItem("neighborly.access_token", "test-token"))
+beforeEach(() => storeSession("test-token", "user-1"))
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()

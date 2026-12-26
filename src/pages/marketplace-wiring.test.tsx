@@ -4,6 +4,7 @@ import Categories from "./Categories"
 import CreateListing from "./CreateListing"
 import Dashboard from "./Dashboard"
 import Landing from "./Landing"
+import { storeSession } from "../api/session"
 
 const categoryId = "11111111-1111-4111-8111-111111111111"
 
@@ -30,7 +31,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
 })
 
 async function fillDetails(title = "Standing desk", description = "Works well, one scratch on top.") {

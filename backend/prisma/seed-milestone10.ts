@@ -39,7 +39,7 @@ async function seedUsers(passwordHash: string) {
     await prisma.user.upsert({
       where: { email },
       update: {},
-      create: { id: u.id, email, passwordHash, status: 'ACTIVE' }
+      create: { id: u.id, email, passwordHash, status: 'ACTIVE', emailVerifiedAt: new Date() }
     })
     await prisma.profile.upsert({
       where: { userId: u.id },

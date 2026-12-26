@@ -1,4 +1,5 @@
 import { io, type Socket } from "socket.io-client"
+import { api, freshAccessToken } from "../api/client"
 
 /**
  * Realtime client.
@@ -30,18 +31,10 @@ export interface RealtimeSubscription {
   disconnect: () => void
 }
 
-const ACCESS_TOKEN_KEY = "neighborly.access_token"
+const RETRY_MS = 5000
 
 let socket: Socket | null = null
 let activeHandlers = new Set<RealtimeHandlers>()
-
-function accessToken(): string | null {
-  try {
-    return window.localStorage.getItem(ACCESS_TOKEN_KEY)
-  } catch {
-    return null
-  }
-}
 
 function namespaceUrl(): string {
   // Same-origin in dev and in the Vite preview, so no absolute host is
@@ -55,18 +48,33 @@ function namespaceUrl(): string {
  */
 export function connectRealtime(): Socket {
   if (socket) return socket
-  const token = accessToken()
-  if (!token) throw new Error("Not signed in")
+  if (!api.auth.hasSession()) throw new Error("Not signed in")
 
-  socket = io(namespaceUrl(), {
+  const opened = io(namespaceUrl(), {
     path: "/socket.io",
     transports: ["websocket", "polling"],
-    auth: { token },
+    // Asked for on every connection, because the token from the last one has
+    // usually expired by the time a laptop wakes up.
+    auth: send => void freshAccessToken().then(token => send({ token })),
     // A short backoff so a dropped connection recovers quickly without
     // hammering the server.
     reconnectionDelay: 500,
     reconnectionDelayMax: 5000,
     autoConnect: true
+  })
+  socket = opened
+
+  // The server closes a connection when its token expires, and refuses one it
+  // cannot check. Socket.IO leaves both to the app, so ask again while the
+  // person is still signed in.
+  opened.on("disconnect", reason => {
+    if (reason === "io server disconnect" && socket === opened) opened.connect()
+  })
+  opened.on("connect_error", () => {
+    if (opened.active) return
+    setTimeout(() => {
+      if (socket === opened && api.auth.hasSession()) opened.connect()
+    }, RETRY_MS)
   })
 
   socket.on("connect", () => {

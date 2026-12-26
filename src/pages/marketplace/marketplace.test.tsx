@@ -5,6 +5,7 @@ import MyListings from "./MyListings"
 import { mediaUrl } from "../../api/base-url"
 import CreateListingFlow from "./CreateListingFlow"
 import ImageManager, { ACCEPTED_IMAGE_TYPES } from "../../components/listing/ImageManager"
+import { storeSession } from "../../api/session"
 
 const listingId = "11111111-1111-4111-8111-111111111111"
 
@@ -66,7 +67,7 @@ function installFetch() {
 beforeEach(() => {
   calls = []
   routes = []
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
   installFetch()
 })
 

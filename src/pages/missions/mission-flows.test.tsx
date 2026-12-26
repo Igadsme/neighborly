@@ -6,6 +6,7 @@ import MissionEditor from "./MissionEditor"
 import MissionManage from "./MissionManage"
 import Contributions from "./Contributions"
 import CommunityModeration from "./CommunityModeration"
+import { storeSession } from "../../api/session"
 
 const missionId = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
 const viewerId = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
@@ -33,7 +34,7 @@ function json(body: unknown, status = 200) {
 beforeEach(() => {
   calls = []
   routes = []
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push({
