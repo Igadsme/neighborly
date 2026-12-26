@@ -46,6 +46,24 @@ describe('NotificationWorker.intentsFor', () => {
     expect(rows[0].link).toBe('/messages/c1')
   })
 
+  it('tells the requester when the offerer accepts their counteroffer', () => {
+    const rows = intent('offer.accepted', { requestId: 'r1', requesterId: otherId, offererId: actorId, conversationId: 'c1' })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ userId: otherId, title: 'Your counteroffer was accepted' })
+  })
+
+  it('sends a counteroffer to the person who did not make it', () => {
+    const offer = { requestId: 'r1', requestTitle: 'Oak chair', status: 'COUNTERED' }
+    for (const parties of [
+      { requesterId: actorId, offererId: otherId },
+      { requesterId: otherId, offererId: actorId }
+    ]) {
+      const rows = intent('offer.updated', { ...offer, ...parties })
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ userId: otherId, title: 'New counteroffer on "Oak chair"' })
+    }
+  })
+
   it('notifies the offerer about a rejection', () => {
     const rows = intent('offer.rejected', {
       offerId: 'o1',

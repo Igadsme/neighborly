@@ -356,6 +356,19 @@ export class CounterOfferDto {
   message!: string
 }
 
+export class AcceptOfferDto {
+  /**
+   * The amount on the caller's screen, `null` when the offer has none. When it
+   * no longer matches, the acceptance is refused so a new counteroffer is seen
+   * first. Leaving it out skips the check.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000_000)
+  expectedAmountCents?: number | null
+}
+
 export class ListMyRequestsQuery {
   @IsOptional()
   @IsEnum(RequestStatus)

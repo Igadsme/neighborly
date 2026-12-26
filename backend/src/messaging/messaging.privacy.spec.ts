@@ -7,7 +7,7 @@ import { MessagingService } from './messaging.service'
 describe('MessagingService privacy', () => {
   const prisma = {
     conversation: { findMany: jest.fn() },
-    conversationParticipant: { findUnique: jest.fn() },
+    conversationParticipant: { findUnique: jest.fn(), findMany: jest.fn() },
     message: { findMany: jest.fn() }
   }
   let service: MessagingService
@@ -49,11 +49,35 @@ describe('MessagingService privacy', () => {
     expect(prisma.message.findMany).not.toHaveBeenCalled()
 
     prisma.conversationParticipant.findUnique.mockResolvedValue({ userId: 'user-1' })
+    prisma.conversationParticipant.findMany.mockResolvedValue([])
     prisma.message.findMany.mockResolvedValue([
       { id: 'message-1', body: 'kept', hiddenAt: null, senderId: 'user-1', conversationId: 'thread-1', createdAt: new Date() },
       { id: 'message-2', body: 'removed text', hiddenAt: new Date(), senderId: 'user-2', conversationId: 'thread-1', createdAt: new Date() }
     ])
     const rows = await service.listMessages('user-1', 'thread-1')
     expect(rows.map(row => row.body)).toEqual(['kept', 'This message was removed'])
+  })
+
+  it('marks a sent message read only once the other person has read it', async () => {
+    const sentAt = new Date('2026-12-01T10:00:00.000Z')
+    const before = new Date('2026-12-01T09:00:00.000Z')
+    const after = new Date('2026-12-01T11:00:00.000Z')
+    prisma.conversationParticipant.findUnique.mockResolvedValue({ userId: 'user-1' })
+    prisma.message.findMany.mockResolvedValue([
+      { id: 'message-1', body: 'hi', hiddenAt: null, senderId: 'user-1', conversationId: 'thread-1', createdAt: sentAt }
+    ])
+
+    // The sender has read their own conversation. That is not a receipt.
+    prisma.conversationParticipant.findMany.mockResolvedValue([
+      { userId: 'user-1', lastReadAt: after },
+      { userId: 'user-2', lastReadAt: before }
+    ])
+    expect((await service.listMessages('user-1', 'thread-1'))[0].readAt).toBeNull()
+
+    prisma.conversationParticipant.findMany.mockResolvedValue([
+      { userId: 'user-1', lastReadAt: before },
+      { userId: 'user-2', lastReadAt: after }
+    ])
+    expect((await service.listMessages('user-1', 'thread-1'))[0].readAt).toEqual(after)
   })
 })

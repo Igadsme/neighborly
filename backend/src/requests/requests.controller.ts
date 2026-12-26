@@ -22,6 +22,7 @@ import { enforceRateLimit } from '../common/rate-limit'
 import { RequestLifecycleService } from './request-lifecycle.service'
 import { RequestsService } from './requests.service'
 import {
+  AcceptOfferDto,
   CounterOfferDto,
   CreateOfferDto,
   CreateRequestDto,
@@ -231,9 +232,10 @@ export class RequestsController {
   accept(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('offerId', ParseUUIDPipe) offerId: string
+    @Param('offerId', ParseUUIDPipe) offerId: string,
+    @Body() input: AcceptOfferDto
   ) {
-    return this.requests.acceptOffer(req.user.id, offerId, id)
+    return this.requests.acceptOffer(req.user.id, offerId, id, input?.expectedAmountCents)
   }
 
   @Post(':id/offers/:offerId/reject')

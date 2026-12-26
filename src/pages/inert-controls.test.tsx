@@ -1,6 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import Explore from "./Explore"
 import ListingDetail from "./ListingDetail"
 import MapDiscovery from "./MapDiscovery"
 import SavedItems from "./SavedItems"
@@ -43,13 +42,18 @@ const favorite = {
   },
 }
 
-describe("inert controls", () => {
-  it("disables map locate with a visible coming-soon label and focuses filters", async () => {
+/**
+ * Controls that did nothing, or only said "coming soon", are gone. These keep
+ * them from coming back without something behind them.
+ */
+describe("controls without a feature behind them", () => {
+  it("does not offer map location or safe spots, and focuses filters", async () => {
     route(() => json({ items: [], total: 0, limit: 100, offset: 0 }))
     render(<MapDiscovery onNavigate={() => undefined} />)
-    const locate = await screen.findByRole("button", { name: /locate me/i })
-    expect((locate as HTMLButtonElement).disabled).toBe(true)
-    expect(locate.textContent).toMatch(/coming soon/i)
+    expect(await screen.findByText("No listings match.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /locate me/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /safe spots/i })).toBeNull()
+    expect(screen.queryByRole("option", { name: "Sort: Closest first" })).toBeNull()
     expect(screen.queryByText("Within 5 miles of Inman Park")).toBeNull()
     expect(screen.queryByRole("option", { name: "Sort: Most popular" })).toBeNull()
     expect(screen.getByRole("combobox", { name: "Sort listings" })).toBeTruthy()
@@ -60,17 +64,16 @@ describe("inert controls", () => {
     expect(document.activeElement).toBe(filters)
   })
 
-  it("keeps new collections unavailable and compares only saved API fields", async () => {
+  it("offers no collections or price alerts and compares only saved API fields", async () => {
     route((url) => {
       if (url.includes("/favorites")) return json([favorite])
       if (url.includes("/saved-searches")) return json([])
       return json([])
     })
     render(<SavedItems onNavigate={() => undefined} />)
-    const create = await screen.findByRole("button", { name: "New collection · Coming soon" })
-    expect((create as HTMLButtonElement).disabled).toBe(true)
-
-    fireEvent.click(screen.getByRole("button", { name: "Compare" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Compare" }))
+    expect(screen.queryByRole("button", { name: /new collection/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Price Alerts" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Compare →" }))
     const region = screen.getByRole("region", { name: "Saved listing comparison" })
     expect(region.textContent).toContain("Oak chair")
@@ -78,27 +81,32 @@ describe("inert controls", () => {
     expect(region.textContent).toContain("Good")
     expect(region.textContent).toContain("Inman Park")
     expect(region.textContent).not.toContain("$100 off")
-
-    fireEvent.click(screen.getByRole("button", { name: "Price Alerts" }))
-    expect(await screen.findByText("No price alerts yet")).toBeTruthy()
-    expect(document.body.textContent).not.toContain("$100 off")
   })
 
-  it("does not let explore rating chips or the verified toggle filter results", async () => {
-    route(() => json({ items: [], total: 0, limit: 24, offset: 0 }))
-    render(<Explore onNavigate={() => undefined} />)
-    const chip = screen.getByRole("button", { name: /4\+ ★/ })
-    expect((chip as HTMLButtonElement).disabled).toBe(true)
-    expect(chip.textContent).toMatch(/coming soon/i)
-    const verified = screen.getByRole("button", { name: /verified sellers only/i })
-    expect((verified as HTMLButtonElement).disabled).toBe(true)
-    expect(verified.textContent).toMatch(/coming soon/i)
-    fireEvent.click(chip)
-    fireEvent.click(verified)
-    await waitFor(() => expect(screen.queryByText("Verified sellers")).toBeNull())
+  it("reopens a saved search with the filters it was saved with", async () => {
+    route((url) => {
+      if (url.includes("/favorites")) return json([])
+      if (url.includes("/saved-searches")) {
+        return json([
+          {
+            id: "s1",
+            query: "oak desk",
+            filters: { neighborhood: "Midtown", condition: "like_new", maxPriceCents: 15000 },
+            createdAt: "2026-09-01T00:00:00.000Z",
+            updatedAt: "2026-09-01T00:00:00.000Z",
+          },
+        ])
+      }
+      return json([])
+    })
+    const onNavigate = vi.fn()
+    render(<SavedItems onNavigate={onNavigate} />)
+    fireEvent.click(screen.getByRole("button", { name: "Saved Searches" }))
+    fireEvent.click(await screen.findByRole("button", { name: "View results →" }))
+    expect(onNavigate).toHaveBeenCalledWith("explore", "q=oak+desk&neighborhood=Midtown&condition=like_new&max=150")
   })
 
-  it("keeps the listing video tile in place and marked coming soon", async () => {
+  it("shows no summary, video, protection or statistics the product does not have", async () => {
     const id = "44444444-4444-4444-8444-444444444444"
     route((url) => {
       if (url.includes(`/listings/${id}`)) {
@@ -119,9 +127,9 @@ describe("inert controls", () => {
       return json([])
     })
     render(<ListingDetail listingId={id} onNavigate={() => undefined} />)
-    const video = await screen.findByRole("button", { name: /video/i })
-    expect((video as HTMLButtonElement).disabled).toBe(true)
-    expect(video.textContent).toMatch(/coming soon/i)
+    expect(await screen.findByRole("heading", { name: "Oak chair" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /video/i })).toBeNull()
+    expect(document.body.textContent).not.toMatch(/AI Summary|buyer protection|\d views|\d saves|Publix|or best offer/i)
     const offer = screen.getAllByRole("button", { name: /make an offer/i })[0]
     expect((offer as HTMLButtonElement).disabled).toBe(true)
     expect(offer.textContent).toMatch(/coming soon/i)

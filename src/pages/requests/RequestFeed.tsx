@@ -71,7 +71,7 @@ export default function RequestFeed({ onNavigate }: RequestFeedProps) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <ScreenTitle
           title="I need"
-          subtitle="Neighbors post what they are looking for and nearby providers make an offer."
+          subtitle="Neighbors post what they are looking for and other neighbors make an offer."
         />
         <div className="flex flex-wrap gap-2">
           <button

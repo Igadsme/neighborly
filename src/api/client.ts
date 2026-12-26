@@ -1015,10 +1015,11 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       }),
-    acceptOffer: (requestId: string, offerId: string) =>
+    /** Pass the amount on screen so a newer counteroffer is never accepted unseen. */
+    acceptOffer: (requestId: string, offerId: string, expectedAmountCents: number | null) =>
       request<AcceptOfferResult>(
         `/requests/${requestId}/offers/${offerId}/accept`,
-        { method: "POST" },
+        { method: "POST", body: JSON.stringify({ expectedAmountCents }) },
       ),
     rejectOffer: (requestId: string, offerId: string) =>
       request<ApiScopedOffer>(`/requests/${requestId}/offers/${offerId}/reject`, {

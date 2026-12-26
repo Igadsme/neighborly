@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, readStatus } from '../api/client'
 import type { ApiListing, ProfileReview, PublicProfile } from '../api/types'
 import { Avatar, Badge, Button, Icon, ListingCard, LoadState } from '../components/ui'
+import { HOME_CITY } from '../lib/neighborhoods'
 import { listingFromApi, memberSince, personName, relativeTime } from '../lib/view'
 
 type Page = 'listing' | 'messages'
@@ -9,6 +10,7 @@ type Page = 'listing' | 'messages'
 interface ProfileProps {
   onNavigate: (p: Page, id?: string) => void
   userId?: string | null
+  viewerId?: string | null
 }
 
 function profileName(profile: PublicProfile) {
@@ -29,7 +31,9 @@ function ratingBreakdown(reviews: ProfileReview[]) {
   }))
 }
 
-export default function Profile({ onNavigate, userId }: ProfileProps) {
+export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) {
+  // Nobody can message, report or block themselves.
+  const own = !userId || userId === viewerId
   const [activeTab, setActiveTab] = useState<'listings' | 'reviews' | 'sold'>('listings')
   const [profileNote, setProfileNote] = useState('')
   const [blocked, setBlocked] = useState(false)
@@ -41,11 +45,7 @@ export default function Profile({ onNavigate, userId }: ProfileProps) {
   const [soldListings, setSoldListings] = useState<ApiListing[]>([])
 
   const messageProfile = async () => {
-    if (!userId) {
-      setProfileNote('Open Messages to continue a conversation.')
-      onNavigate('messages')
-      return
-    }
+    if (!userId) return
     setProfileNote('')
     try {
       const result = await api.conversations.create({
@@ -127,8 +127,8 @@ export default function Profile({ onNavigate, userId }: ProfileProps) {
 
   const name = profile ? profileName(profile) : ''
   const since = profile ? memberSince(profile.memberSince) : ''
-  const area = profile?.neighborhood || profile?.city || 'Nearby'
-  const desktopPlace = profile ? [profile.neighborhood, profile.city].filter(Boolean).join(', ') || 'Nearby' : ''
+  const area = profile?.neighborhood || profile?.city || HOME_CITY
+  const desktopPlace = profile ? [profile.neighborhood, profile.city].filter(Boolean).join(', ') || HOME_CITY : ''
 
   return (
     <div className="min-h-screen bg-[#FAFAF7] pb-24 md:pb-0">
@@ -177,17 +177,12 @@ export default function Profile({ onNavigate, userId }: ProfileProps) {
               </div>
             </div>
             <div className="flex gap-2 pb-2">
-              <button
-                type="button"
-                disabled
-                className="px-4 py-2 rounded-full text-sm font-semibold border bg-white text-[#5C6E8A] border-[#E8E6DF] cursor-not-allowed"
-              >
-                Follow · Coming soon
-              </button>
-              <Button variant="primary" size="sm" onClick={() => void messageProfile()}>
-                <Icon name="message" size={13} />
-                Message
-              </Button>
+              {!own && (
+                <Button variant="primary" size="sm" onClick={() => void messageProfile()}>
+                  <Icon name="message" size={13} />
+                  Message
+                </Button>
+              )}
             </div>
           </div>
 
@@ -201,12 +196,11 @@ export default function Profile({ onNavigate, userId }: ProfileProps) {
         </div>
 
         {/* Trust stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <div className="grid grid-cols-3 gap-4 mb-8">
           {[
             { label: 'Rating', value: ratingLabel(profile.ratingAverage), color: 'text-[#F59E0B]', bg: 'bg-[#FEF3C7]', icon: '⭐' },
             { label: 'Reviews', value: `${profile.reviewCount}`, color: 'text-[#1B2A4A]', bg: 'bg-[#F0FBF3]', icon: '💬' },
             { label: 'Sales', value: `${profile.soldCount}`, color: 'text-[#1B2A4A]', bg: 'bg-[#DDEEFF]', icon: '✅' },
-            { label: 'Response', value: '—', color: 'text-[#1B2A4A]', bg: 'bg-[#FDE8E0]', icon: '⚡' },
           ].map(stat => (
             <div key={stat.label} className={`${stat.bg} rounded-2xl p-4 text-center`}>
               <div className="text-2xl mb-1">{stat.icon}</div>
@@ -341,8 +335,8 @@ export default function Profile({ onNavigate, userId }: ProfileProps) {
             <div className="listing-grid">
               {soldListings.map(listing => (
                 <div key={listing.id} className="relative">
-                  <ListingCard listing={{ ...listingFromApi(listing), saved: false }} onClick={() => {}} />
-                  <div className="absolute inset-0 bg-white/70 rounded-2xl flex items-center justify-center">
+                  <ListingCard listing={{ ...listingFromApi(listing), saved: false }} onClick={() => onNavigate('listing', listing.id)} />
+                  <div className="pointer-events-none absolute inset-0 bg-white/70 rounded-2xl flex items-center justify-center">
                     <Badge variant="navy">Sold</Badge>
                   </div>
                 </div>
@@ -353,13 +347,15 @@ export default function Profile({ onNavigate, userId }: ProfileProps) {
 
         {/* Report */}
         <div className="text-center mt-8">
-          <button
-            onClick={() => void reportProfile()}
-            className="text-xs font-medium transition-colors text-[#5C6E8A] hover:text-[#5C6E8A]"
-          >
-            Report this profile
-          </button>
-          {userId && (
+          {!own && (
+            <button
+              onClick={() => void reportProfile()}
+              className="text-xs font-medium transition-colors text-[#5C6E8A] hover:text-[#5C6E8A]"
+            >
+              Report this profile
+            </button>
+          )}
+          {!own && (
             <button
               onClick={() => void toggleBlock()}
               className="block mx-auto mt-2 text-xs font-medium transition-colors text-[#5C6E8A] hover:text-[#5C6E8A]"

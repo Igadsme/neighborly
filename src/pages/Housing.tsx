@@ -169,10 +169,6 @@ export default function Housing({ onNavigate }: HousingProps) {
               <input type="checkbox" checked={furnished} onChange={e => setFurnished(e.target.checked)} className="accent-[#2D6A4F]" />
               Furnished
             </label>
-            <label className="flex items-center gap-2 text-sm text-[#5C6E8A]">
-              <input type="checkbox" disabled className="accent-[#2D6A4F]" />
-              Verified landlord · Coming soon
-            </label>
             <label className="flex items-center gap-2 text-sm text-[#5C6E8A] cursor-pointer">
               <input type="checkbox" checked={utilitiesIncluded} onChange={e => setUtilitiesIncluded(e.target.checked)} className="accent-[#2D6A4F]" />
               Utilities included
@@ -260,7 +256,7 @@ export default function Housing({ onNavigate }: HousingProps) {
                     {/* Location */}
                     <p className="text-xs text-[#5C6E8A] mb-3 flex items-center gap-1">
                       <Icon name="mapPin" size={10} className="text-[#B94C2A]" />
-                      {property.neighborhood} · {property.distance}
+                      {property.neighborhood}
                     </p>
 
                     {/* Stats */}
@@ -304,7 +300,6 @@ export default function Housing({ onNavigate }: HousingProps) {
                       </div>
                       <div className="flex gap-1.5">
                         <button disabled={messagingId === property.id} onClick={e => { e.stopPropagation(); void messageOwner(property) }} className="text-xs font-semibold text-[#2D6A4F] bg-[#F0FBF3] px-3 py-1.5 rounded-lg hover:bg-[#D8F3DC] transition-colors disabled:opacity-40">{messagingId === property.id ? 'Sending...' : 'Message'}</button>
-                        <button type="button" disabled className="text-xs font-semibold text-[#5C6E8A] bg-[#F5F4EF] px-3 py-1.5 rounded-lg cursor-not-allowed">Tour · Coming soon</button>
                       </div>
                     </div>
                   </div>
@@ -321,18 +316,6 @@ export default function Housing({ onNavigate }: HousingProps) {
             <p className="text-[#5C6E8A]">Try adjusting your search criteria.</p>
           </div>
         )}
-
-        {/* Commute calculator teaser */}
-        <div className="mt-8 bg-gradient-to-r from-[#DDEEFF] to-[#F0FBF3] border border-[#90BEE5]/30 rounded-2xl p-5">
-          <div className="flex items-center gap-3">
-            <span className="text-3xl">🚇</span>
-            <div className="flex-1">
-              <p className="font-semibold text-[#1B2A4A]">Commute time filter · Coming soon</p>
-              <p className="text-sm text-[#5C6E8A]">Filtering homes by commute time is not available yet.</p>
-            </div>
-            <Button variant="soft" size="sm" disabled>Coming soon</Button>
-          </div>
-        </div>
       </div>
     </div>
   )

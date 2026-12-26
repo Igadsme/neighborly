@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode, type ButtonHTMLAttributes } from "react"
 import { api, ApiError } from "../api/client"
 import { hasDisplayableRating } from "../lib/ratings"
-import { mediaSrc } from "../lib/view"
+import { mediaSrc, priceLabel } from "../lib/view"
 
 // ─── Button ────────────────────────────────────────────────────────────────────
 
@@ -497,7 +497,6 @@ interface ListingCardProps {
     isFree: boolean
     condition: string
     neighborhood: string
-    distance: string
     postedAt: string
     images: string[]
     seller: {
@@ -506,10 +505,8 @@ interface ListingCardProps {
       rating: number
       reviews: number
       verified: boolean
-      idVerified?: boolean
     }
     saved: boolean
-    views?: number
   }
   onClick?: () => void
   onSavedChange?: (saved: boolean) => void
@@ -642,10 +639,8 @@ export function ListingCard({
           >
             {listing.isFree ? (
               <span className="text-[#2D6A4F]">Free</span>
-            ) : listing.price ? (
-              `$${listing.price.toLocaleString()}`
             ) : (
-              "OBO"
+              priceLabel(listing)
             )}
           </span>
         </div>
@@ -662,7 +657,7 @@ export function ListingCard({
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
             <circle cx="12" cy="10" r="3" />
           </svg>
-          {listing.neighborhood} · {listing.distance} · {listing.postedAt}
+          {listing.neighborhood} · {listing.postedAt}
         </div>
 
         {!compact && (
@@ -687,11 +682,6 @@ export function ListingCard({
                 )}
               </div>
             </div>
-            {listing.seller.idVerified && (
-              <Badge variant="green" size="sm">
-                ID Verified
-              </Badge>
-            )}
           </div>
         )}
       </div>

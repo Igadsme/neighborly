@@ -183,7 +183,7 @@ export default function Services({ onNavigate }: ServicesProps) {
       {/* Hero */}
       <div className="bg-gradient-to-br from-[#1B2A4A] to-[#2D6A4F] py-12 px-4 md:px-6 text-center">
         <h1 className="font-display text-4xl md:text-5xl font-semibold text-white mb-3">Local services</h1>
-        <p className="text-white/70 text-lg mb-6 max-w-xl mx-auto">Hire trusted neighbors for cleaning, moving, tutoring, repairs, and more.</p>
+        <p className="text-white/70 text-lg mb-6 max-w-xl mx-auto">Find neighbors who offer cleaning, moving, tutoring, repairs, and more.</p>
         <div className="relative max-w-lg mx-auto">
           <Icon name="search" size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-[#5C6E8A]" />
           <input
@@ -349,7 +349,7 @@ export default function Services({ onNavigate }: ServicesProps) {
               <div className="text-center py-8">
                 <div className="text-4xl mb-3">✅</div>
                 <p className="font-semibold text-[#1B2A4A]">Request sent!</p>
-                <p className="text-sm text-[#5C6E8A]">You&apos;ll hear back within {bookingService.availability}</p>
+                <p className="text-sm text-[#5C6E8A]">{bookingService.providerName} can see it now. You can also message them.</p>
               </div>
             ) : (
               <div className="space-y-4">
@@ -387,13 +387,13 @@ export default function Services({ onNavigate }: ServicesProps) {
                     type="text"
                     value={bookingAddress}
                     onChange={e => setBookingAddress(e.target.value)}
-                    placeholder="Street address (only shared after booking confirmed)"
+                    placeholder="Street address (only shared once they accept)"
                     className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
                   />
                 </div>
                 <p className="text-xs text-[#5C6E8A] flex items-center gap-1.5">
                   <Icon name="shield" size={11} className="text-[#2D6A4F]" />
-                  Your contact info is only shared after the provider accepts your request.
+                  Your address is only shared after the provider accepts your request.
                 </p>
                 <InlineAlert message={bookingError} />
                 <Button variant="primary" size="lg" fullWidth disabled={sending} onClick={() => void sendRequest()}>

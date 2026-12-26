@@ -47,7 +47,7 @@ describe("Landing hero count", () => {
 
     render(<Landing onNavigate={() => undefined} onSignIn={() => undefined} />)
 
-    await waitFor(() => expect(screen.getByText("12 nearby listings")).toBeTruthy())
+    await waitFor(() => expect(screen.getAllByText("12 published listings").length).toBeGreaterThan(0))
     expect(screen.queryByText(/3,200\+/)).toBeNull()
   })
 
@@ -59,7 +59,7 @@ describe("Landing hero count", () => {
     render(<Landing onNavigate={() => undefined} onSignIn={() => undefined} />)
 
     await waitFor(() => expect(screen.getByText("Listings from your neighbors")).toBeTruthy())
-    expect(screen.queryByText(/\d[\d,]*\+? nearby listings/)).toBeNull()
+    expect(screen.queryByText(/\d[\d,]*\+? (nearby|published) listings/)).toBeNull()
   })
 })
 
@@ -70,7 +70,9 @@ describe("Landing trust copy", () => {
     expect(screen.queryByText("Verified sellers")).toBeNull()
     expect(screen.queryByText(/verified profiles/i)).toBeNull()
     expect(document.querySelector("[data-verified-badge]")).toBeNull()
-    expect(screen.getByText("Neighbors nearby")).toBeTruthy()
+    // No sample testimonials, invented protection or support hours.
+    expect(document.body.textContent).not.toMatch(/\bAI\b|24\/7|scam detection|ID verif|buyer protection|money-back/i)
+    expect(document.body.textContent).toMatch(/pay each other directly/i)
   })
 })
 
@@ -94,15 +96,31 @@ describe("HomeFeed neighbour group", () => {
 
     render(<HomeFeed onNavigate={() => undefined} />)
 
-    expect(await screen.findByRole("group", { name: "Neighbors to follow" })).toBeTruthy()
+    expect(await screen.findByRole("group", { name: "Active neighbors" })).toBeTruthy()
     expect(screen.getByText("Ada L")).toBeTruthy()
     expect(screen.getByText("3 completed exchanges")).toBeTruthy()
     expect(screen.queryByText("Sofia Martinez")).toBeNull()
     expect(document.querySelector("[data-verified-badge]")).toBeNull()
     expect(screen.queryByRole("img", { name: /rated/i })).toBeNull()
     expect(document.querySelector('[aria-label="Free listings"]')).toBeNull()
-    const follow = screen.getByRole("button", { name: "Follow · Coming soon" })
-    expect((follow as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole("button", { name: /follow/i })).toBeNull()
+  })
+
+  it("puts the shortcuts a member asked for first", async () => {
+    route((url) =>
+      url.includes("/users/me")
+        ? json({ id: "u1", email: "a@example.com", preference: { interests: ["jobs", "free"], capabilities: [] } })
+        : json([]),
+    )
+    render(<HomeFeed onNavigate={() => undefined} />)
+    const group = screen.getByRole("group", { name: "Quick categories" })
+    await waitFor(() =>
+      expect([...group.querySelectorAll("button")].slice(0, 3).map((button) => button.textContent)).toEqual([
+        "🎁Free",
+        "💼Jobs",
+        "🛋️Furniture",
+      ]),
+    )
   })
 
   it("shows an empty state when nobody opted in", async () => {
@@ -170,7 +188,7 @@ describe("HomeFeed neighbour group", () => {
     })
 
     render(<HomeFeed onNavigate={() => undefined} />)
-    expect(await screen.findByText("4 free items")).toBeTruthy()
+    expect(await screen.findByText("4 free items in the latest listings")).toBeTruthy()
     expect(screen.getAllByText("Free lamp").length).toBeGreaterThan(0)
     expect(screen.getAllByText("Free crate").length).toBeGreaterThan(0)
     expect(screen.getAllByText("Free shelf").length).toBeGreaterThan(0)

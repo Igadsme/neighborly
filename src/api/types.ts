@@ -60,9 +60,11 @@ export interface JobCreateInput {
   title: string
   company: string
   description: string
-  type?: "Full-time" | "Part-time" | "Freelance" | "Internship"
-  workplace?: "Remote" | "Hybrid" | "On-site"
-  neighborhood?: string
+  type: "Full-time" | "Part-time" | "Freelance" | "Internship"
+  level: string
+  salary: string
+  location: string
+  remote: "Remote" | "Hybrid" | "On-site"
 }
 
 export interface ServiceCreateInput {
@@ -194,6 +196,8 @@ export interface ListingQueryParams {
   categoryId?: string
   sellerId?: string
   status?: "PUBLISHED" | "SOLD"
+  condition?: string
+  deliveryAvailable?: boolean
   minPriceCents?: number
   maxPriceCents?: number
   city?: string
@@ -812,6 +816,15 @@ export interface ApiRequestSummary {
   offers: Array<{ id: string; status: string }>
 }
 
+/** One step of a negotiation. `fromUserId` is the requester or the offerer. */
+export interface ApiCounterOffer {
+  id: string
+  fromUserId: string
+  amountCents?: number | null
+  message: string
+  createdAt: string
+}
+
 export interface ApiScopedOffer {
   id: string
   amountCents?: number | null
@@ -820,6 +833,8 @@ export interface ApiScopedOffer {
   createdAt: string
   offerer: PublicUserCard
   items?: ApiOfferDetail["items"]
+  /** Oldest first. */
+  counterOffers?: ApiCounterOffer[]
   request: Omit<ApiRequestSummary, "offers">
 }
 
@@ -831,6 +846,7 @@ export interface ApiOfferDetail {
   status: string
   createdAt: string
   offerer: PublicUserCard
+  counterOffers?: ApiCounterOffer[]
   items?: Array<{
     listing?: {
       id: string

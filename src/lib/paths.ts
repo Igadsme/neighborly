@@ -16,6 +16,8 @@ export interface ParsedRoute {
   disputeId: string | null
   passportUserId: string | null
   missionId: string | null
+  /** Query string for screens that take one, without the leading "?". */
+  query: string | null
 }
 
 const BLANK: Omit<ParsedRoute, "page"> = {
@@ -26,6 +28,7 @@ const BLANK: Omit<ParsedRoute, "page"> = {
   disputeId: null,
   passportUserId: null,
   missionId: null,
+  query: null,
 }
 
 function route(page: string, ids: Partial<Omit<ParsedRoute, "page">> = {}): ParsedRoute {
@@ -93,6 +96,10 @@ const STATIC_PAGES: Record<string, string> = {
 export function parsePath(pathname: string): ParsedRoute {
   const path = normalizePath(pathname)
   const staticPage = STATIC_PAGES[path]
+  if (staticPage === "explore" || staticPage === "create-marketplace") {
+    const query = pathname.split("?")[1]?.split("#")[0]
+    return route(staticPage, { query: query || null })
+  }
   if (staticPage) return route(staticPage)
 
   let match = path.match(/^\/listings\/([^/]+)$/)
@@ -161,7 +168,8 @@ export function pathFor(page: string, id?: string): string | null {
     case "home":
       return "/home"
     case "explore":
-      return "/explore"
+      // The id slot carries an `exploreSearchString`, already encoded.
+      return id ? `/explore?${id}` : "/explore"
     case "categories":
       return "/categories"
     case "map":
@@ -197,7 +205,7 @@ export function pathFor(page: string, id?: string): string | null {
     case "my-listings":
       return "/my-listings"
     case "create-marketplace":
-      return "/listings/new"
+      return id ? `/listings/new?type=${enc(id)}` : "/listings/new"
     case "requests":
       return "/requests"
     case "my-requests":
@@ -299,7 +307,7 @@ export function bootFromLocation(pathname: string, search: string): BootRoute {
   if (remembered && normalizePath(pathname) === remembered.path) {
     return { route: parsePath(remembered.path), token: remembered.token, replaceWith: null }
   }
-  return { route: parsePath(pathname), token: null, replaceWith: null }
+  return { route: parsePath(`${pathname}${search}`), token: null, replaceWith: null }
 }
 
 export function absoluteAppUrl(path: string): string {

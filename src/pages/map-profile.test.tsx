@@ -91,19 +91,19 @@ describe("Map screen", () => {
     expect(screen.getByText("Loading listings…")).toBeTruthy()
     expect((await screen.findAllByText("Oak chair")).length).toBeGreaterThan(0)
     expect(screen.getAllByText("Free plant").length).toBeGreaterThan(0)
-    expect(screen.getByText("2 listings nearby")).toBeTruthy()
+    expect(screen.getByText("2 listings")).toBeTruthy()
     expect(document.body.textContent).not.toContain("Marcus")
 
     fireEvent.click(screen.getByRole("button", { name: "Furniture" }))
     expect(screen.queryByText("Free plant")).toBeNull()
-    expect(screen.getByText("1 listings nearby")).toBeTruthy()
+    expect(screen.getByText("1 listing")).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Furniture" }))
-    fireEvent.change(screen.getByPlaceholderText("Search this area..."), { target: { value: "plant" } })
+    fireEvent.change(screen.getByPlaceholderText("Search these listings..."), { target: { value: "plant" } })
     expect(screen.queryByText("Oak chair")).toBeNull()
     expect(screen.getAllByText("Free plant").length).toBeGreaterThan(0)
 
-    fireEvent.change(screen.getByPlaceholderText("Search this area..."), { target: { value: "" } })
+    fireEvent.change(screen.getByPlaceholderText("Search these listings..."), { target: { value: "" } })
     fireEvent.click(screen.getAllByText("View →")[0])
     expect(onNavigate).toHaveBeenCalledWith("listing", expect.any(String))
 
@@ -111,10 +111,18 @@ describe("Map screen", () => {
     expect(await screen.findByText("Sign in to continue.")).toBeTruthy()
   })
 
+  it("does not call a listing without a price free", async () => {
+    route(() => json({ items: [{ ...published, priceCents: null }], total: 1, limit: 100, offset: 0 }))
+    render(<MapDiscovery onNavigate={() => undefined} />)
+    expect((await screen.findAllByText("Ask for price")).length).toBeGreaterThan(0)
+    // The filter keeps its label. Only a price would be a claim.
+    expect(screen.queryAllByText("Free").filter((node) => node.tagName !== "BUTTON")).toEqual([])
+  })
+
   it("shows an empty list and an unauthorized error under the map", async () => {
     route(() => json({ items: [], total: 0, limit: 100, offset: 0 }))
     const { unmount } = render(<MapDiscovery onNavigate={() => undefined} />)
-    expect(await screen.findByText("No listings nearby.")).toBeTruthy()
+    expect(await screen.findByText("No listings match.")).toBeTruthy()
     expect(screen.getByText("Ponce de Leon Ave")).toBeTruthy()
     unmount()
 
@@ -191,10 +199,10 @@ describe("Profile screen", () => {
     expect(screen.getByText("Sold")).toBeTruthy()
 
     expect(screen.queryByRole("button", { name: "Block this profile" })).toBeNull()
-    const follow = screen.getByRole("button", { name: "Follow · Coming soon" })
-    expect((follow as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.queryByText("Following neighbors isn't available yet.")).toBeNull()
-    expect(screen.queryByRole("button", { name: "✓ Following" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Report this profile" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /follow/i })).toBeNull()
+    // It is their own profile, so there is nobody to message.
+    expect(screen.queryByRole("button", { name: "Message" })).toBeNull()
     expect(calls.some((url) => url.includes("/follow"))).toBe(false)
   })
 

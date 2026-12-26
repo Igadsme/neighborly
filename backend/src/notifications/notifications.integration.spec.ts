@@ -164,7 +164,7 @@ describe('Messaging and notifications against real PostgreSQL', () => {
     ).rejects.toThrow('anchor')
   })
 
-  it('marks a message read only for the member who read past it', async () => {
+  it('marks a message read once the person it was sent to has read it', async () => {
     const a = await makeUser('receipt-a')
     const b = await makeUser('receipt-b')
     const conversationId = await makeConversation(a, b)
@@ -172,13 +172,12 @@ describe('Messaging and notifications against real PostgreSQL', () => {
     await messaging.sendMessage(b, conversationId, 'Second')
 
     await messaging.markRead(b, conversationId)
-    // B has read past both, so both show a receipt in B's own view.
-    const asB = await messaging.listMessages(b, conversationId)
-    expect(asB.every(row => row.readAt !== null)).toBe(true)
-
-    // A has not read, so A sees no receipts at all.
-    const asA = await messaging.listMessages(a, conversationId)
-    expect(asA.every(row => row.readAt === null)).toBe(true)
+    const receipts = async (viewer: string) =>
+      Object.fromEntries((await messaging.listMessages(viewer, conversationId)).map(row => [row.body, row.readAt !== null]))
+    // B read A's message, which is what A's receipt reports. A has read
+    // nothing, so B's own message has no receipt in either view.
+    expect(await receipts(a)).toEqual({ First: true, Second: false })
+    expect(await receipts(b)).toEqual({ First: true, Second: false })
   })
 
   it('reports whether older history exists beyond the page on screen', async () => {
@@ -477,6 +476,33 @@ describe('Messaging and notifications against real PostgreSQL', () => {
       }
     })
     expect(await savedSearch.run({ listingId: wrongCategory.id })).toBe(0)
+  })
+
+  it('checks the condition and delivery a member saved with a search', async () => {
+    const watcher = await makeUser('condition-watcher')
+    const seller = await makeUser('condition-seller')
+    const category = randomUUID()
+    await prisma.category.create({ data: { id: category, name: `Cat ${category.slice(0, 8)}`, slug: `c-${category}` } })
+    await prisma.savedSearch.create({
+      data: { userId: watcher, query: 'stool', filters: { categoryId: category, condition: 'like_new', deliveryAvailable: true } }
+    })
+    const post = (condition: string, deliveryAvailable: boolean) =>
+      prisma.listing.create({
+        data: {
+          sellerId: seller,
+          categoryId: category,
+          title: 'Kitchen stool',
+          description: 'A stool for the kitchen',
+          priceCents: 1000,
+          condition,
+          deliveryAvailable,
+          status: 'PUBLISHED'
+        }
+      })
+
+    expect(await savedSearch.run({ listingId: (await post('fair', true)).id })).toBe(0)
+    expect(await savedSearch.run({ listingId: (await post('like_new', false)).id })).toBe(0)
+    expect(await savedSearch.run({ listingId: (await post('like_new', true)).id })).toBe(1)
   })
 
   it('never alerts for an unpublished listing', async () => {
