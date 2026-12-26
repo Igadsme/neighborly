@@ -385,6 +385,8 @@ describe('Neighborhood missions against real PostgreSQL', () => {
     const joined = await missions.join(applicant, created.id)
     expect(joined.confirmed).toBe(false)
     expect(joined.waitlisted).toBe(true)
+    // It is not full, so it must not say that it is.
+    expect(joined.message).toBe('Your place is pending organizer approval.')
 
     const participants = await missions.participantList(created.id, organizer)
     const mine = participants.find(row => row.user?.id === applicant)
@@ -395,6 +397,57 @@ describe('Neighborhood missions against real PostgreSQL', () => {
       where: { missionId_userId: { missionId: created.id, userId: applicant } }
     })
     expect(row.status).toBe('CONFIRMED')
+  })
+
+  it('does not approve someone just because a place opened up', async () => {
+    const organizer = await makeUser('gate-org')
+    const first = await makeUser('gate-first')
+    const second = await makeUser('gate-second')
+    const created = await mission(organizer, { requiresApproval: true, capacity: 1 })
+    await missions.join(first, created.id)
+    await missions.join(second, created.id)
+    const roster = await missions.participantList(created.id, organizer)
+    await missions.approveParticipant(organizer, created.id, roster.find(row => row.user?.id === first)!.id)
+    await missions.leave(first, created.id)
+    const waiting = await prisma.missionParticipant.findUniqueOrThrow({
+      where: { missionId_userId: { missionId: created.id, userId: second } }
+    })
+    expect(waiting.status).toBe('WAITLISTED')
+  })
+
+  it('confirms the attendance of someone who came off the waitlist', async () => {
+    const organizer = await makeUser('late-org')
+    const first = await makeUser('late-first')
+    const second = await makeUser('late-second')
+    const created = await mission(organizer, { capacity: 1 })
+    await missions.join(first, created.id)
+    await missions.join(second, created.id)
+    await missions.leave(first, created.id)
+    await missions.checkIn(second, created.id)
+    const row = await prisma.missionParticipant.findUniqueOrThrow({
+      where: { missionId_userId: { missionId: created.id, userId: second } }
+    })
+    await missions.confirmAttendance(organizer, created.id, row.id)
+    expect(
+      (await prisma.missionParticipant.findUniqueOrThrow({ where: { id: row.id } })).status
+    ).toBe('ATTENDED')
+  })
+
+  it('really lets someone back in after they left', async () => {
+    const organizer = await makeUser('again-org')
+    const member = await makeUser('again-member')
+    const created = await mission(organizer, { capacity: 2 })
+    await missions.join(member, created.id)
+    await missions.leave(member, created.id)
+    // The join event is a duplicate the second time. That must not undo the join.
+    await missions.join(member, created.id)
+    const row = await prisma.missionParticipant.findUniqueOrThrow({
+      where: { missionId_userId: { missionId: created.id, userId: member } }
+    })
+    expect(row.status).toBe('CONFIRMED')
+    expect(
+      (await prisma.neighborhoodMission.findUniqueOrThrow({ where: { id: created.id } })).confirmedCount
+    ).toBe(1)
   })
 
   it('refuses approval when there is no room left', async () => {

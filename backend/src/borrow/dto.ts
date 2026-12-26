@@ -17,7 +17,7 @@ import {
   Min,
   MinLength
 } from 'class-validator'
-import { BorrowAvailabilityKind, BorrowConditionPhase, BorrowDisputeReason } from '@prisma/client'
+import { BorrowAvailabilityKind, BorrowConditionPhase, BorrowDisputeReason, BorrowDisputeStatus } from '@prisma/client'
 
 export const borrowSorts = ['newest', 'oldest', 'due_soon', 'due_late', 'ending_soon'] as const
 export const borrowConditionValues = [
@@ -288,6 +288,17 @@ export class OpenDisputeDto {
   @MinLength(10)
   @MaxLength(2000)
   summary!: string
+}
+
+export class ReviewDisputeDto {
+  @IsEnum(BorrowDisputeStatus)
+  status!: BorrowDisputeStatus
+
+  /** Required to decide a dispute. The lender and the borrower both see it. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  resolution?: string
 }
 
 export class AddEvidenceDto {

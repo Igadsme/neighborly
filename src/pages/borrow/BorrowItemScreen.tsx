@@ -207,7 +207,7 @@ export default function BorrowItemScreen({
                 setBusy(true)
                 try {
                   await api.borrow.archive(item.id)
-                  onNavigate("borrow-mine")
+                  onNavigate("borrow-lent")
                 } catch (cause) {
                   setError(readStatus(cause, "That item could not be archived."))
                 } finally {

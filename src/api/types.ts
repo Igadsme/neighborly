@@ -753,6 +753,18 @@ export interface BorrowDispute {
   openedBy: PublicUserCard
 }
 
+/** What staff see of a dispute that is waiting for a decision. */
+export interface OpenBorrowDispute extends BorrowDispute {
+  borrowRequest: {
+    id: string
+    status: BorrowRequestStatus
+    endAt: string
+    listing: { title: string }
+    lender: PublicUserCard
+    borrower: PublicUserCard
+  }
+}
+
 export interface BorrowRequest {
   id: string
   listingId: string

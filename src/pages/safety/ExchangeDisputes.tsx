@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { api, readStatus } from "../../api/client"
 import type { ApiExchangeDispute } from "../../api/types"
+import BorrowDecisions from "./BorrowDecisions"
 import { Alert, Field, formatDate, inputClass, ScreenTitle, secondaryButton } from "../../components/account-ui"
 import { dollars, personName } from "../../lib/view"
 
@@ -180,6 +181,7 @@ export default function ExchangeDisputes({ onNavigate }: { onNavigate: (page: st
           )
         })}
       </ul>
+      <BorrowDecisions onNavigate={onNavigate} />
       <button type="button" className={secondaryButton()} onClick={() => onNavigate("report-queue")}>
         Back to the report queue
       </button>

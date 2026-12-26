@@ -24,11 +24,24 @@ const ALLOWED: Record<BorrowRequestStatus, BorrowRequestStatus[]> = {
     // A lender may call off a pickup that never happened.
     BorrowRequestStatus.APPROVED
   ],
-  CHECKED_OUT: [BorrowRequestStatus.RETURN_REQUESTED, BorrowRequestStatus.OVERDUE],
+  CHECKED_OUT: [
+    BorrowRequestStatus.RETURN_REQUESTED,
+    BorrowRequestStatus.OVERDUE,
+    BorrowRequestStatus.DISPUTED
+  ],
   RETURN_REQUESTED: [BorrowRequestStatus.RETURNED, BorrowRequestStatus.DISPUTED],
   RETURNED: [BorrowRequestStatus.COMPLETED, BorrowRequestStatus.DISPUTED],
   OVERDUE: [BorrowRequestStatus.RETURN_REQUESTED, BorrowRequestStatus.RETURNED, BorrowRequestStatus.DISPUTED],
-  DISPUTED: [BorrowRequestStatus.RETURNED, BorrowRequestStatus.COMPLETED],
+  // Both people may still confirm the return. Otherwise a staff decision either
+  // sends the borrowing back to the step it was stopped at, or ends it.
+  DISPUTED: [
+    BorrowRequestStatus.CHECKED_OUT,
+    BorrowRequestStatus.RETURN_REQUESTED,
+    BorrowRequestStatus.OVERDUE,
+    BorrowRequestStatus.RETURNED,
+    BorrowRequestStatus.COMPLETED,
+    BorrowRequestStatus.CANCELLED
+  ],
   DECLINED: [],
   COMPLETED: [],
   CANCELLED: []

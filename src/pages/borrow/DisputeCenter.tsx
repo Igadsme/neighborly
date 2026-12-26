@@ -9,6 +9,35 @@ interface DisputeCenterProps {
   onNavigate: (page: string, id?: string) => void
 }
 
+/** Loaded with the reader's session, because an `<img src>` cannot send one. */
+function EvidencePhoto({ id, alt }: { id: string; alt: string }) {
+  const [url, setUrl] = useState("")
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    let created = ""
+    api.borrow
+      .evidencePhoto(id)
+      .then(blob => {
+        if (!active) return
+        created = URL.createObjectURL(blob)
+        setUrl(created)
+      })
+      .catch(() => {
+        if (active) setFailed(true)
+      })
+    return () => {
+      active = false
+      if (created) URL.revokeObjectURL(created)
+    }
+  }, [id])
+
+  if (failed) return <p className="text-xs text-[#5A6B85]">This photo could not be loaded.</p>
+  if (!url) return <div className="h-24 w-full rounded-lg bg-[#F1F3EF]" aria-hidden="true" />
+  return <img src={url} alt={alt} className="h-24 w-full rounded-lg object-cover" />
+}
+
 interface EvidenceRow {
   id: string
   note?: string | null
@@ -20,10 +49,10 @@ interface EvidenceRow {
 /**
  * Dispute center.
  *
- * Evidence is only ever fetched through the authorized endpoint, and the
- * image URL points at the authenticated evidence route rather than the
- * object store: a condition photo can show the inside of someone's home, so
- * the bucket is private and every read is authorized.
+ * Evidence is only ever fetched through the authorized endpoint rather than
+ * the object store: a condition photo can show the inside of someone's home,
+ * so the bucket is private and every read is authorized. Staff open the same
+ * screen by link to read a dispute they are not part of.
  */
 export default function DisputeCenter({ disputeId, onNavigate }: DisputeCenterProps) {
   const [disputes, setDisputes] = useState<BorrowDispute[] | null>(null)
@@ -73,15 +102,7 @@ export default function DisputeCenter({ disputeId, onNavigate }: DisputeCenterPr
     setError(null)
     setNotice("")
     try {
-      const form = new FormData()
-      form.append("file", file)
-      if (note.trim()) form.append("note", note.trim())
-      const response = await fetch(`/api/v1/borrow/disputes/${selected}/evidence`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${window.localStorage.getItem("neighborly.access_token") ?? ""}` },
-        body: form
-      })
-      if (!response.ok) throw new Error(`upload failed: ${response.status}`)
+      await api.borrow.uploadEvidence(selected, file, note.trim() || undefined)
       setNotice("Evidence uploaded.")
       setNote("")
       await loadDetail(selected)
@@ -104,11 +125,11 @@ export default function DisputeCenter({ disputeId, onNavigate }: DisputeCenterPr
       {notice && <Alert tone="success">{notice}</Alert>}
 
       {!disputes && <Alert tone="info">Loading disputes…</Alert>}
-      {disputes && disputes.length === 0 && (
+      {disputes && disputes.length === 0 && !disputeId && (
         <Alert tone="info">No disputes. Hopefully it stays that way.</Alert>
       )}
 
-      {disputes && disputes.length > 0 && (
+      {disputes && (disputes.length > 0 || detail) && (
         <div className="grid gap-6 md:grid-cols-[minmax(0,18rem)_1fr]">
           <nav aria-label="Disputes" className="space-y-2">
             {disputes.map(row => (
@@ -159,11 +180,7 @@ export default function DisputeCenter({ disputeId, onNavigate }: DisputeCenterPr
                   <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {evidence.map(row => (
                       <li key={row.id} className="rounded-xl border border-[#E8E6DF] bg-white p-2">
-                        <img
-                          src={api.borrow.uploadEvidenceUrl(selected ?? "", row.id)}
-                          alt={row.note ?? "Evidence photo"}
-                          className="h-24 w-full rounded-lg object-cover"
-                        />
+                        <EvidencePhoto id={row.id} alt={row.note || "Evidence photo"} />
                         {row.note && <p className="mt-1 text-xs text-[#5A6B85]">{row.note}</p>}
                       </li>
                     ))}

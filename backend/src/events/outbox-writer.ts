@@ -13,8 +13,8 @@ import { DomainEventType, dedupeKey } from './domain-events'
  * which one exists and the other does not.
  *
  * Deduplication is enforced by the unique index on `dedupeKey`. A duplicate
- * insert is swallowed rather than thrown, so retrying a request that
- * already produced its event is safe.
+ * insert is skipped rather than thrown, so retrying a request that already
+ * produced its event is safe.
  */
 @Injectable()
 export class OutboxWriter {
@@ -34,33 +34,27 @@ export class OutboxWriter {
   ): Promise<boolean> {
     const key = options.dedupe ? dedupeKey(type, ...options.dedupe) : null
     try {
-      await client.domainEventOutbox.create({
-        data: {
-          type,
-          payload,
-          actorId: options.actorId,
-          ...(key ? { dedupeKey: key } : {})
-        }
+      // ON CONFLICT DO NOTHING, not an insert whose error is caught: inside a
+      // transaction PostgreSQL aborts everything after a failed statement, so
+      // a caught duplicate would silently undo the caller's own change.
+      const { count } = await client.domainEventOutbox.createMany({
+        data: [
+          {
+            type,
+            payload,
+            actorId: options.actorId,
+            ...(key ? { dedupeKey: key } : {})
+          }
+        ],
+        skipDuplicates: true
       })
-      return true
+      if (count === 0) audit('event.deduplicated', { type, dedupeKey: key })
+      return count > 0
     } catch (error) {
-      if (isUniqueViolation(error)) {
-        // The event already exists, which is exactly the desired outcome.
-        audit('event.deduplicated', { type, dedupeKey: key })
-        return false
-      }
       // An outbox failure must not silently swallow a business change, but
       // it also must not roll back a completed transaction. Log loudly.
       this.logger.error(`failed to record ${type}`, error as Error)
       throw error
     }
   }
-}
-
-export function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: string }).code === 'P2002'
-  )
 }

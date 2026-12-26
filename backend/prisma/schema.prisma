@@ -160,7 +160,7 @@ model BorrowHandoff {
   cancelledAt         DateTime?
   createdAt           DateTime               @default(now())
   borrowRequest       BorrowRequest          @relation(fields: [borrowRequestId], references: [id], onDelete: Cascade)
-  conditionReport     BorrowConditionReport?
+  conditionReports    BorrowConditionReport[]
 
   @@unique([borrowRequestId, kind])
   @@index([kind, scheduledAt])
@@ -171,7 +171,7 @@ model BorrowHandoff {
 model BorrowConditionReport {
   id              String                  @id @default(uuid()) @db.Uuid
   borrowRequestId String                  @db.Uuid
-  handoffId       String?                 @unique @db.Uuid
+  handoffId       String?                 @db.Uuid
   phase           BorrowConditionPhase
   condition       String
   notes           String?
@@ -182,6 +182,8 @@ model BorrowConditionReport {
   reportedBy      User                    @relation(fields: [reportedById], references: [id])
   photos          BorrowDisputeEvidence[]
 
+  /// The lender and the borrower each describe the item once per handoff.
+  @@unique([handoffId, reportedById])
   @@index([borrowRequestId, phase])
 }
 

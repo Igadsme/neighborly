@@ -727,8 +727,9 @@ export class BorrowService {
         }
       })
 
-      // Condition is documented at handoff, by whoever held the item.
-      if (input.condition) {
+      // Condition is documented at handoff, once by each person.
+      const alreadyConfirmed = side === 'borrower' ? existing?.borrowerConfirmedAt : existing?.lenderConfirmedAt
+      if (input.condition && !alreadyConfirmed) {
         await this.writeConditionReport(tx, request, kind, side, input)
       }
 
@@ -1165,6 +1166,7 @@ export class BorrowService {
         await tx.borrowStatusEvent.create({
           data: {
             borrowRequestId: requestId,
+            fromStatus: request.status,
             toStatus: BorrowRequestStatus.DISPUTED,
             actorId,
             note: 'A dispute was opened'
@@ -1266,6 +1268,29 @@ export class BorrowService {
     })
   }
 
+  /** Every dispute waiting for a staff decision, oldest first. */
+  async listOpenDisputes(actorId: string) {
+    await this.assertStaff(actorId)
+    return this.prisma.borrowDispute.findMany({
+      where: { status: { in: [BorrowDisputeStatus.OPEN, BorrowDisputeStatus.UNDER_REVIEW] } },
+      select: {
+        ...disputeSelect,
+        borrowRequest: {
+          select: {
+            id: true,
+            status: true,
+            endAt: true,
+            listing: { select: { title: true } },
+            lender: { select: publicUserSelect },
+            borrower: { select: publicUserSelect }
+          }
+        }
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 100
+    })
+  }
+
   async getDispute(actorId: string, disputeId: string) {
     const dispute = await this.prisma.borrowDispute.findUnique({
       where: { id: disputeId },
@@ -1300,8 +1325,15 @@ export class BorrowService {
       select: { ...disputeSelect, borrowRequest: { select: { lenderId: true, borrowerId: true } } }
     })
     if (!dispute) throw new NotFoundException('Dispute not found')
-    if (to === BorrowDisputeStatus.RESOLVED || to === BorrowDisputeStatus.CLOSED) {
+    const decides = to === BorrowDisputeStatus.RESOLVED || to === BorrowDisputeStatus.CLOSED
+    if (decides) {
       await this.assertStaff(actorId)
+      if ([dispute.borrowRequest.lenderId, dispute.borrowRequest.borrowerId].includes(actorId)) {
+        throw new ForbiddenException('Another staff member has to decide a dispute you are part of')
+      }
+      if (!input.resolution?.trim()) {
+        throw new BadRequestException('Explain the decision. Both people will read it.')
+      }
     } else {
       await this.assertParticipantOrStaff(actorId, dispute.borrowRequest)
     }
@@ -1316,17 +1348,17 @@ export class BorrowService {
     }
 
     const updated = await this.prisma.$transaction(async tx => {
-      const row = await tx.borrowDispute.update({
-        where: { id: disputeId },
+      const claimed = await tx.borrowDispute.updateMany({
+        where: { id: disputeId, status: dispute.status },
         data: {
           status: to,
           ...(input.resolution ? { resolution: sanitizeText(input.resolution, 2000) } : {}),
-          ...(to === BorrowDisputeStatus.RESOLVED || to === BorrowDisputeStatus.CLOSED
-            ? { resolvedAt: new Date() }
-            : {})
-        },
-        select: disputeSelect
+          ...(decides ? { resolvedAt: new Date() } : {})
+        }
       })
+      if (claimed.count === 0) throw new ConflictException('The dispute changed; reload and try again')
+      const row = await tx.borrowDispute.findUniqueOrThrow({ where: { id: disputeId }, select: disputeSelect })
+      if (decides) await this.unfreeze(tx, dispute.borrowRequestId, to, actorId)
       await tx.borrowDisputeEvent.create({
         data: { disputeId, fromStatus: dispute.status, toStatus: to, actorId, note: input.resolution }
       })
@@ -1565,6 +1597,52 @@ export class BorrowService {
     throw new NotFoundException('Borrowing not found')
   }
 
+  /**
+   * Ends the pause a dispute put on a borrowing. RESOLVED carries on from
+   * where it stopped, so the two people can finish the return themselves.
+   * CLOSED ends it without crediting either of them with a completed
+   * borrowing, for an item that is not coming back.
+   */
+  private async unfreeze(
+    tx: Prisma.TransactionClient,
+    borrowRequestId: string,
+    decision: BorrowDisputeStatus,
+    actorId: string
+  ) {
+    let to: BorrowRequestStatus = BorrowRequestStatus.CANCELLED
+    if (decision === BorrowDisputeStatus.RESOLVED) {
+      // The step before the freeze. Older rows did not store `fromStatus`, so
+      // this reads the trail instead.
+      const before = await tx.borrowStatusEvent.findFirst({
+        where: { borrowRequestId, toStatus: { in: [...DISPUTABLE_STATUSES] } },
+        orderBy: { createdAt: 'desc' },
+        select: { toStatus: true }
+      })
+      to = before?.toStatus ?? BorrowRequestStatus.RETURN_REQUESTED
+    }
+    const claimed = await tx.borrowRequest.updateMany({
+      where: { id: borrowRequestId, status: BorrowRequestStatus.DISPUTED },
+      data: { status: to, ...(to === BorrowRequestStatus.CANCELLED ? { cancelledAt: new Date() } : {}) }
+    })
+    // Both people may have confirmed the return while staff were reading.
+    if (claimed.count === 0) return
+    await tx.borrowStatusEvent.create({
+      data: {
+        borrowRequestId,
+        fromStatus: BorrowRequestStatus.DISPUTED,
+        toStatus: to,
+        actorId,
+        note: 'Staff decided the dispute'
+      }
+    })
+    if (to === BorrowRequestStatus.CANCELLED) {
+      await tx.borrowReservation.updateMany({
+        where: { borrowRequestId, releasedAt: null },
+        data: { releasedAt: RELEASED_AT, status: 'RELEASED' }
+      })
+    }
+  }
+
   private async assertStaff(userId: string) {
     if (await this.isStaff(userId)) return
     throw new ForbiddenException('Only staff can take that action')
@@ -1685,7 +1763,7 @@ export class BorrowService {
 
   private async writeConditionReport(
     tx: Prisma.TransactionClient,
-    request: { id: string; borrowerId: string; lenderId: string },
+    request: { id: string; listingId: string; borrowerId: string; lenderId: string },
     kind: BorrowHandoffKind | null,
     side: 'borrower' | 'lender',
     input: ConfirmHandoffDto | AddEvidenceDto | RecordConditionDto,
@@ -1693,6 +1771,8 @@ export class BorrowService {
   ) {
     const resolvedPhase: BorrowConditionPhase =
       phase ?? (kind === BorrowHandoffKind.RETURN ? BorrowConditionPhase.AFTER : BorrowConditionPhase.BEFORE)
+
+    const reportedById = side === 'borrower' ? request.borrowerId : request.lenderId
 
     let handoffId: string | undefined
     if (kind) {
@@ -1710,18 +1790,18 @@ export class BorrowService {
         phase: resolvedPhase,
         condition: 'condition' in input && input.condition ? input.condition : 'not_recorded',
         notes: 'notes' in input ? sanitizeOptional(input.notes ?? '', 2000) : null,
-        reportedById: side === 'borrower' ? request.borrowerId : request.lenderId
+        reportedById
       },
       select: conditionSelect
     })
 
     const evidenceIds = 'evidenceIds' in input ? input.evidenceIds : undefined
     if (evidenceIds?.length) {
-      // Evidence is re-pointed at the report, and only evidence that was
-      // already attached to this item may be moved, so a report cannot adopt
-      // a photo from an unrelated borrowing.
+      // Evidence is re-pointed at the report. Only the reporter's own photos
+      // of this item may move, so a report cannot take away what the other
+      // person uploaded or adopt a photo from an unrelated borrowing.
       await tx.borrowDisputeEvidence.updateMany({
-        where: { id: { in: evidenceIds }, listingId: { not: '' } },
+        where: { id: { in: evidenceIds }, listingId: request.listingId, uploadedById: reportedById },
         data: { conditionReportId: report.id, disputeId: null }
       })
     }

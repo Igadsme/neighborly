@@ -47,6 +47,7 @@ import type {
   BorrowAvailability,
   PublicUserCard,
   BorrowDispute,
+  OpenBorrowDispute,
   BorrowExtension,
   BorrowItemPage,
   BorrowItemQuery,
@@ -206,15 +207,12 @@ function announceSessionExpired() {
   sessionExpiredListeners.forEach(listener => listener())
 }
 
-async function request<T>(
-  path: string,
-  options: RequestInit = {},
-  retried = false
-): Promise<T> {
+async function send(path: string, options: RequestInit = {}, retried = false): Promise<Response> {
   const method = options.method ?? "GET"
   const headers = authHeaders(new Headers(options.headers), method)
   headers.set("Accept", "application/json")
-  if (options.body && !headers.has("Content-Type"))
+  // The browser writes the multipart boundary itself.
+  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type"))
     headers.set("Content-Type", "application/json")
 
   const response = await fetch(`${API_URL}${path}`, {
@@ -227,7 +225,7 @@ async function request<T>(
   // is only torn down when the server rejected the refresh credential.
   if (response.status === 401 && !retried && !path.startsWith("/auth/")) {
     const renewal = await renewAccessToken()
-    if (renewal === "renewed") return request<T>(path, options, true)
+    if (renewal === "renewed") return send(path, options, true)
     if (renewal === "unauthorized") announceSessionExpired()
   }
 
@@ -238,8 +236,17 @@ async function request<T>(
       response.status,
     )
   }
+  return response
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await send(path, options)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
+}
+
+async function requestBlob(path: string) {
+  return (await send(path)).blob()
 }
 
 function readMessage(message: string | string[] | undefined, status: number) {
@@ -933,8 +940,20 @@ export const api = {
       request<Array<{ id: string; note?: string | null; contentType: string; createdAt: string; uploadedBy: PublicUserCard }>>(
         `/borrow/disputes/${disputeId}/evidence`
       ),
-    uploadEvidenceUrl: (disputeId: string, evidenceId: string) =>
-      `/api/v1/borrow/evidence/${evidenceId}/file`,
+    uploadEvidence: (disputeId: string, file: File, note?: string) => {
+      const form = new FormData()
+      form.append("file", file)
+      if (note) form.append("note", note)
+      return request<unknown>(`/borrow/disputes/${disputeId}/evidence`, { method: "POST", body: form })
+    },
+    /** The photo itself. The route needs a signed-in reader, so an `<img src>` cannot load it. */
+    evidencePhoto: (evidenceId: string) => requestBlob(`/borrow/evidence/${evidenceId}/file`),
+    openDisputes: () => request<OpenBorrowDispute[]>("/borrow/disputes/staff"),
+    decideDispute: (disputeId: string, status: "RESOLVED" | "CLOSED", resolution: string) =>
+      request<BorrowDispute>(`/borrow/disputes/${disputeId}/review`, {
+        method: "POST",
+        body: JSON.stringify({ status, resolution })
+      }),
   },
   notifications: {
     list: (query: { unreadOnly?: boolean; limit?: number; offset?: number } = {}) => {
