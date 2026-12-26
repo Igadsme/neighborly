@@ -38,6 +38,8 @@ Not built. Do not code the UI against these as if they return today.
 
 ### Auth
 
+Routes that post, offer, join, review or message also need a confirmed email. Without one they answer 403 with `code: "EMAIL_NOT_VERIFIED"`.
+
 `POST /auth/register`
 
 ```json

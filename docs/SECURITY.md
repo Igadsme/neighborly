@@ -4,8 +4,10 @@
 
 This section is the Phase 4 contract. Sections below it are the longer target plan. They are not all implemented. This release is not production ready.
 
-- Access tokens are HS256 JWTs in `Authorization: Bearer` and are also stored in `localStorage` (`neighborly.access_token`). Refresh tokens are httpOnly cookies. CORS is an explicit origin list with `credentials: true`. `*` is rejected.
-- `AuthGuard` and the `/realtime` handshake load `User.status` and `deletedAt`. A suspended, deleted, or missing account is rejected even when the access token still verifies. Login already rejects a non-`ACTIVE` account.
+- Access tokens are HS256 JWTs that last 15 minutes, sent as `Authorization: Bearer`. The web app keeps one in memory only and gets a new one from the refresh cookie (httpOnly, rotating) after a reload. `localStorage` holds the signed-in user's id and no token. CORS is an explicit origin list with `credentials: true`. `*` is rejected.
+- `AuthGuard` and the `/realtime` handshake load `User.status` and `deletedAt`. A suspended, deleted, or missing account is rejected even when the access token still verifies. An open socket is closed when its token expires, so at most 15 minutes after a suspension.
+- `VerifiedEmailGuard` answers 403 with `code: EMAIL_NOT_VERIFIED` on every route that posts, offers, joins, reviews or messages. Reading, saving, reporting, blocking and account settings stay open.
+- Every route is classified in `backend/src/access-matrix.integration.spec.ts` as open to strangers, members, verified members, the people involved, or staff. A new route that is not classified there fails CI. Login already rejects a non-`ACTIVE` account.
 - Helmet sets the usual security headers. HSTS and the default content security policy are on when `NODE_ENV=production`. Swagger at `/docs` is off in production.
 - JSON bodies are limited to 256kb. `multipart/form-data` is rejected with 415 except the listing image route and borrow dispute evidence. `assertImageUpload` gates those uploads (`MAX_UPLOAD_SIZE_MB`, default 5, max 10; JPEG, PNG, WebP).
 - `X-Forwarded-For` is used for auth rate limits only when `TRUST_PROXY=1`. Production must set `TRUST_PROXY` to `0` or `1`.

@@ -1,5 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import { resetRateLimitsForTests } from './common/rate-limit'
+import { NotificationDispatcher } from './notifications/notifications.module'
+import { clearApplicationTables } from './common/testing/integration-global-setup'
 import { AccessWorld, createAccessWorld, inDays, Persona } from './common/testing/access-world'
 import { bearer, bootRealApi, TEST_PNG } from './common/testing/real-app'
 import { createTestPrisma } from './common/testing/integration-fixtures'
@@ -630,8 +632,14 @@ async function send(route: string, entry: Case, world: AccessWorld, as?: Persona
 const leaks = (world: AccessWorld, text: string) => world.secrets.filter(secret => text.includes(secret))
 
 describe('who can use each endpoint', () => {
+  const clear = () => clearApplicationTables(process.env.NEIGHBORLY_TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? '')
+
   beforeAll(async () => {
+    // The API sweeps its queues once as it starts. With nothing left from an
+    // earlier spec to work on, that is over before the first comparison.
+    await clear()
     ;({ app, baseUrl } = await bootRealApi())
+    await app.get(NotificationDispatcher).tick()
     prisma = createTestPrisma()
     await prisma.$connect()
   }, 60_000)
@@ -639,6 +647,9 @@ describe('who can use each endpoint', () => {
   afterAll(async () => {
     await app?.close()
     await prisma?.$disconnect()
+    // Hundreds of open disputes and appeals would fill the first page of every
+    // staff queue that later specs look at.
+    await clear()
   }, 30_000)
 
   it('covers every route the application serves, and no others', () => {

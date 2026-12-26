@@ -49,6 +49,6 @@ Each was fixed with a regression test.
 
 ## Known limits
 
-- Precise coordinates that an API client stored before this milestone were not changed. The web app never sent any.
+- Precise coordinates that an API client stored before this milestone were rounded later, by migration `0020` in Milestone 17.
 - Someone waitlisted for a mission before the consent fix has to leave and rejoin before attendance can be confirmed.
 - Events created before this milestone have only a text date, so they stay listed after they pass.

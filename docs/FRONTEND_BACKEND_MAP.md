@@ -12,7 +12,7 @@ Neighborly makes no AI calls and says so nowhere. The rules for on-screen claims
 
 | Location | Behavior | API |
 | --- | --- | --- |
-| `App` boot | "Loading Neighborly..." until session check finishes | `GET /users/me` when `neighborly.access_token` is set. Failure clears the token. |
+| `App` boot | "Loading Neighborly..." until session check finishes | `POST /auth/refresh`, then `GET /users/me`, when this browser remembers a sign-in. A refused session clears it. An unreachable API does not. |
 | `App` sign-out | Returns to `landing` | `api.auth.signOut` removes the token only. |
 | `Navigation` message badge | Same coral count on the desktop header, the mobile header, and the mobile bottom nav. The badge stays hidden at 0. Click still opens `messages`. | `GET /conversations` after a session. The count is conversations whose latest message is from someone else and whose caller `lastReadAt` is missing or older than that message (`unreadConversations`). `GET /conversations` returns only the latest message, so this is a thread count, not a notification feed. 401, an empty inbox, and signed-out all hide the badge. There is no `GET /notifications`. |
 | Signed-out gate | Any page other than `landing` and `onboarding` shows the existing house empty state with two buttons, both navigating to `landing` | None |
