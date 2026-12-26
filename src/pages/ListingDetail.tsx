@@ -2,10 +2,15 @@ import { useEffect, useState } from 'react'
 import { Avatar, StarRating, Badge, Button, Icon, ListingCard } from '../components/ui'
 import type { Listing } from '../data'
 import { api, ApiError, readError, readStatus } from '../api/client'
-import type { ApiListing } from '../api/types'
+import type { ApiListing, ProfileReview, PublicProfile } from '../api/types'
+import PhotoViewer from '../components/PhotoViewer'
+import ReportDialog from '../components/ReportDialog'
+import { exploreSearchString } from '../lib/explore-link'
+import { useHomeCenter } from '../lib/home-center'
+import { useSaved } from '../lib/saved'
 import { copyShareUrl, pathFor } from '../lib/paths'
 import { hasDisplayableRating } from '../lib/ratings'
-import { isUuid, listingFromApi, mediaSrc } from '../lib/view'
+import { distanceLabel, isUuid, listingFromApi, mediaSrc, personName, relativeTime } from '../lib/view'
 import ListingOffers, { OfferDialog } from './marketplace/ListingOffers'
 
 type Page = 'listing' | 'messages' | 'profile' | 'explore'
@@ -50,7 +55,12 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
   const [loading, setLoading] = useState(fromApi)
   const [loadError, setLoadError] = useState(!listingId || fromApi ? '' : 'Listing not found')
   const [activeImage, setActiveImage] = useState(0)
-  const [saved, setSaved] = useState(false)
+  const saves = useSaved('listing')
+  const saved = Boolean(listingId) && saves.has(listingId as string)
+  const center = useHomeCenter(fromApi)
+  const [seller, setSeller] = useState<PublicProfile | null>(null)
+  const [sellerReviews, setSellerReviews] = useState<ProfileReview[] | null>(null)
+  const [reporting, setReporting] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [messageOpen, setMessageOpen] = useState(false)
   const [message, setMessage] = useState('')
@@ -67,7 +77,8 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
   const [relatedError, setRelatedError] = useState('')
 
   useEffect(() => {
-    if (!fromApi || !listingId) return
+    // The neighborhood comes first so the distance arrives with the listing.
+    if (!fromApi || !listingId || center === undefined) return
     let active = true
     setLoading(true)
     setLoadError('')
@@ -75,26 +86,18 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
     setRelatedRows([])
     setRelatedError('')
     setRelatedLoading(true)
-    setSaved(false)
     setSaveError('')
     setActiveImage(0)
     setMessage('')
     setMessageError('')
     setMessageSent(false)
     setOfferMode(null)
-    const savedIds = api.auth.hasSession()
-      ? api.listings
-          .favorites()
-          .then((rows) => new Set(rows.map((row) => row.listing.id)))
-          .catch(() => new Set<string>())
-      : Promise.resolve(new Set<string>())
-    Promise.all([api.listings.get(listingId), savedIds])
-      .then(([row, ids]) => {
+    api.listings
+      .get(listingId, center ? { latitude: center.latitude, longitude: center.longitude } : undefined)
+      .then((row) => {
         if (!active) return
-        const next = listingFromApi(row, ids.has(row.id))
-        setApiListing(next)
+        setApiListing(listingFromApi(row))
         setSale(saleOf(row))
-        setSaved(next.saved)
       })
       .catch((cause: unknown) => {
         if (!active) return
@@ -111,7 +114,31 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
     return () => {
       active = false
     }
-  }, [fromApi, listingId])
+  }, [fromApi, listingId, center])
+
+  const sellerId = apiListing && isUuid(apiListing.seller.id) ? apiListing.seller.id : null
+  useEffect(() => {
+    setSeller(null)
+    setSellerReviews(null)
+    if (!sellerId) return
+    let active = true
+    // The page works without either, so each one fails on its own.
+    api.users
+      .profile(sellerId)
+      .then((profile) => {
+        if (active && typeof profile?.soldCount === 'number') setSeller(profile)
+      })
+      .catch(() => undefined)
+    api.users
+      .reviews(sellerId)
+      .then((rows) => {
+        if (active && Array.isArray(rows)) setSellerReviews(rows)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [sellerId])
 
   useEffect(() => {
     if (!fromApi || !apiListing) return
@@ -150,21 +177,12 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
     if (!listing) return
     setSaveError('')
     try {
-      const result = await api.listings.toggleFavorite(listing.id)
-      setSaved(result.saved)
+      const now = await saves.toggle(listing.id)
+      setApiListing(current =>
+        current && { ...current, savedCount: Math.max(0, current.savedCount + (now ? 1 : -1)) },
+      )
     } catch (cause: unknown) {
       setSaveError(readStatus(cause, 'Saving this listing is unavailable.'))
-    }
-  }
-
-  const reportListing = async () => {
-    if (!listingId) return
-    setActionNote('')
-    try {
-      await api.safety.report({ targetType: 'LISTING', targetId: listingId, reason: 'OTHER' })
-      setActionNote('Report submitted.')
-    } catch (cause: unknown) {
-      setActionNote(readStatus(cause, 'Unable to submit this report.'))
     }
   }
 
@@ -228,6 +246,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
   }
 
   const cover = (image: string | undefined, params: string) => mediaSrc(image, params)
+  const zoomable = listing.images.map(image => cover(image, 'w=1600&auto=format')).filter((src): src is string => Boolean(src))
   const detailRows = [
     { label: 'Condition', value: listing.condition || '—' },
     { label: 'Category', value: listing.category || '—' },
@@ -246,7 +265,9 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
         <div className="max-w-7xl mx-auto px-4 md:px-6 py-3 flex items-center gap-2 text-sm text-[#5C6E8A]">
           <button onClick={() => onNavigate('explore')} className="hover:text-[#2D6A4F] transition-colors">Explore</button>
           <Icon name="chevronRight" size={12} />
-          <span>{listing.category || 'Listing'}</span>
+          {listing.category ? (
+            <button onClick={() => onNavigate('explore', exploreSearchString({ category: listing.category }))} className="hover:text-[#2D6A4F] transition-colors whitespace-nowrap">{listing.category}</button>
+          ) : <span>Listing</span>}
           <Icon name="chevronRight" size={12} />
           <span className="text-[#1B2A4A] font-medium truncate">{listing.title}</span>
         </div>
@@ -261,8 +282,8 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
             <div className="mb-6">
               {/* Main image */}
               <div
-                className="relative bg-[#F5F4EF] rounded-3xl overflow-hidden mb-3 cursor-zoom-in h-72 md:h-[480px]"
-                onClick={() => setZoomed(!zoomed)}
+                className={`relative bg-[#F5F4EF] rounded-3xl overflow-hidden mb-3 h-72 md:h-[480px] ${zoomable.length ? 'cursor-zoom-in' : ''}`}
+                onClick={() => setZoomed(zoomable.length > 0)}
               >
                 {cover(listing.images[activeImage], 'w=900&h=600&fit=crop&auto=format') && (
                 <img
@@ -276,6 +297,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                   <button
                     type="button"
                     aria-label="Save listing"
+                    aria-pressed={saved}
                     onClick={e => { e.stopPropagation(); void toggleSaved() }}
                     className="w-10 h-10 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center shadow-md hover:scale-110 transition-transform"
                   >
@@ -303,6 +325,16 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                   >
                     <Icon name="share" size={16} className="stroke-[#5C6E8A]" />
                   </button>
+                  {zoomable.length > 0 && (
+                    <button
+                      type="button"
+                      aria-label="View full photo"
+                      onClick={e => { e.stopPropagation(); setZoomed(true) }}
+                      className="w-10 h-10 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center shadow-md hover:scale-110 transition-transform"
+                    >
+                      <Icon name="search" size={16} className="stroke-[#5C6E8A]" />
+                    </button>
+                  )}
                 </div>
                 {/* Image counter */}
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 text-white text-xs font-medium px-3 py-1 rounded-full backdrop-blur-sm">
@@ -319,6 +351,9 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                 {listing.images.map((img, i) => (
                   <button
                     key={i}
+                    type="button"
+                    aria-label={`Show photo ${i + 1}`}
+                    aria-pressed={activeImage === i}
                     onClick={() => setActiveImage(i)}
                     className={`w-20 h-20 rounded-xl overflow-hidden border-2 transition-all bg-[#F5F4EF] ${activeImage === i ? 'border-[#2D6A4F]' : 'border-transparent'}`}
                   >
@@ -348,8 +383,9 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
               </div>
 
               <div className="flex flex-wrap items-center gap-4 text-sm text-[#5C6E8A]">
-                <span className="flex items-center gap-1"><Icon name="mapPin" size={13} className="text-[#B94C2A]" />{[...new Set([listing.neighborhood, listing.city])].filter(Boolean).join(', ')}</span>
+                <span className="flex items-center gap-1"><Icon name="mapPin" size={13} className="text-[#B94C2A]" />{[[...new Set([listing.neighborhood, listing.city])].filter(Boolean).join(', '), distanceLabel(listing.distanceMiles)].filter(Boolean).join(' · ')}</span>
                 <span className="flex items-center gap-1"><Icon name="calendar" size={13} />Posted {listing.postedAt}</span>
+                <span className="flex items-center gap-1"><Icon name="heart" size={13} />{listing.savedCount} {listing.savedCount === 1 ? 'save' : 'saves'}</span>
               </div>
             </div>
 
@@ -425,6 +461,25 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
             <div className="mb-6">
               <h2 className="font-display text-lg font-semibold text-[#1B2A4A] mb-4">Seller reviews</h2>
               <div className="space-y-4">
+                {sellerReviews?.length === 0 && <p className="text-sm text-[#5C6E8A]">No reviews yet.</p>}
+                {sellerReviews?.slice(0, 3).map(review => (
+                  <div key={review.id} className="bg-white rounded-2xl border border-[#E8E6DF] p-4">
+                    <div className="flex items-start gap-3">
+                      <Avatar name={personName(review.author)} size="sm" />
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="font-semibold text-sm text-[#1B2A4A]">{personName(review.author)}</p>
+                          <span className="text-xs text-[#5C6E8A]">· {relativeTime(review.createdAt)}</span>
+                        </div>
+                        <p className="mb-1 text-xs text-[#F59E0B]">
+                          <span className="sr-only">{review.rating} out of 5 stars</span>
+                          <span aria-hidden="true">{'★'.repeat(review.rating)}</span>
+                        </p>
+                        <p className="text-sm text-[#5C6E8A]">{review.body}</p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
                 <p className="text-sm text-[#5C6E8A]">
                   Reviews from completed exchanges are on {listing.seller.name.split(' ')[0]}&apos;s profile.{' '}
                   {isUuid(listing.seller.id) && (
@@ -453,10 +508,10 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
           </div>
 
           {/* Right column — sticky actions */}
-          <div className="hidden lg:block">
-            <div className="sticky top-24 space-y-4">
-              {/* Price card */}
-              <div className="bg-white rounded-3xl border border-[#E8E6DF] shadow-md p-6">
+          <div>
+            <div className="lg:sticky lg:top-24 space-y-4">
+              {/* Price card. A phone has the same actions in the bar below. */}
+              <div className="hidden lg:block bg-white rounded-3xl border border-[#E8E6DF] shadow-md p-6">
                 <div className="flex items-baseline justify-between mb-1">
                   <span className="text-3xl font-bold text-[#1B2A4A]">{listing.isFree ? 'Free' : listing.price != null ? `$${listing.price.toLocaleString()}` : 'Ask seller'}</span>
                   <button onClick={() => void toggleSaved()} className={`flex items-center gap-1.5 text-sm font-medium transition-colors ${saved ? 'text-[#B94C2A]' : 'text-[#5C6E8A] hover:text-[#B94C2A]'}`}>
@@ -464,8 +519,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                     {saved ? 'Saved' : 'Save'}
                   </button>
                 </div>
-                <p className="text-xs text-[#5C6E8A] mb-5">{listing.neighborhood}</p>
-                {saveError && <p className="text-xs text-[#C4512D] mb-3">{saveError}</p>}
+                <p className="text-xs text-[#5C6E8A] mb-5">{[listing.neighborhood, distanceLabel(listing.distanceMiles)].filter(Boolean).join(' · ')}</p>
 
                 <div className="space-y-3">
                   {isSeller ? (
@@ -482,7 +536,6 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                       </Button>
                     </>
                   )}
-                  {actionNote && <p className="text-xs text-[#A63D27]" role="alert">{actionNote}</p>}
                   {!isSeller && available && (
                     <Button variant="outline" size="md" fullWidth onClick={() => openOffer('reserve')}>Reserve item</Button>
                   )}
@@ -519,6 +572,24 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                   </div>
                 </div>
 
+                {seller && (
+                  <div className="grid grid-cols-3 gap-2 mb-4">
+                    {[
+                      { label: 'Sales', value: String(seller.soldCount) },
+                      { label: 'Reviews', value: String(seller.reviewCount) },
+                      { label: 'Rating', value: seller.ratingAverage == null ? '—' : `${seller.ratingAverage}★` },
+                    ].map(stat => (
+                      <div key={stat.label} className="bg-[#F5F4EF] rounded-xl p-2 text-center">
+                        <p className="font-bold text-[#1B2A4A] text-sm">{stat.value}</p>
+                        <p className="text-[10px] text-[#5C6E8A]">{stat.label}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {listing.seller.verified && (
+                  <div className="mb-4"><Badge variant="green" size="sm">✓ Email verified</Badge></div>
+                )}
+
                 <button onClick={() => onNavigate('profile', isUuid(listing.seller.id) ? listing.seller.id : undefined)} className="w-full py-2 text-sm font-medium text-[#2D6A4F] border border-[#2D6A4F]/30 rounded-xl hover:bg-[#F0FBF3] transition-colors">
                   View full profile
                 </button>
@@ -527,7 +598,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
               {/* Report */}
               {!isSeller && (
                 <button
-                  onClick={() => void reportListing()}
+                  onClick={() => { setActionNote(''); setReporting(true) }}
                   className="w-full text-xs font-medium text-center py-2 transition-colors text-[#5C6E8A] hover:text-[#5C6E8A]"
                 >
                   Report this listing
@@ -557,6 +628,39 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
           </>
         )}
       </div>
+
+      {(actionNote || saveError) && (
+        <div className="fixed bottom-36 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-[#1B2A4A] py-2 pl-4 pr-2 text-sm text-white shadow-lg md:bottom-24 lg:bottom-6">
+          <p role="alert">{actionNote || saveError}</p>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => { setActionNote(''); setSaveError('') }}
+            className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-white/10"
+          >
+            <Icon name="x" size={12} />
+          </button>
+        </div>
+      )}
+
+      {zoomed && zoomable.length > 0 && (
+        <PhotoViewer
+          photos={zoomable}
+          index={Math.min(activeImage, zoomable.length - 1)}
+          title={listing.title}
+          onIndex={setActiveImage}
+          onClose={() => setZoomed(false)}
+        />
+      )}
+
+      {reporting && (
+        <ReportDialog
+          target={{ targetType: 'LISTING', targetId: listing.id }}
+          title="Report this listing"
+          onClose={() => setReporting(false)}
+          onSent={() => { setReporting(false); setActionNote('Report submitted.') }}
+        />
+      )}
 
       {offerMode && (
         <OfferDialog
@@ -615,6 +719,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                   </div>
                 )}
                 <textarea
+                  aria-label="Your message"
                   value={message}
                   onChange={e => { setMessage(e.target.value); setMessageError('') }}
                   placeholder="Ask about the item, availability, or suggest a meetup..."

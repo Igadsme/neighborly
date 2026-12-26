@@ -143,7 +143,7 @@ describe("ResetPassword", () => {
 describe("VerifyEmail", () => {
   it("verifies on mount and shows the success state", async () => {
     route(/\/auth\/verify-email/, () => ({ body: { verified: true, email: "ada@example.com" } }))
-    render(<VerifyEmail token={"v".repeat(40)} onDone={() => {}} onResend={() => {}} />)
+    render(<VerifyEmail token={"v".repeat(40)} onDone={() => {}} />)
 
     expect(await screen.findByText(/email address is verified/i)).toBeTruthy()
     const call = calls.find(entry => entry.url.includes("/auth/verify-email"))
@@ -153,14 +153,14 @@ describe("VerifyEmail", () => {
 
   it("offers a resend when the link is unusable", async () => {
     route(/\/auth\/verify-email/, () => ({ status: 400, body: { message: "This verification link has expired" } }))
-    render(<VerifyEmail token={"v".repeat(40)} onDone={() => {}} onResend={() => {}} />)
+    render(<VerifyEmail token={"v".repeat(40)} onDone={() => {}} />)
 
     expect(await screen.findByText(/has expired/i)).toBeTruthy()
     expect(screen.getByRole("button", { name: /send a new link/i })).toBeTruthy()
   })
 
   it("does not call the API when there is no token", async () => {
-    render(<VerifyEmail token={null} onDone={() => {}} onResend={() => {}} />)
+    render(<VerifyEmail token={null} onDone={() => {}} />)
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy())
     expect(calls).toHaveLength(0)
   })

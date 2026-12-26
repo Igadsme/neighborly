@@ -4,6 +4,7 @@ import { Avatar, Icon } from "./ui"
 import { Menu } from "./a11y"
 import { api } from "../api/client"
 import { exploreSearchString } from "../lib/explore-link"
+import { NEIGHBORHOODS } from "../lib/neighborhoods"
 
 type Page =
   | "landing"
@@ -102,6 +103,7 @@ const NAV_ITEMS: Array<{ label: string; page: Page }> = [
 
 const ACCOUNT_ITEMS: Array<{ label: string; page: Page }> = [
   { label: "My dashboard", page: "dashboard" },
+  { label: "My profile", page: "profile" },
   { label: "My listings", page: "my-listings" },
   { label: "My requests", page: "my-requests" },
   { label: "Saved items", page: "saved" },
@@ -225,6 +227,37 @@ export default function Navigation({
               </span>
             </button>
 
+            {/* Where to browse. It narrows Explore and never changes the profile. */}
+            <Menu
+              label="Browse another area"
+              align="left"
+              className="flex-shrink-0 hidden xl:block"
+              trigger={
+                <span className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E8E6DF] px-3 py-2 text-sm font-medium text-[#5C6E8A] transition-colors hover:bg-[#F5F4EF] hover:text-[#1B2A4A]">
+                  <Icon name="mapPin" size={13} className="text-[#B94C2A]" />
+                  Atlanta, GA
+                  <Icon name="chevronDown" size={11} />
+                </span>
+              }
+            >
+              {close =>
+                ["", ...NEIGHBORHOODS].map(name => (
+                  <button
+                    key={name || "all"}
+                    type="button"
+                    onClick={() => {
+                      if (onNavigateRoute) onNavigateRoute("explore", exploreSearchString({ neighborhood: name }))
+                      else onNavigate("explore")
+                      close()
+                    }}
+                    className="w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-[#F5F4EF] text-[#1B2A4A] transition-colors"
+                  >
+                    {name || "All of Atlanta"}
+                  </button>
+                ))
+              }
+            </Menu>
+
             {/* Search entry point */}
             {/*
               min-w-0 lets this shrink below the input's intrinsic width. A
@@ -339,14 +372,14 @@ export default function Navigation({
               <Menu
                 label="Account menu"
                 trigger={
-                  <>
+                  <span className="flex items-center gap-2 rounded-full border border-[#E8E6DF] py-1 pl-2 pr-3 transition-colors hover:border-[#C5CCDA]">
                     <Avatar
                       src={viewer?.avatarUrl ?? undefined}
                       name={viewer?.displayName ?? undefined}
                       size="sm"
                     />
                     <Icon name="chevronDown" size={12} className="text-[#5C6E8A]" />
-                  </>
+                  </span>
                 }
               >
                 {close => (
@@ -532,7 +565,7 @@ export default function Navigation({
               special: true,
             },
             { label: "Messages", page: "messages" as Page, icon: "message" },
-            { label: "Missions", page: "missions" as Page, icon: "user" },
+            { label: "Profile", page: "profile" as Page, icon: "user" },
           ].map(({ label, page, icon, special }) => (
             <button
               key={page}

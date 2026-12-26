@@ -66,6 +66,8 @@ describe("Message report control", () => {
     render(<Messages />)
     fireEvent.click(await screen.findByText("Grace H"))
     fireEvent.click(await screen.findByRole("button", { name: "Report this conversation" }))
+    fireEvent.change(screen.getByLabelText("What is wrong?"), { target: { value: "HARASSMENT" } })
+    fireEvent.click(screen.getByRole("button", { name: "Send report" }))
     expect(await screen.findByText("Report submitted.")).toBeTruthy()
     expect(bodies.some((body) => body.includes('"targetType":"MESSAGE"') && body.includes(messageId))).toBe(true)
   })

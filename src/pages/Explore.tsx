@@ -5,7 +5,7 @@ import { api, readError, readStatus } from '../api/client'
 import type { ListingQueryParams } from '../api/types'
 import { parseExploreSearch } from '../lib/explore-link'
 import { NEIGHBORHOODS } from '../lib/neighborhoods'
-import { CONDITIONS, conditionLabel, listingFromApi, mediaSrc, priceLabel } from '../lib/view'
+import { CONDITIONS, conditionLabel, distanceLabel, listingFromApi, mediaSrc, priceLabel } from '../lib/view'
 
 type Page = 'listing' | 'map'
 
@@ -37,6 +37,10 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
   const [distance, setDistance] = useState(DEFAULT_DISTANCE)
   const [freeOnly, setFreeOnly] = useState(initial.free ?? false)
   const [deliveryOnly, setDeliveryOnly] = useState(initial.delivery ?? false)
+  const [confirmedOnly, setConfirmedOnly] = useState(initial.confirmed ?? false)
+  const [minRating, setMinRating] = useState(initial.rating ?? '')
+  // Below md the panel would push every result off the screen, so it opens on request.
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [view, setView] = useState<'grid' | 'list' | 'map'>('grid')
   const [sort, setSort] = useState<NonNullable<ListingQueryParams['sort']>>('relevance')
   const [alertSaved, setAlertSaved] = useState(false)
@@ -126,6 +130,8 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
   const changeDistance = applying(setDistance)
   const changeFreeOnly = applying(setFreeOnly)
   const changeDeliveryOnly = applying(setDeliveryOnly)
+  const changeConfirmedOnly = applying(setConfirmedOnly)
+  const changeMinRating = applying(setMinRating)
   const submitSearch = applying(setSubmitted)
 
   const clearFilters = () => {
@@ -137,6 +143,8 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
     changeDistance(DEFAULT_DISTANCE)
     changeFreeOnly(false)
     changeDeliveryOnly(false)
+    changeConfirmedOnly(false)
+    changeMinRating('')
   }
 
   useEffect(() => {
@@ -153,6 +161,8 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
         ...(minPriceCents !== undefined ? { minPriceCents } : {}),
         ...(maxPriceCents !== undefined ? { maxPriceCents } : {}),
         ...(deliveryOnly ? { deliveryAvailable: true } : {}),
+        ...(confirmedOnly ? { emailVerifiedSeller: true } : {}),
+        ...(minRating ? { minSellerRating: Number(minRating) } : {}),
         ...(location && distance < 500 ? { ...location, radiusMiles: distance } : {}),
         sort,
         limit: PAGE_SIZE,
@@ -174,7 +184,7 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
     }
     // Keyed on the submitted text, never the raw input, so typing a search
     // does not refetch on every keystroke.
-  }, [categoriesReady, submitted, selectedCategoryId, neighborhood, condition, minPriceCents, maxPriceCents, deliveryOnly, distance, sort, offset, location])
+  }, [categoriesReady, submitted, selectedCategoryId, neighborhood, condition, minPriceCents, maxPriceCents, deliveryOnly, confirmedOnly, minRating, distance, sort, offset, location])
 
   const saveAlert = async () => {
     if (alertSaved) {
@@ -216,6 +226,9 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
   if (maxPriceCents !== undefined && !freeOnly) activeFilters.push({ label: `Under $${maxPrice}`, clear: () => changeMaxPrice('') })
   if (freeOnly) activeFilters.push({ label: 'Free only', clear: () => changeFreeOnly(false) })
   if (deliveryOnly) activeFilters.push({ label: 'Delivery available', clear: () => changeDeliveryOnly(false) })
+
+  if (confirmedOnly) activeFilters.push({ label: 'Email confirmed', clear: () => changeConfirmedOnly(false) })
+  if (minRating) activeFilters.push({ label: `${minRating}★ and up`, clear: () => changeMinRating('') })
 
   const page = Math.floor(offset / PAGE_SIZE) + 1
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -278,10 +291,20 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 md:px-6 py-6">
-        <div className="flex gap-6">
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          aria-controls="explore-filters"
+          onClick={() => setFiltersOpen(open => !open)}
+          className="mb-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#E8E6DF] bg-white text-sm font-semibold text-[#1B2A4A] md:hidden"
+        >
+          {filtersOpen ? 'Hide filters' : activeFilters.length ? `Filters (${activeFilters.length})` : 'Filters'}
+          <Icon name="chevronDown" size={12} className={filtersOpen ? 'rotate-180' : ''} />
+        </button>
+        <div className="flex flex-col gap-6 md:flex-row">
           {/* Filters sidebar */}
-            <aside className="hidden md:block w-64 flex-shrink-0">
-              <div className="bg-white rounded-2xl border border-[#E8E6DF] p-5 sticky top-40">
+            <aside id="explore-filters" aria-label="Filters" className={`${filtersOpen ? 'block' : 'hidden'} md:block md:w-64 flex-shrink-0`}>
+              <div className="bg-white rounded-2xl border border-[#E8E6DF] p-5 md:sticky md:top-40">
                 <div className="flex items-center justify-between mb-5">
                   <h2 className="font-semibold text-[#1B2A4A]">Filters</h2>
                   <button
@@ -384,11 +407,30 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
                   </div>
                 </div>
 
+                {/* Seller rating */}
+                <div className="mb-5">
+                  <label htmlFor="filter-rating" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-3">
+                    Seller rating
+                  </label>
+                  <select
+                    id="filter-rating"
+                    value={minRating}
+                    onChange={e => changeMinRating(e.target.value)}
+                    className="w-full h-9 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-lg text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
+                  >
+                    <option value="">Any rating</option>
+                    <option value="3">3★ and up</option>
+                    <option value="4">4★ and up</option>
+                    <option value="5">5★ only</option>
+                  </select>
+                </div>
+
                 {/* Toggle filters */}
                 <div className="space-y-3 border-t border-[#F5F4EF] pt-4">
                   {[
                     { key: 'free', label: 'Free items only', state: freeOnly, set: changeFreeOnly },
                     { key: 'delivery', label: 'Delivery available', state: deliveryOnly, set: changeDeliveryOnly },
+                    { key: 'confirmed', label: 'Email-confirmed sellers', state: confirmedOnly, set: changeConfirmedOnly },
                   ].map(({ key, label, state, set }) => (
                     <div key={key} className="flex items-center justify-between gap-3">
                       {/* The visible text is the label, associated by id with the
@@ -401,6 +443,9 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
                   ))}
                 </div>
 
+                <Button variant="primary" size="md" fullWidth className="mt-5 md:hidden" onClick={() => setFiltersOpen(false)}>
+                  Show results
+                </Button>
               </div>
             </aside>
 
@@ -515,7 +560,7 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
                         </div>
                         <div className="flex items-center gap-2 mt-1">
                           {listing.condition && <Badge variant="navy" size="sm">{listing.condition}</Badge>}
-                          <span className="text-xs text-[#5C6E8A]">{listing.neighborhood} · {listing.postedAt}</span>
+                          <span className="text-xs text-[#5C6E8A]">{[listing.neighborhood, distanceLabel(listing.distanceMiles), listing.postedAt].filter(Boolean).join(' · ')}</span>
                         </div>
                         <p className="text-sm text-[#5C6E8A] mt-2 line-clamp-2">{listing.description}</p>
                         <div className="flex items-center gap-3 mt-3">

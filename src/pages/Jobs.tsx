@@ -1,30 +1,44 @@
 import { useEffect, useState } from 'react'
 import { Badge, Button, Icon, InlineAlert, LoadState } from '../components/ui'
+import PostEditor from '../components/PostEditor'
+import ShareButton from '../components/ShareButton'
+import type { ApiJob } from '../api/types'
+import { useSaved } from '../lib/saved'
 import { api, ApiError, readStatus } from '../api/client'
 import { mediaSrc } from '../lib/view'
-import { jobCard, type JobCard } from '../lib/verticals'
+import { jobCard } from '../lib/verticals'
 
 const jobTypes = ['All', 'Full-time', 'Part-time', 'Freelance', 'Internship']
 const levels = ['Any level', 'Entry', 'Mid', 'Senior', 'Executive']
 const remoteQuery = { all: undefined, remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' } as const
 
-export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => void }) {
+interface JobsProps {
+  /** `open=<id>` shows one job, as linked from a share or a saved item. */
+  query?: string | null
+  viewerId?: string | null
+  onNavigate?: (page: string, id?: string) => void
+}
+
+export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) {
+  const openId = new URLSearchParams(query ?? '').get('open')
+  const saves = useSaved('job')
+  const [editing, setEditing] = useState<ApiJob | null>(null)
+  const [notice, setNotice] = useState('')
   const [activeType, setActiveType] = useState('All')
   const [activeLevel, setActiveLevel] = useState('Any level')
   const [remoteFilter, setRemoteFilter] = useState<'all' | 'remote' | 'hybrid' | 'onsite'>('all')
-  const [selected, setSelected] = useState('')
+  const [selected, setSelected] = useState(openId ?? '')
   const [applied, setApplied] = useState<string[]>([])
-  const [saved, setSaved] = useState<string[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [searchNonce, setSearchNonce] = useState(0)
-  const [rows, setRows] = useState<JobCard[]>([])
+  const [rows, setRows] = useState<ApiJob[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
   const [acting, setActing] = useState(false)
   const [applicationNote, setApplicationNote] = useState('')
   // Below md there is room for the list or the job, not both.
-  const [detailOpen, setDetailOpen] = useState(false)
+  const [detailOpen, setDetailOpen] = useState(openId !== null)
 
   useEffect(() => {
     let active = true
@@ -45,16 +59,17 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
       })
     Promise.all([
       api.jobs.list(listQuery),
-      swallow(api.jobs.saved()),
       swallow(api.jobs.applications()),
     ])
-      .then(([jobs, saves, applications]) => {
+      .then(async ([found, applications]) => {
+        // A linked job can sit outside the first page of results.
+        const linked =
+          openId && !found.some((job) => job.id === openId) ? await api.jobs.get(openId).catch(() => null) : null
         if (!active) return
-        const cards = jobs.map(jobCard)
-        setRows(cards)
-        setSaved(saves.map((row) => row.job.id))
+        const jobs = linked ? [linked, ...found] : found
+        setRows(jobs)
         setApplied(applications.map((row) => row.job.id))
-        setSelected((current) => (cards.some((job) => job.id === current) ? current : cards[0]?.id ?? ''))
+        setSelected((current) => (jobs.some((job) => job.id === current) ? current : jobs[0]?.id ?? ''))
         if (unauthorized) setActionError('Sign in to continue.')
       })
       .catch((cause: unknown) => {
@@ -66,9 +81,12 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
     return () => {
       active = false
     }
-  }, [activeType, activeLevel, remoteFilter, searchQuery, searchNonce])
+  }, [activeType, activeLevel, remoteFilter, searchQuery, searchNonce, openId])
 
-  const selectedJob = rows.find(j => j.id === selected)
+  const cards = rows.map(jobCard)
+  const selectedJob = cards.find(j => j.id === selected)
+  const selectedRow = rows.find(j => j.id === selected)
+  const mine = selectedJob !== undefined && selectedJob.ownerId === viewerId
 
   const toggleApply = async (id: string) => {
     if (applied.includes(id) || acting) return
@@ -88,8 +106,7 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
   const toggleSave = async (id: string) => {
     setActionError('')
     try {
-      const result = await api.jobs.toggleSave(id)
-      setSaved(prev => result.saved ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter(item => item !== id))
+      await saves.toggle(id)
     } catch (cause: unknown) {
       setActionError(readStatus(cause, 'Unable to save this job.'))
     }
@@ -172,9 +189,20 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
         </div>
 
         <InlineAlert message={error} />
+        {notice && <p role="status" className="mb-4 text-sm font-semibold text-[#2D6A4F]">{notice}</p>}
+        {editing && (
+          <PostEditor
+            post={{ kind: 'job', row: editing }}
+            onClose={() => setEditing(null)}
+            onDone={message => { setEditing(null); setNotice(message); setSearchNonce(n => n + 1) }}
+          />
+        )}
 
         {onNavigate && (
-          <div className="mb-4 flex justify-end">
+          <div className="mb-4 flex justify-end gap-2">
+            <Button variant="primary" size="sm" onClick={() => onNavigate('create-marketplace', 'jobs')}>
+              Post a job
+            </Button>
             <Button variant="outline" size="sm" onClick={() => onNavigate('job-applicants')}>
               Applicants for your jobs
             </Button>
@@ -191,7 +219,7 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
               <LoadState loading loadingLabel="Loading jobs…" />
             ) : error ? null : (
               <div className="space-y-3">
-                {rows.map(job => {
+                {cards.map(job => {
                   const logo = mediaSrc(job.logo, 'w=80&h=80&fit=crop&auto=format')
                   return (
                     <div
@@ -211,9 +239,11 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
                             </h3>
                             <button
                               onClick={e => { e.stopPropagation(); void toggleSave(job.id) }}
-                              className="flex-shrink-0"
+                              aria-label={`${saves.has(job.id) ? 'Remove from saved items' : 'Save job'}: ${job.title}`}
+                              aria-pressed={saves.has(job.id)}
+                              className="flex-shrink-0 min-w-6 min-h-6 flex items-center justify-center"
                             >
-                              <Icon name="bookmark" size={14} className={saved.includes(job.id) ? 'fill-[#2D6A4F] stroke-[#2D6A4F]' : 'stroke-[#C5CCDA]'} />
+                              <Icon name="bookmark" size={14} className={saves.has(job.id) ? 'fill-[#2D6A4F] stroke-[#2D6A4F]' : 'stroke-[#C5CCDA]'} />
                             </button>
                           </div>
                           <p className="text-xs text-[#5C6E8A]">{job.company}</p>
@@ -268,8 +298,13 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
                       <span className={`inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-md ${remoteColors[selectedJob.remote] ?? 'bg-[#F5F4EF] text-[#5C6E8A]'}`}>{selectedJob.remote}</span>
                     </div>
                   </div>
-                  <button onClick={() => void toggleSave(selectedJob.id)} className="w-10 h-10 rounded-full bg-[#F5F4EF] flex items-center justify-center hover:bg-[#EEF0F5] transition-colors">
-                    <Icon name="bookmark" size={16} className={saved.includes(selectedJob.id) ? 'fill-[#2D6A4F] stroke-[#2D6A4F]' : 'stroke-[#8A9AB5]'} />
+                  <ShareButton path={`/jobs?open=${selectedJob.id}`} name={selectedJob.title} />
+                  <button
+                    onClick={() => void toggleSave(selectedJob.id)}
+                    aria-label={saves.has(selectedJob.id) ? 'Remove from saved items' : 'Save job'}
+                    aria-pressed={saves.has(selectedJob.id)}
+                    className="w-10 h-10 rounded-full bg-[#F5F4EF] flex items-center justify-center hover:bg-[#EEF0F5] transition-colors">
+                    <Icon name="bookmark" size={16} className={saves.has(selectedJob.id) ? 'fill-[#2D6A4F] stroke-[#2D6A4F]' : 'stroke-[#8A9AB5]'} />
                   </button>
                 </div>
 
@@ -323,7 +358,7 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
 
                 <InlineAlert message={actionError} />
 
-                {!applied.includes(selectedJob.id) && (
+                {!mine && !applied.includes(selectedJob.id) && (
                   <div className="mt-4">
                     <label htmlFor="application-note" className="mb-1.5 block text-sm font-semibold text-[#1B2A4A]">
                       Message to the employer (optional)
@@ -341,6 +376,15 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
                 )}
 
                 {/* CTA */}
+                {mine && selectedRow ? (
+                  <div className="flex gap-3 mt-4">
+                    <Button variant="primary" size="lg" fullWidth onClick={() => setEditing(selectedRow)}>Edit your job</Button>
+                    {onNavigate && (
+                      <Button variant="outline" size="lg" fullWidth onClick={() => onNavigate('job-applicants')}>See applicants</Button>
+                    )}
+                  </div>
+                ) : (
+                <>
                 <div className="flex gap-3 mt-4">
                   <Button
                     variant={applied.includes(selectedJob.id) ? 'soft' : 'primary'}
@@ -355,6 +399,8 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
                 <p className="text-xs text-[#5C6E8A] text-center mt-3">
                   Applying doesn&apos;t share your email address.
                 </p>
+                </>
+                )}
               </div>
             </div>
           )}

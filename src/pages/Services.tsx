@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react'
-import { Avatar, StarRating, Badge, Button, Icon, InlineAlert, LoadState } from '../components/ui'
+import { Avatar, StarRating, Badge, Button, Icon, InlineAlert, LoadState, SaveButton } from '../components/ui'
+import { Modal } from '../components/a11y'
+import PostEditor from '../components/PostEditor'
+import ShareButton from '../components/ShareButton'
+import type { ApiServiceListing } from '../api/types'
 import { hasDisplayableRating } from '../lib/ratings'
 import { api, readStatus } from '../api/client'
 import { mediaSrc } from '../lib/view'
 import { serviceCard, type ServiceCard } from '../lib/verticals'
 
 interface ServicesProps {
-  onNavigate: (p: 'messages' | 'service-quotes', id?: string) => void
+  /** `open=<id>` shows one service, as linked from a share or a saved item. */
+  query?: string | null
+  viewerId?: string | null
+  onNavigate: (p: 'messages' | 'service-quotes' | 'profile', id?: string) => void
 }
 
 const serviceCategories = [
@@ -22,7 +29,10 @@ const serviceCategories = [
   { emoji: '🍳', label: 'Cooking' },
 ]
 
-export default function Services({ onNavigate }: ServicesProps) {
+export default function Services({ query: routeQuery, viewerId = null, onNavigate }: ServicesProps) {
+  const [selected, setSelected] = useState<ApiServiceListing | null>(null)
+  const [editing, setEditing] = useState<ApiServiceListing | null>(null)
+  const [notice, setNotice] = useState('')
   const [activeCategory, setActiveCategory] = useState<string | null>(null)
   const [searchDraft, setSearchDraft] = useState('')
   const [query, setQuery] = useState('')
@@ -35,7 +45,7 @@ export default function Services({ onNavigate }: ServicesProps) {
   const [bookingSent, setBookingSent] = useState(false)
   const [bookingError, setBookingError] = useState('')
   const [sending, setSending] = useState(false)
-  const [rows, setRows] = useState<ServiceCard[]>([])
+  const [rows, setRows] = useState<ApiServiceListing[]>([])
   const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -55,6 +65,23 @@ export default function Services({ onNavigate }: ServicesProps) {
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
+    const id = new URLSearchParams(routeQuery ?? '').get('open')
+    if (!id) return
+    let active = true
+    api.services
+      .get(id)
+      .then((row) => {
+        if (active) setSelected(row)
+      })
+      .catch((cause: unknown) => {
+        if (active) setActionNote(readStatus(cause, 'That service is no longer listed.'))
+      })
+    return () => {
+      active = false
+    }
+  }, [routeQuery])
+
+  useEffect(() => {
     let active = true
     setLoading(true)
     setError('')
@@ -66,7 +93,7 @@ export default function Services({ onNavigate }: ServicesProps) {
       })
       .then((list) => {
         if (!active) return
-        setRows(list.map(serviceCard))
+        setRows(list)
         if (!activeCategory && !query.trim()) {
           const next: Record<string, number> = {}
           for (const row of list) next[row.category] = (next[row.category] ?? 0) + 1
@@ -229,6 +256,9 @@ export default function Services({ onNavigate }: ServicesProps) {
           ))}
         </div>
 
+        <InlineAlert message={actionNote} />
+        {notice && <p role="status" className="mb-4 text-sm font-semibold text-[#2D6A4F]">{notice}</p>}
+
         {loading ? (
           <LoadState loading loadingLabel="Loading services…" />
         ) : error ? (
@@ -241,7 +271,9 @@ export default function Services({ onNavigate }: ServicesProps) {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {rows.map(svc => {
+            {rows.map(row => {
+              const svc = serviceCard(row)
+              const mine = svc.ownerId === viewerId
               const photo = mediaSrc(svc.image, 'w=600&h=400&fit=crop&auto=format')
               return (
                 <div
@@ -257,6 +289,12 @@ export default function Services({ onNavigate }: ServicesProps) {
                         className="w-full h-full object-cover"
                       />
                     )}
+                    <SaveButton
+                      kind="service"
+                      id={svc.id}
+                      name={svc.title}
+                      className="absolute top-3 right-3 w-8 h-8 bg-white/90 backdrop-blur-sm shadow-sm"
+                    />
                     {svc.backgroundCheck && (
                       <div className="absolute top-3 left-3">
                         <Badge variant="green">🔍 BG Check</Badge>
@@ -275,7 +313,9 @@ export default function Services({ onNavigate }: ServicesProps) {
                       </div>
                     </div>
 
-                    <h3 className="font-display text-lg font-semibold text-[#1B2A4A] mb-1">{svc.title}</h3>
+                    <h3 className="font-display text-lg font-semibold text-[#1B2A4A] mb-1">
+                      <button type="button" className="text-left hover:underline" onClick={() => setSelected(row)}>{svc.title}</button>
+                    </h3>
 
                     <div className="flex items-center gap-2 mb-3">
                       {hasDisplayableRating(svc.rating, svc.reviews) && (
@@ -300,6 +340,9 @@ export default function Services({ onNavigate }: ServicesProps) {
                         <span className="text-xs text-[#5C6E8A]">Starting at</span>
                         <p className="font-bold text-[#1B2A4A]">${svc.startingPrice.toLocaleString()}</p>
                       </div>
+                      {mine ? (
+                        <Button variant="soft" size="sm" onClick={() => setEditing(row)}>Edit</Button>
+                      ) : (
                       <div className="flex gap-2">
                         <button
                           disabled={messagingId === svc.id}
@@ -312,6 +355,7 @@ export default function Services({ onNavigate }: ServicesProps) {
                           Request quote
                         </Button>
                       </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -325,10 +369,60 @@ export default function Services({ onNavigate }: ServicesProps) {
           <div className="text-4xl mb-3">🔧</div>
           <h2 className="font-display text-2xl font-semibold text-[#1B2A4A] mb-2">Offer your services on Neighborly</h2>
           <p className="text-[#5C6E8A] mb-5 max-w-md mx-auto">List a service neighbors can request. Set your own rate, location, and availability.</p>
-          <InlineAlert message={actionNote} />
           <Button variant="secondary" size="lg" onClick={() => { setProviderError(''); setProviderSent(false); setProviderOpen(true) }}>Become a provider →</Button>
         </div>
       </div>
+
+      {selected && (() => {
+        const svc = serviceCard(selected)
+        const photo = mediaSrc(svc.image, 'w=1000&h=600&fit=crop&auto=format')
+        return (
+          <Modal open onClose={() => setSelected(null)} title={svc.title}>
+            <div className="space-y-4">
+              {photo && <img src={photo} alt={svc.title} className="h-52 w-full rounded-2xl object-cover" />}
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-display text-2xl font-semibold text-[#1B2A4A]">
+                    <span className="text-sm font-normal text-[#5C6E8A]">From </span>${svc.startingPrice.toLocaleString()}
+                  </p>
+                  <p className="text-sm text-[#5C6E8A]">{svc.location} · {svc.availability}</p>
+                </div>
+                <div className="relative flex items-center gap-2">
+                  <SaveButton kind="service" id={svc.id} name={svc.title} className="h-10 w-10 bg-[#F5F4EF]" />
+                  <ShareButton path={`/services?open=${svc.id}`} name={svc.title} />
+                </div>
+              </div>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-[#5C6E8A]">{svc.description}</p>
+              {svc.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {svc.tags.map(tag => <Badge key={tag} variant="gray" size="sm">{tag}</Badge>)}
+                </div>
+              )}
+              <p className="text-sm text-[#5C6E8A]">
+                {svc.provider}, offered by{' '}
+                <button type="button" onClick={() => onNavigate('profile', svc.ownerId)} className="font-semibold text-[#2D6A4F] hover:underline">
+                  {svc.providerName}
+                </button>
+              </p>
+              {svc.ownerId === viewerId ? (
+                <Button variant="primary" fullWidth onClick={() => { setEditing(selected); setSelected(null) }}>Edit your service</Button>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <Button variant="outline" fullWidth onClick={() => void messageProvider(svc)}>Message</Button>
+                  <Button variant="primary" fullWidth onClick={() => { setSelected(null); openBooking(svc) }}>Request quote</Button>
+                </div>
+              )}
+            </div>
+          </Modal>
+        )
+      })()}
+      {editing && (
+        <PostEditor
+          post={{ kind: 'service', row: editing }}
+          onClose={() => setEditing(null)}
+          onDone={message => { setEditing(null); setNotice(message); setReloadKey(key => key + 1) }}
+        />
+      )}
 
       {/* Booking modal */}
       {showBooking && bookingService && (
@@ -336,7 +430,7 @@ export default function Services({ onNavigate }: ServicesProps) {
           <div className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-display text-xl font-semibold text-[#1B2A4A]">Request a quote</h3>
-              <button onClick={() => setShowBooking(false)} className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
+              <button onClick={() => setShowBooking(false)} aria-label="Close" className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
                 <Icon name="x" size={14} />
               </button>
             </div>
@@ -414,7 +508,7 @@ export default function Services({ onNavigate }: ServicesProps) {
           <div className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-display text-xl font-semibold text-[#1B2A4A]">Become a provider</h3>
-              <button onClick={() => setProviderOpen(false)} className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
+              <button onClick={() => setProviderOpen(false)} aria-label="Close" className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
                 <Icon name="x" size={14} />
               </button>
             </div>
@@ -426,15 +520,15 @@ export default function Services({ onNavigate }: ServicesProps) {
               </div>
             ) : (
               <div className="space-y-3">
-                <input value={providerTitle} onChange={(event) => setProviderTitle(event.target.value)} placeholder="Service title" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
-                <input value={providerBusiness} onChange={(event) => setProviderBusiness(event.target.value)} placeholder="Business name" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
+                <input value={providerTitle} onChange={(event) => setProviderTitle(event.target.value)} aria-label="Service title" placeholder="Service title" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
+                <input value={providerBusiness} onChange={(event) => setProviderBusiness(event.target.value)} aria-label="Business name" placeholder="Business name" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
                 <select aria-label="Service category" value={providerCategory} onChange={(event) => setProviderCategory(event.target.value)} className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm">
                   {serviceCategories.map((cat) => <option key={cat.label}>{cat.label}</option>)}
                 </select>
-                <textarea value={providerDescription} onChange={(event) => setProviderDescription(event.target.value)} rows={3} placeholder="What do you offer?" className="w-full p-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm resize-none" />
-                <input value={providerPrice} onChange={(event) => setProviderPrice(event.target.value)} placeholder="Starting price in dollars" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
-                <input value={providerLocation} onChange={(event) => setProviderLocation(event.target.value)} placeholder="Location" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
-                <input value={providerAvailability} onChange={(event) => setProviderAvailability(event.target.value)} placeholder="Availability" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
+                <textarea value={providerDescription} onChange={(event) => setProviderDescription(event.target.value)} rows={3} aria-label="Description" placeholder="What do you offer?" className="w-full p-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm resize-none" />
+                <input value={providerPrice} onChange={(event) => setProviderPrice(event.target.value)} aria-label="Starting price in dollars" placeholder="Starting price in dollars" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
+                <input value={providerLocation} onChange={(event) => setProviderLocation(event.target.value)} aria-label="Location" placeholder="Location" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
+                <input value={providerAvailability} onChange={(event) => setProviderAvailability(event.target.value)} aria-label="Availability" placeholder="Availability" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
                 <InlineAlert message={providerError} />
                 <Button variant="primary" size="lg" fullWidth disabled={providerSending} onClick={() => void publishService()}>
                   {providerSending ? 'Publishing...' : 'Publish service'}

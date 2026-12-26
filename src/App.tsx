@@ -5,6 +5,7 @@ import { LiveRegion, RouteFallback, SkipLink } from "./components/a11y"
 import { api, onSessionExpired, readStatus } from "./api/client"
 import type { ApiRequestSummary } from "./api/types"
 import { unreadConversations } from "./lib/activity"
+import { resetSaved } from "./lib/saved"
 import {
   bootFromLocation,
   parsePath,
@@ -340,6 +341,7 @@ export default function App() {
   }, [applyRoute])
 
   const signIn = (next?: string, id?: string) => {
+    resetSaved()
     setIsSignedIn(true)
     const destination = next && next !== "landing" && next !== "onboarding" ? next : "home"
     navigate(destination, id)
@@ -347,6 +349,7 @@ export default function App() {
 
   const signOut = () => {
     void api.auth.signOut()
+    resetSaved()
     setViewerId(null)
     setUnreadMessages(0)
     setIsSignedIn(false)
@@ -376,6 +379,7 @@ export default function App() {
   useEffect(() => {
     // A refresh that fails ends the session wherever the user happens to be.
     return onSessionExpired(() => {
+      resetSaved()
       setViewerId(null)
       setUnreadMessages(0)
       setIsSignedIn(false)
@@ -536,10 +540,6 @@ export default function App() {
               setAccountToken(null)
               navigate(api.auth.hasSession() ? "home" : "landing")
             }}
-            onResend={() => {
-              setAccountToken(null)
-              navigate("home")
-            }}
           />
         )}
 
@@ -686,7 +686,7 @@ export default function App() {
               // Homes, jobs and services are not listings, so a listing page
               // for one of them would not be found.
               if (domain === "marketplace") navigate("listing", created.id)
-              else navigate(domain)
+              else navigate(domain, `open=${created.id}`)
             }}
           />
         )}
@@ -741,17 +741,17 @@ export default function App() {
         )}
 
         {page === "housing" && isSignedIn && (
-          <Housing onNavigate={navigate} />
+          <Housing key={routeQuery ?? ""} query={routeQuery} viewerId={viewerId} onNavigate={navigate} />
         )}
 
         {page === "services" && isSignedIn && (
-          <Services onNavigate={navigate} />
+          <Services key={routeQuery ?? ""} query={routeQuery} viewerId={viewerId} onNavigate={navigate} />
         )}
 
-        {page === "jobs" && isSignedIn && <Jobs onNavigate={navigate} />}
+        {page === "jobs" && isSignedIn && <Jobs key={routeQuery ?? ""} query={routeQuery} viewerId={viewerId} onNavigate={navigate} />}
 
         {page === "community" && isSignedIn && (
-          <Community onNavigate={navigate} />
+          <Community key={routeQuery ?? ""} query={routeQuery} viewerId={viewerId} onNavigate={navigate} />
         )}
 
         {page === "not-found" && (

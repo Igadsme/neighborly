@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { subscribeRealtime } from '../lib/realtime'
 import { Avatar, Badge, EmptyState, Icon } from '../components/ui'
-import { api, readError, readStatus } from '../api/client'
+import ReportDialog, { type ReportTarget } from '../components/ReportDialog'
+import { api, readError } from '../api/client'
 import type { ApiConversation, ApiMessage, ApiTransaction } from '../api/types'
 import ExchangePanel from './messages/ExchangePanel'
 import { unreadConversations } from '../lib/activity'
@@ -17,7 +18,7 @@ import {
 
 interface MessagesProps {
   conversationId?: string | null
-  onNavigate?: (page: 'dashboard' | 'messages', id?: string) => void
+  onNavigate?: (page: 'dashboard' | 'messages' | 'profile', id?: string) => void
 }
 
 const alertClass = 'rounded-xl border border-[#E8694A]/30 bg-[#FFF5F2] px-4 py-3 text-sm text-[#A63D27]'
@@ -33,6 +34,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [newMessage, setNewMessage] = useState('')
+  const [reporting, setReporting] = useState<ReportTarget | null>(null)
   const [notice, setNotice] = useState('')
   const [sendError, setSendError] = useState('')
   const [acting, setActing] = useState(false)
@@ -213,7 +215,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
     if (filter === 'transactions' && !txByConversation.has(conv.id)) return false
     const needle = search.trim().toLowerCase()
     if (!needle) return true
-    const title = txByConversation.get(conv.id)?.offer?.request.title ?? ''
+    const title = exchangeTitle(txByConversation.get(conv.id)) ?? ''
     return `${personName(otherOf(conv)?.user)} ${title} ${conv.messages[0]?.body ?? ''}`.toLowerCase().includes(needle)
   })
 
@@ -247,7 +249,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
   // it is theirs to discuss.
   const mentionsPayment = /venmo|zelle|paypal|cash ?app|gift ?card|wire/i.test(newMessage)
 
-  const reportConversation = async () => {
+  const reportConversation = () => {
     if (!activeConversation) return
     const other = otherOf(activeConversation)
     const otherId = other?.userId
@@ -258,16 +260,9 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
     const incoming = [...messages].reverse().find((message) => message.senderId === otherId)
     setSendError('')
     setNotice('')
-    try {
-      if (incoming) {
-        await api.safety.report({ targetType: 'MESSAGE', targetId: incoming.id, reason: 'HARASSMENT' })
-      } else {
-        await api.safety.report({ targetType: 'USER', targetId: otherId, reason: 'HARASSMENT' })
-      }
-      setNotice('Report submitted.')
-    } catch (cause: unknown) {
-      setSendError(readStatus(cause, 'Unable to submit this report.'))
-    }
+    setReporting(
+      incoming ? { targetType: 'MESSAGE', targetId: incoming.id } : { targetType: 'USER', targetId: otherId },
+    )
   }
 
   const openConversation = (id: string) => {
@@ -395,6 +390,15 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
         </div>
       </div>
 
+      {reporting && (
+        <ReportDialog
+          target={reporting}
+          title="Report this conversation"
+          onClose={() => setReporting(null)}
+          onSent={() => { setReporting(null); setNotice('Report submitted.') }}
+        />
+      )}
+
       {activeConversation && (
         // min-w-0 lets this pane shrink below the intrinsic width of its
         // contents. Without it a flex item keeps min-width:auto, so a wide
@@ -417,7 +421,13 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
             </button>
             <Avatar name={personName(otherOf(activeConversation)?.user)} size="md" />
             <div className="flex-1 min-w-0">
-              <p className="font-semibold text-sm text-[#1B2A4A] truncate">{personName(otherOf(activeConversation)?.user)}</p>
+              <button
+                type="button"
+                onClick={() => onNavigate?.('profile', otherOf(activeConversation)?.userId)}
+                className="block max-w-full truncate text-left font-semibold text-sm text-[#1B2A4A] hover:underline"
+              >
+                {personName(otherOf(activeConversation)?.user)}
+              </button>
               {otherOf(activeConversation)?.user?.profile?.neighborhood && (
                 <p className="text-xs text-[#5C6E8A]">{otherOf(activeConversation)?.user?.profile?.neighborhood}</p>
               )}
@@ -434,7 +444,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               <button
                 type="button"
                 aria-label="Report this conversation"
-                onClick={() => void reportConversation()}
+                onClick={reportConversation}
                 className="w-8 h-8 rounded-full hover:bg-[#F5F4EF] flex items-center justify-center text-[#5C6E8A] transition-colors"
               >
                 <Icon name="shield" size={16} />

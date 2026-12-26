@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react'
 import { ListingCard, SectionHeader, Badge, Avatar, StarRating, Icon, Button, LoadState } from '../components/ui'
 import { type Listing } from '../data'
 import { api, readStatus } from '../api/client'
+import type { PublicUserCard } from '../api/types'
+import FollowButton from '../components/FollowButton'
+import { useHomeCenter } from '../lib/home-center'
 import { hasDisplayableRating } from '../lib/ratings'
 import { exploreSearchString } from '../lib/explore-link'
-import { listingFromApi, mediaSrc, priceLabel } from '../lib/view'
+import { distanceLabel, listingFromApi, mediaSrc, personName, priceLabel } from '../lib/view'
 import { communityEventCard, communityPostCard, serviceCard, type CommunityEventCard, type CommunityPostCard, type ServiceCard } from '../lib/verticals'
 
 type Page = 'home' | 'explore' | 'categories' | 'map' | 'listing' | 'create' | 'messages' | 'saved' | 'profile' | 'dashboard' | 'housing' | 'services' | 'jobs' | 'community'
@@ -52,6 +55,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
   const [listingsLoading, setListingsLoading] = useState(true)
   const [listingsError, setListingsError] = useState('')
   const [firstName, setFirstName] = useState('')
+  const [hood, setHood] = useState('')
   const [neighborhood, setNeighborhood] = useState('')
   const [interests, setInterests] = useState<string[]>([])
   const [services, setServices] = useState<ServiceCard[]>([])
@@ -61,6 +65,8 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
   const [verticalsError, setVerticalsError] = useState('')
   const [neighbors, setNeighbors] = useState<NeighborCard[] | null>(null)
   const [neighborsError, setNeighborsError] = useState('')
+  const [suggested, setSuggested] = useState<PublicUserCard[]>([])
+  const center = useHomeCenter()
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 
@@ -92,7 +98,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
 
   useEffect(() => {
     let active = true
-    if (categoryGate === "loading") {
+    if (categoryGate === "loading" || center === undefined) {
       setListingsLoading(true)
       return () => {
         active = false
@@ -111,7 +117,11 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
     setListingsLoading(true)
     setListingsError('')
     api.listings
-      .list({ limit: 24, ...(categoryId ? { categoryId } : {}) })
+      .list({
+        limit: 24,
+        ...(categoryId ? { categoryId } : {}),
+        ...(center ? { latitude: center.latitude, longitude: center.longitude } : {}),
+      })
       .then((page) => {
         if (!active) return
         const rows = page.items
@@ -134,7 +144,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
     return () => {
       active = false
     }
-  }, [categoryGate])
+  }, [categoryGate, center])
 
   useEffect(() => {
     let active = true
@@ -144,6 +154,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
         if (!active) return
         setFirstName(me.profile?.firstName?.trim() || '')
         setInterests(me.preference?.interests ?? [])
+        setHood(me.profile?.neighborhood?.trim() || '')
         setNeighborhood(
           [me.profile?.neighborhood, me.profile?.city].filter(Boolean).join(' · '),
         )
@@ -186,6 +197,20 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
     }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    // Suggestions are an extra, so the section stays away when they fail.
+    Promise.resolve()
+      .then(() => api.users.suggested())
+      .then((rows) => {
+        if (active && Array.isArray(rows)) setSuggested(rows)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
   const scopedListings =
     activeCategory === 'Free' ? listings.filter((listing) => listing.isFree) : listings
   const chosen = (cat: { interests: string[] }) => cat.interests.some((id) => interests.includes(id))
@@ -193,6 +218,12 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
     ...quickCategories.filter(chosen),
     ...quickCategories.filter((cat) => !chosen(cat)),
   ]
+  // Of the onboarding interests, only these two say which listings to show first.
+  const matchesInterest = (listing: Listing) =>
+    (interests.includes('vehicles') && listing.category === 'Vehicles') || (interests.includes('free') && listing.isFree)
+  const rest = scopedListings.slice(8)
+  const recommended = rest.some(matchesInterest)
+  const moreListings = [...rest.filter(matchesInterest), ...rest.filter((listing) => !matchesInterest(listing))].slice(0, 3)
   const freeListings = listings.filter((listing) => listing.isFree)
 
   return (
@@ -206,17 +237,18 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
               <h1 className="font-display text-2xl md:text-3xl font-semibold text-[#1B2A4A]">
                 {greeting}, <em className="not-italic text-[#2D6A4F]">{firstName || 'there'}</em> 👋
               </h1>
-              {/*
-                This was a button with a chevron that did nothing, and it
-                showed a hardcoded neighbourhood to every member. There is no
-                location switching behind it, so it is plain text, and it
-                states only what the signed-in member's profile actually says.
-              */}
+              {/* Opens what is listed in the neighborhood on the member's profile. */}
               {neighborhood && (
-                <p className="flex items-center gap-1 text-sm text-[#5C6E8A] mt-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('explore', exploreSearchString({ neighborhood: hood }))}
+                  className="mt-1 flex min-h-6 items-center gap-1 text-sm text-[#5C6E8A] transition-colors hover:text-[#1B2A4A]"
+                >
+                  <span className="sr-only">See listings in </span>
                   <Icon name="mapPin" size={13} className="text-[#B94C2A]" />
                   {neighborhood}
-                </p>
+                  <Icon name="chevronRight" size={12} />
+                </button>
               )}
             </div>
             <div className="flex items-center gap-3">
@@ -340,19 +372,19 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
         <div className="grid md:grid-cols-2 gap-6 mb-10">
           {/* The next few after the grid above */}
           <div>
-            <SectionHeader title="More listings" subtitle="Posted a little earlier" action={() => onNavigate('explore')} actionLabel="More" />
+            <SectionHeader title={recommended ? 'Recommended for you' : 'More listings'} subtitle={recommended ? 'Based on your interests' : 'Posted a little earlier'} action={() => onNavigate('explore')} actionLabel="More" />
             {listingsLoading ? (
               <LoadState loading loadingLabel="Loading listings…" />
-            ) : scopedListings.slice(8, 11).length === 0 ? (
+            ) : moreListings.length === 0 ? (
               <div className="bg-white rounded-2xl border border-[#E8E6DF] p-8 text-center text-sm text-[#5C6E8A]">No more listings right now.</div>
             ) : (
             <div className="space-y-3">
-              {scopedListings.slice(8, 11).map(listing => (
+              {moreListings.map(listing => (
                 <div key={listing.id} onClick={() => onNavigate('listing', listing.id)} className="flex gap-3 bg-white rounded-2xl border border-[#E8E6DF] p-3 cursor-pointer hover:border-[#2D6A4F]/30 transition-all card-hover">
                   <ListingThumb listing={listing} />
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1">{listing.title}</p>
-                    <p className="text-xs text-[#5C6E8A] mt-0.5">{listing.neighborhood} · {listing.postedAt}</p>
+                    <p className="text-xs text-[#5C6E8A] mt-0.5">{[listing.neighborhood, distanceLabel(listing.distanceMiles), listing.postedAt].filter(Boolean).join(' · ')}</p>
                     <div className="flex items-center justify-between mt-2">
                       <span className="font-bold text-sm text-[#1B2A4A]">
                         {listing.isFree ? <span className="text-[#2D6A4F]">Free</span> : priceLabel(listing)}
@@ -380,7 +412,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
                   <ListingThumb listing={listing} free />
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-2">{listing.title}</p>
-                    <p className="text-xs text-[#5C6E8A] mt-0.5">{listing.neighborhood} · {listing.postedAt}</p>
+                    <p className="text-xs text-[#5C6E8A] mt-0.5">{[listing.neighborhood, distanceLabel(listing.distanceMiles), listing.postedAt].filter(Boolean).join(' · ')}</p>
                   </div>
                 </div>
               ))}
@@ -403,7 +435,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
             {services.slice(0, 3).map(svc => {
               const photo = mediaSrc(svc.image, 'w=400&h=300&fit=crop&auto=format')
               return (
-              <div key={svc.id} onClick={() => onNavigate('services')} className="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden cursor-pointer card-hover">
+              <div key={svc.id} onClick={() => onNavigate('services', `open=${svc.id}`)} className="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden cursor-pointer card-hover">
                 <div className="h-28 overflow-hidden bg-[#F5F4EF]">
                   {photo && <img src={photo} alt={svc.title} className="w-full h-full object-cover" />}
                 </div>
@@ -428,7 +460,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
 
         {/* Community Events */}
         <section className="mb-10">
-          <SectionHeader title="Community events" subtitle="Posted by your neighbors" action={() => onNavigate('community')} actionLabel="See all" />
+          <SectionHeader title="Community events" subtitle="Posted by your neighbors" action={() => onNavigate('community', 'tab=events')} actionLabel="See all" />
           {verticalsLoading ? (
             <LoadState loading loadingLabel="Loading events…" />
           ) : verticalsError ? null : events.length === 0 ? (
@@ -443,7 +475,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
             {events.map(event => {
               const photo = mediaSrc(event.image, 'w=400&h=200&fit=crop&auto=format')
               return (
-              <div key={event.id} onClick={() => onNavigate('community')} className="flex-shrink-0 w-64 bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden card-hover cursor-pointer">
+              <div key={event.id} onClick={() => onNavigate('community', `tab=events&open=${event.id}`)} className="flex-shrink-0 w-64 bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden card-hover cursor-pointer">
                 <div className="h-32 overflow-hidden bg-[#F5F4EF]">
                   {photo && <img src={photo} alt={event.title} className="w-full h-full object-cover" />}
                 </div>
@@ -473,7 +505,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
           ) : (
           <div className="space-y-3">
             {posts.slice(0, 3).map(post => (
-              <div key={post.id} onClick={() => onNavigate('community')} className="bg-white rounded-2xl border border-[#E8E6DF] p-5 cursor-pointer hover:border-[#2D6A4F]/30 transition-all">
+              <div key={post.id} onClick={() => onNavigate('community', `open=${post.id}`)} className="bg-white rounded-2xl border border-[#E8E6DF] p-5 cursor-pointer hover:border-[#2D6A4F]/30 transition-all">
                 <div className="flex items-start gap-3">
                   <Avatar src={post.author.avatar} name={post.author.name} size="sm" verified={post.author.verified} />
                   <div className="flex-1">
@@ -504,6 +536,30 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
           </div>
           )}
         </section>
+
+        {/* People to follow */}
+        {suggested.length > 0 && (
+          <section className="mb-10">
+            <SectionHeader title="Neighbors to follow" subtitle="Hear when they list something new" />
+            <div
+              className="flex gap-4 scroll-x-focusable scrollbar-hide pb-2"
+              tabIndex={0}
+              role="group"
+              aria-label="Neighbors to follow"
+            >
+              {suggested.map(person => (
+                <div key={person.id} className="flex-shrink-0 w-48 bg-white rounded-2xl border border-[#E8E6DF] p-4 text-center">
+                  <button type="button" onClick={() => onNavigate('profile', person.id)} className="w-full mb-3">
+                    <Avatar name={personName(person)} size="lg" className="mx-auto mb-3" />
+                    <p className="font-semibold text-sm text-[#1B2A4A]">{personName(person)}</p>
+                    <p className="text-xs text-[#5C6E8A] mt-0.5">{person.profile?.neighborhood || person.profile?.city || 'Atlanta'}</p>
+                  </button>
+                  <FollowButton userId={person.id} name={personName(person)} fullWidth />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* People who opted into the public leaderboard */}
         <section className="mb-10">

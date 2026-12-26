@@ -27,6 +27,8 @@ function card(rating: number, reviews: number): Listing {
       neighborhood: "Inman Park",
     },
     saved: false,
+  savedCount: 0,
+  distanceMiles: null,
     pickupAvailable: true,
     deliveryAvailable: false,
     shippingAvailable: false,

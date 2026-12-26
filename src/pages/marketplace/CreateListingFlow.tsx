@@ -1,3 +1,12 @@
+import PostFields, { fieldProblem, filledIn, type PostValues } from "../../components/post-fields"
+import {
+  HOUSING_EXTRAS,
+  housingExtras,
+  JOB_EXTRAS,
+  jobExtras,
+  SERVICE_EXTRAS,
+  serviceExtras,
+} from "../../components/PostEditor"
 import { useMemo, useState } from "react"
 import { api, readStatus } from "../../api/client"
 import type { HousingCreateInput, JobCreateInput } from "../../api/types"
@@ -94,6 +103,7 @@ export default function CreateListingFlow({
   const [availability, setAvailability] = useState("Weekdays")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [extras, setExtras] = useState<PostValues>({ sqft: "0" })
   const [draftId, setDraftId] = useState<string | null>(null)
 
   // Switching the domain switches the category select to that domain's
@@ -163,6 +173,11 @@ export default function CreateListingFlow({
       setError("Say what the job pays.")
       return
     }
+    const extraProblem = domain === "housing" ? fieldProblem(HOUSING_EXTRAS, extras) : ""
+    if (extraProblem) {
+      setError(extraProblem)
+      return
+    }
     setSubmitting(true)
     try {
       if (domain === "housing") {
@@ -178,6 +193,7 @@ export default function CreateListingFlow({
           neighborhood,
           city: HOME_CITY,
           state: HOME_STATE,
+          ...filledIn(housingExtras(extras)),
         })
         onDone({ id: created.id, title: title.trim() }, domain)
         return
@@ -196,6 +212,7 @@ export default function CreateListingFlow({
           salary: salary.trim(),
           location: neighborhood ? `${neighborhood}, ${HOME_CITY}` : HOME_CITY,
           remote: workplace,
+          ...filledIn(jobExtras(extras)),
         })
         onDone({ id: created.id, title: title.trim() }, domain)
         return
@@ -213,6 +230,7 @@ export default function CreateListingFlow({
           startingPriceCents: Math.round((parsedPrice ?? 0) * 100),
           location: neighborhood ? `${neighborhood}, ${HOME_CITY}` : HOME_CITY,
           availability: availability.trim(),
+          ...filledIn(serviceExtras(extras)),
         })
         onDone({ id: created.id, title: title.trim() }, domain)
         return
@@ -494,6 +512,18 @@ export default function CreateListingFlow({
               className={inputClass(null)}
             />
           </Field>
+        )}
+
+        {domain !== "marketplace" && (
+          <fieldset className="space-y-5 rounded-2xl border border-[#E8E6DF] p-4">
+            <legend className="px-1 text-sm font-semibold text-[#1B2A4A]">More details (optional)</legend>
+            <PostFields
+              idPrefix="extra"
+              fields={domain === "housing" ? HOUSING_EXTRAS : domain === "jobs" ? JOB_EXTRAS : SERVICE_EXTRAS}
+              values={extras}
+              onChange={(name, value) => setExtras(current => ({ ...current, [name]: value }))}
+            />
+          </fieldset>
         )}
 
         {domain === "marketplace" && (

@@ -216,10 +216,10 @@ describe("Profile screen", () => {
 
     expect(screen.queryByRole("button", { name: "Block this profile" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Report this profile" })).toBeNull()
-    expect(screen.queryByRole("button", { name: /follow/i })).toBeNull()
+    // They can see who they follow, and cannot follow themselves.
+    expect(screen.queryByRole("button", { name: /^follow /i })).toBeNull()
     // It is their own profile, so there is nobody to message.
     expect(screen.queryByRole("button", { name: "Message" })).toBeNull()
-    expect(calls.some((url) => url.includes("/follow"))).toBe(false)
   })
 
   it("uses a provided user id and shows empty tabs", async () => {
@@ -251,6 +251,8 @@ describe("Profile screen", () => {
     render(<Profile userId={profile.id} onNavigate={() => undefined} />)
     expect(await screen.findByText("No bio yet.")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Report this profile" }))
+    fireEvent.change(screen.getByLabelText("What is wrong?"), { target: { value: "SPAM" } })
+    fireEvent.click(screen.getByRole("button", { name: "Send report" }))
     expect(await screen.findByText("Report submitted.")).toBeTruthy()
     expect(bodies.some((body) => body.includes('"targetType":"USER"') && body.includes(profile.id))).toBe(true)
     fireEvent.click(screen.getByRole("button", { name: "Block this profile" }))
