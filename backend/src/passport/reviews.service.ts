@@ -410,9 +410,12 @@ export class ReviewsService {
   async reportReview(userId: string, reviewId: string, reason: ReportReason, details?: string) {
     const review = await this.prisma.review.findUnique({
       where: { id: reviewId },
-      select: { id: true, authorId: true, subjectId: true }
+      select: { id: true, authorId: true, subjectId: true, status: true }
     })
-    if (!review) throw new NotFoundException('Review not found')
+    // Only a review people can read can be reported, so ids cannot be probed.
+    if (!review || (review.status !== ReviewStatus.PUBLISHED && review.authorId !== userId)) {
+      throw new NotFoundException('Review not found')
+    }
     if (review.authorId === userId) throw new BadRequestException('You cannot report your own review')
     // The existing Report model already enforces one report per reporter per
     // target, so a member cannot flood the moderation queue.
@@ -424,7 +427,7 @@ export class ReviewsService {
         reason,
         details: details ? sanitizeText(details, 1000) : null
       }
-    })
+    }).catch(alreadyReported)
   }
 
   /** The moderation queue. Staff only, and the reporter is shown to staff only. */
@@ -467,9 +470,10 @@ export class ReviewsService {
     await this.passport.assertStaff(staffId)
     const review = await this.prisma.review.findUnique({
       where: { id: reviewId },
-      select: { id: true, authorId: true, status: true }
+      select: { id: true, authorId: true, subjectId: true, status: true }
     })
     if (!review) throw new NotFoundException('Review not found')
+    assertNotOwnReview(staffId, review)
     if (review.status === ReviewStatus.HIDDEN) throw new ConflictException('That review is already hidden')
 
     const hidden = await this.prisma.$transaction(async tx => {
@@ -517,9 +521,10 @@ export class ReviewsService {
     await this.passport.assertStaff(staffId)
     const review = await this.prisma.review.findUnique({
       where: { id: reviewId },
-      select: { id: true, authorId: true, status: true }
+      select: { id: true, authorId: true, subjectId: true, status: true }
     })
     if (!review) throw new NotFoundException('Review not found')
+    assertNotOwnReview(staffId, review)
     if (review.status !== ReviewStatus.HIDDEN) throw new ConflictException('That review is not hidden')
 
     await this.prisma.$transaction(async tx => {
@@ -572,8 +577,21 @@ export class ReviewsService {
   }
 }
 
+/** Staff cannot hide a bad review of themselves, or bring back one they wrote. */
+function assertNotOwnReview(staffId: string, review: { authorId: string; subjectId: string }) {
+  if (review.authorId === staffId || review.subjectId === staffId) {
+    throw new ForbiddenException('Another staff member has to decide a review you are part of')
+  }
+}
+
 export function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002'
+}
+
+/** One report per person per target, which the database enforces. */
+export function alreadyReported(error: unknown): never {
+  if (isUniqueViolation(error)) throw new ConflictException('You already reported this')
+  throw error
 }
 
 export type { Prisma }

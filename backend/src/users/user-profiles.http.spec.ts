@@ -92,7 +92,7 @@ describe('Public profile HTTP', () => {
       id: userId,
       displayName: 'Ada L',
       firstName: 'Ada',
-      lastName: 'Lovelace',
+      lastName: 'L.',
       bio: 'Builds things for neighbors.',
       neighborhood: 'Inman Park',
       city: 'Atlanta',

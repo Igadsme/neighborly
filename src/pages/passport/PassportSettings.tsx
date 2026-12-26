@@ -27,8 +27,14 @@ type Tab = "reviews" | "privacy" | "verification" | "appeals" | "history"
  * answers to the same question: what you have said about yourself and what you
  * have chosen to show.
  */
-export default function PassportSettings({ onNavigate }: { onNavigate: (page: string, id?: string) => void }) {
-  const [tab, setTab] = useState<Tab>("reviews")
+export default function PassportSettings({
+  initialTab = "reviews",
+  onNavigate
+}: {
+  initialTab?: Tab
+  onNavigate: (page: string, id?: string) => void
+}) {
+  const [tab, setTab] = useState<Tab>(initialTab)
   const [mine, setMine] = useState<MyReview[] | null>(null)
   const [reviewable, setReviewable] = useState<ReviewableExchange[] | null>(null)
   const [privacy, setPrivacy] = useState<PassportPrivacy | null>(null)

@@ -19,12 +19,21 @@ export type RadiusOrigin = {
   radiusMiles: number
 }
 
+/**
+ * Looks the owner up once for each nearby row. `OFFSET 0` keeps PostgreSQL from
+ * turning this into a plain join: it expects a radius to match about two rows,
+ * and on that guess compared every nearby row with every member. With 30,000
+ * listings and 5,000 members that took seconds instead of milliseconds.
+ */
+const near = (table: string, owner: string) =>
+  Prisma.raw(`FROM "${table}" AS row CROSS JOIN LATERAL (SELECT * FROM "User" WHERE id = row."${owner}" OFFSET 0) AS owner`)
+
 const TABLES = {
-  Listing: Prisma.raw('FROM "Listing" AS row INNER JOIN "User" AS owner ON owner.id = row."sellerId"'),
-  HousingListing: Prisma.raw('FROM "HousingListing" AS row INNER JOIN "User" AS owner ON owner.id = row."ownerId"'),
-  JobListing: Prisma.raw('FROM "JobListing" AS row INNER JOIN "User" AS owner ON owner.id = row."ownerId"'),
-  ServiceListing: Prisma.raw('FROM "ServiceListing" AS row INNER JOIN "User" AS owner ON owner.id = row."ownerId"'),
-  NeedRequest: Prisma.raw('FROM "NeedRequest" AS row INNER JOIN "User" AS owner ON owner.id = row."requesterId"')
+  Listing: near('Listing', 'sellerId'),
+  HousingListing: near('HousingListing', 'ownerId'),
+  JobListing: near('JobListing', 'ownerId'),
+  ServiceListing: near('ServiceListing', 'ownerId'),
+  NeedRequest: near('NeedRequest', 'requesterId')
 } as const
 
 export type RadiusTable = keyof typeof TABLES

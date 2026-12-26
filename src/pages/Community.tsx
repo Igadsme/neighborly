@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DialogPanel } from '../components/a11y'
 import { Avatar, Badge, Button, Icon, SectionHeader, InlineAlert, LoadState } from '../components/ui'
 import { api, readStatus } from '../api/client'
 import type { ApiCommunityComment, ApiCommunityEvent, ApiCommunityPost, ApiGiveaway, ApiLostFound } from '../api/types'
@@ -464,7 +465,7 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                           </div>
 
                           {/* Content */}
-                          <h3 className="font-semibold text-[#1B2A4A] mb-2">{post.title}</h3>
+                          <h2 className="font-semibold text-[#1B2A4A] mb-2">{post.title}</h2>
                           <p className="text-sm text-[#5C6E8A] leading-relaxed mb-4">{post.body}</p>
 
                           {/* Actions */}
@@ -675,7 +676,7 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                       const giveaway = giveawayCard(row)
                       const mine = row.author.id === viewerId
                       return (
-                      <div key={giveaway.id} className={`bg-white rounded-2xl border p-5 ${giveaway.claimed ? 'border-[#E8E6DF] opacity-60' : 'border-[#D8F3DC]'}`}>
+                      <div key={giveaway.id} className={`rounded-2xl border p-5 ${giveaway.claimed ? 'border-[#E8E6DF] bg-[#FAFAF7]' : 'border-[#D8F3DC] bg-white'}`}>
                         <div className="flex items-start gap-3">
                           <Avatar src={giveaway.poster.avatar} name={giveaway.poster.name} size="sm" verified={giveaway.poster.verified} />
                           <div className="flex-1">
@@ -721,9 +722,9 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
       {/* New post modal */}
       {postOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-end md:items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-lg p-6 animate-fade-in-up">
+          <DialogPanel label="New community post" onClose={() => setPostOpen(false)} className="bg-white rounded-3xl w-full max-w-lg p-6 animate-fade-in-up max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-xl font-semibold text-[#1B2A4A]">New community post</h3>
+              <h2 className="font-display text-xl font-semibold text-[#1B2A4A]">New community post</h2>
               <button type="button" aria-label="Close" onClick={() => setPostOpen(false)} className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
                 <Icon name="x" size={14} />
               </button>
@@ -782,17 +783,17 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                 </div>
               </>
             )}
-          </div>
+          </DialogPanel>
         </div>
       )}
 
       {composer && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-end md:items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-lg p-6 animate-fade-in-up">
+          <DialogPanel label={composer === 'lost' ? 'Post lost or found' : 'Give something away'} onClose={() => setComposer(null)} className="bg-white rounded-3xl w-full max-w-lg p-6 animate-fade-in-up max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-xl font-semibold text-[#1B2A4A]">
+              <h2 className="font-display text-xl font-semibold text-[#1B2A4A]">
                 {composer === 'lost' ? 'Post lost or found' : 'Give something away'}
-              </h3>
+              </h2>
               <button type="button" aria-label="Close" onClick={() => setComposer(null)} className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
                 <Icon name="x" size={14} />
               </button>
@@ -841,7 +842,7 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                 </div>
               </>
             )}
-          </div>
+          </DialogPanel>
         </div>
       )}
     </div>

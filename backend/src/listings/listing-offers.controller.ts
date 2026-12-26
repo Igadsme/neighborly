@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
 import { AcceptListingOfferDto, CounterListingOfferDto, CreateListingOfferDto } from './listing-offers.dto'
@@ -24,12 +25,14 @@ export class ListingOffersController {
   }
 
   @Post('listings/:id/offers')
+  @UseGuards(VerifiedEmailGuard)
   async create(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: CreateListingOfferDto = {}) {
     await enforceRateLimit('offers', req.user.id)
     return this.offers.create(req.user.id, id, input)
   }
 
   @Post('listing-offers/:id/counter')
+  @UseGuards(VerifiedEmailGuard)
   @HttpCode(200)
   async counter(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: CounterListingOfferDto) {
     await enforceRateLimit('offers', req.user.id)
@@ -37,6 +40,7 @@ export class ListingOffersController {
   }
 
   @Post('listing-offers/:id/accept')
+  @UseGuards(VerifiedEmailGuard)
   @HttpCode(200)
   async accept(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: AcceptListingOfferDto = {}) {
     await enforceRateLimit('offers', req.user.id)

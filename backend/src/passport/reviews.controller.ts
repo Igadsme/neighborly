@@ -1,10 +1,10 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
-import { ReportReason } from '@prisma/client'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
-import { CreateReviewDto, UpdateReviewDto } from './dto'
+import { CreateReviewDto, ReportReviewDto, UpdateReviewDto } from './dto'
 import { PassportService } from './passport.service'
 import { ReviewsService } from './reviews.service'
 
@@ -24,7 +24,7 @@ export class ReviewsController {
 
   @Post()
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async create(@Req() req: AuthenticatedRequest, @Body() input: CreateReviewDto) {
     await enforceRateLimit('reviews', req.user.id)
     return this.reviews.createReview(req.user.id, input)
@@ -70,7 +70,7 @@ export class ReviewsController {
   async report(
     @Req() req: AuthenticatedRequest,
     @Param('reviewId', ParseUUIDPipe) reviewId: string,
-    @Body() body: { reason: ReportReason; details?: string }
+    @Body() body: ReportReviewDto
   ) {
     await enforceRateLimit('reports', req.user.id)
     return this.reviews.reportReview(req.user.id, reviewId, body.reason, body.details)

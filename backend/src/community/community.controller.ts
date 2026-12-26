@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
 import { CommunityService } from './community.service'
@@ -36,7 +37,7 @@ export class CommunityController {
 
   @Post('posts')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async createPost(@Req() request: AuthenticatedRequest, @Body() input: CreatePostDto) {
     await enforceRateLimit('community', request.user.id)
     return this.community.createPost(request.user.id, input)
@@ -72,7 +73,7 @@ export class CommunityController {
 
   @Post('posts/:id/reactions')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async react(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: ReactionDto) {
     await enforceRateLimit('community', request.user.id)
     return this.community.react(request.user.id, id, input)
@@ -85,7 +86,7 @@ export class CommunityController {
 
   @Post('posts/:id/comments')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async comment(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: CreateCommentDto) {
     await enforceRateLimit('community', request.user.id)
     return this.community.createComment(request.user.id, id, input)
@@ -98,7 +99,7 @@ export class CommunityController {
 
   @Post('events')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async createEvent(@Req() request: AuthenticatedRequest, @Body() input: CreateEventDto) {
     await enforceRateLimit('community', request.user.id)
     return this.community.createEvent(request.user.id, input)
@@ -134,7 +135,7 @@ export class CommunityController {
 
   @Post('events/:id/rsvp')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async rsvp(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
     await enforceRateLimit('community', request.user.id)
     return this.community.toggleRsvp(request.user.id, id)
@@ -147,7 +148,7 @@ export class CommunityController {
 
   @Post('lost-found')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async createLostFound(@Req() request: AuthenticatedRequest, @Body() input: CreateLostFoundDto) {
     await enforceRateLimit('community', request.user.id)
     return this.community.createLostFound(request.user.id, input)
@@ -181,7 +182,7 @@ export class CommunityController {
 
   @Post('giveaways')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async createGiveaway(@Req() request: AuthenticatedRequest, @Body() input: CreateGiveawayDto) {
     await enforceRateLimit('community', request.user.id)
     return this.community.createGiveaway(request.user.id, input)
@@ -210,7 +211,7 @@ export class CommunityController {
 
   @Post('giveaways/:id/claim')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async claim(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
     await enforceRateLimit('community', request.user.id)
     return this.community.claimGiveaway(request.user.id, id)

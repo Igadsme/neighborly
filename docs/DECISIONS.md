@@ -76,6 +76,8 @@ A structured envelope remains target-only. Do not document the target shape as i
 
 ## D9 — Access token only
 
+**Replaced in Milestone 17.** The access token lives in memory, a rotating refresh token lives in an httpOnly cookie, and `localStorage` holds only the signed-in user's id. See `docs/MILESTONE_17_SECURITY_ACCESSIBILITY.md`. The text below is the earlier design.
+
 Register and login return `{ user: { id, email }, accessToken }`. The client stores `neighborly.access_token` in `localStorage`. Sign-out removes that key. There is no refresh route, even though `JWT_REFRESH_SECRET` is required in `backend/src/common/config/env.validation.ts`.
 
 v1 wiring uses the access token. Refresh rotation, device sessions, and MFA stay target.

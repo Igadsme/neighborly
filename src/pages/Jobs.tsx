@@ -234,9 +234,9 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="font-semibold text-sm text-[#1B2A4A] leading-tight">
+                            <h2 className="font-semibold text-sm text-[#1B2A4A] leading-tight">
                               <button type="button" className="text-left">{job.title}</button>
-                            </h3>
+                            </h2>
                             <button
                               onClick={e => { e.stopPropagation(); void toggleSave(job.id) }}
                               aria-label={`${saves.has(job.id) ? 'Remove from saved items' : 'Save job'}: ${job.title}`}
@@ -316,7 +316,7 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
                   </div>
                   <div className="bg-[#DDEEFF] rounded-xl p-3 text-center">
                     <p className="font-bold text-[#2B5F8E]">{selectedJob.type}</p>
-                    <p className="text-xs text-[#5C6E8A]">Job type</p>
+                    <p className="text-xs text-[#4F607B]">Job type</p>
                   </div>
                   <div className="bg-[#FEF3C7] rounded-xl p-3 text-center">
                     <p className="font-bold text-[#92400E]">{selectedJob.level}</p>

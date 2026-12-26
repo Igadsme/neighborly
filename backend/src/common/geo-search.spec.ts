@@ -54,6 +54,16 @@ describe('pageWithinRadius', () => {
   })
 })
 
+describe('owner lookup', () => {
+  // Without the fence PostgreSQL compares every nearby row with every member:
+  // 2 seconds for 30,000 listings and 5,000 members, 90 ms with it.
+  it.each(['Listing', 'NeedRequest', 'HousingListing', 'JobListing', 'ServiceListing'] as const)('is fenced for %s', async table => {
+    const queryRaw = jest.fn().mockResolvedValue([])
+    await pageWithinRadius({ $queryRaw: queryRaw } as never, table, { latitude: 33.75, longitude: -84.35, radiusMiles: 5 }, Prisma.sql`TRUE`, 2, 0)
+    expect((queryRaw.mock.calls[0][0] as Prisma.Sql).text).toMatch(/CROSS JOIN LATERAL \(SELECT \* FROM "User" WHERE id = row\."\w+" OFFSET 0\) AS owner/)
+  })
+})
+
 describe('PostGIS migration 0015', () => {
   const sql = readFileSync(join(__dirname, '../../prisma/migrations/0015_postgis_geography/migration.sql'), 'utf8')
 

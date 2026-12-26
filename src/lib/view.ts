@@ -36,7 +36,7 @@ export function distanceLabel(miles: number | null | undefined) {
   return miles < 0.5 ? "under 1 mi" : `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`
 }
 
-export function memberSince(iso: string | undefined) {
+export function memberSince(iso: string | null | undefined) {
   if (!iso) return "recently"
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return "recently"

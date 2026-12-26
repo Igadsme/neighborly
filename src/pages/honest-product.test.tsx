@@ -6,6 +6,7 @@ import Dashboard from "./Dashboard"
 import Explore from "./Explore"
 import Onboarding from "./Onboarding"
 import RequestDetail from "./requests/RequestDetail"
+import { storeSession } from "../api/session"
 
 /**
  * What a member is told has to be true, and what they can press has to work.
@@ -19,12 +20,13 @@ let respond: (path: string, method: string) => unknown = () => ({})
 
 beforeEach(() => {
   calls = []
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input).replace(/^.*\/api\/v1/, "")
     const method = init?.method ?? "GET"
     calls.push({ method, url, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined })
-    return new Response(JSON.stringify(respond(url, method)), {
+    const signUp = { user: { id: "user-1", email: "ada@example.com" }, accessToken: "test-token" }
+    return new Response(JSON.stringify(url === "/auth/register" ? signUp : respond(url, method)), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     })

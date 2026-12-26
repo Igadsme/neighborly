@@ -6,6 +6,7 @@ import Services from "./Services"
 import Community from "./Community"
 import HomeFeed from "./HomeFeed"
 import Dashboard from "./Dashboard"
+import { storeSession } from "../api/session"
 
 const owner = {
   id: "owner-1",
@@ -38,7 +39,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
 })
 
 describe("Housing screen", () => {

@@ -383,7 +383,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
                 <div key={listing.id} onClick={() => onNavigate('listing', listing.id)} className="flex gap-3 bg-white rounded-2xl border border-[#E8E6DF] p-3 cursor-pointer hover:border-[#2D6A4F]/30 transition-all card-hover">
                   <ListingThumb listing={listing} />
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1">{listing.title}</p>
+                    <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1"><button type="button" className="text-left">{listing.title}</button></p>
                     <p className="text-xs text-[#5C6E8A] mt-0.5">{[listing.neighborhood, distanceLabel(listing.distanceMiles), listing.postedAt].filter(Boolean).join(' · ')}</p>
                     <div className="flex items-center justify-between mt-2">
                       <span className="font-bold text-sm text-[#1B2A4A]">
@@ -411,7 +411,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
                 <div key={listing.id} onClick={() => onNavigate('listing', listing.id)} className="flex gap-3 bg-white rounded-2xl border border-[#E8E6DF] p-3 cursor-pointer hover:border-[#74C69D]/50 transition-all card-hover">
                   <ListingThumb listing={listing} free />
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-2">{listing.title}</p>
+                    <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-2"><button type="button" className="text-left">{listing.title}</button></p>
                     <p className="text-xs text-[#5C6E8A] mt-0.5">{[listing.neighborhood, distanceLabel(listing.distanceMiles), listing.postedAt].filter(Boolean).join(' · ')}</p>
                   </div>
                 </div>
@@ -440,7 +440,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
                   {photo && <img src={photo} alt={svc.title} className="w-full h-full object-cover" />}
                 </div>
                 <div className="p-3">
-                  <p className="font-semibold text-sm text-[#1B2A4A]">{svc.title}</p>
+                  <p className="font-semibold text-sm text-[#1B2A4A]"><button type="button" className="text-left">{svc.title}</button></p>
                   <p className="text-xs text-[#5C6E8A] mt-0.5">from ${svc.startingPrice.toLocaleString()}</p>
                   {(hasDisplayableRating(svc.rating, svc.reviews) || svc.backgroundCheck) && (
                   <div className="flex items-center justify-between mt-2">
@@ -480,7 +480,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
                   {photo && <img src={photo} alt={event.title} className="w-full h-full object-cover" />}
                 </div>
                 <div className="p-4">
-                  <p className="font-semibold text-sm text-[#1B2A4A] leading-tight">{event.title}</p>
+                  <p className="font-semibold text-sm text-[#1B2A4A] leading-tight"><button type="button" className="text-left">{event.title}</button></p>
                   <p className="text-xs text-[#B94C2A] font-medium mt-1">{event.date} · {event.time}</p>
                   <p className="text-xs text-[#5C6E8A] mt-0.5">{event.neighborhood}</p>
                   <div className="flex items-center justify-between mt-3 pt-3 border-t border-[#F5F4EF]">
@@ -512,7 +512,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <span className="text-xs font-semibold text-[#5C6E8A]">{post.author.name} · {post.author.neighborhood} · {post.postedAt}</span>
-                        <h3 className="font-semibold text-sm text-[#1B2A4A] mt-0.5">{post.title}</h3>
+                        <h3 className="font-semibold text-sm text-[#1B2A4A] mt-0.5"><button type="button" className="text-left">{post.title}</button></h3>
                       </div>
                       <Badge variant={
                         post.type === 'discussion' ? 'gray' :

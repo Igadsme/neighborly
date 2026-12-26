@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { api, readStatus } from "../../api/client"
 import type { ApiListingOffer } from "../../api/types"
+import { DialogPanel } from "../../components/a11y"
 import { Alert, Field, inputClass } from "../../components/account-ui"
 import { dollars, firstName, personName, relativeTime } from "../../lib/view"
 
@@ -61,14 +62,6 @@ export function OfferDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [onClose])
-
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     const cents = centsFrom(amount)
@@ -92,10 +85,9 @@ export function OfferDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 backdrop-blur-sm md:items-center">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="offer-dialog-title"
+      <DialogPanel
+        onClose={onClose}
+        labelledBy="offer-dialog-title"
         className="w-full max-w-md animate-fade-in-up rounded-3xl bg-white p-6"
       >
         <h2 id="offer-dialog-title" className="font-display text-lg font-semibold text-[#1B2A4A]">
@@ -135,7 +127,7 @@ export function OfferDialog({
             </button>
           </div>
         </form>
-      </div>
+      </DialogPanel>
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
+import { assertActiveAccount } from '../common/active-account'
 import { assertNotBlocked } from '../common/blocks'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeText } from '../common/text'
@@ -11,6 +12,9 @@ function redactMessage<T extends { body: string; hiddenAt?: Date | null }>(messa
   if (!hiddenAt) return rest
   return { ...rest, body: 'This message was removed' }
 }
+
+/** The inbox shows the most recent threads. */
+const CONVERSATION_PAGE = 200
 
 @Injectable()
 export class MessagingService {
@@ -33,21 +37,36 @@ export class MessagingService {
             unreadCount: true,
             user: { select: publicUserSelect }
           }
-        },
-        messages: {
-          orderBy: { createdAt: 'desc' },
-          take: 1,
-          select: { id: true, conversationId: true, senderId: true, body: true, createdAt: true, hiddenAt: true }
         }
       },
-      orderBy: { updatedAt: 'desc' }
+      orderBy: { updatedAt: 'desc' },
+      take: CONVERSATION_PAGE
     })
+    const latest = await this.latestMessages(rows.map(row => row.id))
     return rows.map(row => ({
       ...row,
-      messages: row.messages.map(redactMessage),
+      messages: latest.filter(message => message.conversationId === row.id).map(redactMessage),
       // Per-member unread for this conversation.
       unreadCount: row.participants.find(p => p.userId === userId)?.unreadCount ?? 0
     }))
+  }
+
+  /**
+   * The newest message of each conversation, one index lookup apiece. Asking
+   * Prisma for `messages: { take: 1 }` reads every message of every thread.
+   */
+  private async latestMessages(conversationIds: string[]) {
+    if (conversationIds.length === 0) return []
+    return this.prisma.$queryRaw<
+      Array<{ id: string; conversationId: string; senderId: string; body: string; createdAt: Date; hiddenAt: Date | null }>
+    >(Prisma.sql`
+      SELECT newest.*
+      FROM unnest(CAST(${conversationIds} AS uuid[])) AS thread(id)
+      CROSS JOIN LATERAL (
+        SELECT id::text AS id, "conversationId"::text AS "conversationId", "senderId"::text AS "senderId", body, "createdAt", "hiddenAt"
+        FROM "Message" WHERE "conversationId" = thread.id ORDER BY "createdAt" DESC LIMIT 1
+      ) AS newest
+    `)
   }
 
   /**
@@ -138,7 +157,10 @@ export class MessagingService {
       where: { conversationId, NOT: { userId } },
       select: { userId: true }
     })
-    for (const other of others) await assertNotBlocked(this.prisma, userId, other.userId)
+    for (const other of others) {
+      await assertNotBlocked(this.prisma, userId, other.userId)
+      await assertActiveAccount(this.prisma, other.userId, 'This person cannot receive messages')
+    }
     const clean = sanitizeText(body, 4000)
     if (!clean) throw new BadRequestException('Message body is required')
     const { message, counts } = await this.prisma.$transaction(async tx => {

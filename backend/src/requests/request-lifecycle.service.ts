@@ -55,6 +55,12 @@ const ownerOnlyFields = {
   longitude: true
 } satisfies Prisma.NeedRequestSelect
 
+/** Drafts and cancelled requests are never public, in search or by id. */
+function searchableStatus(asked?: RequestStatus) {
+  const hidden = !asked || asked === RequestStatus.DRAFT || asked === RequestStatus.CANCELLED
+  return hidden ? RequestStatus.PUBLISHED : asked
+}
+
 @Injectable()
 export class RequestLifecycleService {
   constructor(
@@ -506,9 +512,7 @@ export class RequestLifecycleService {
   }): Prisma.NeedRequestWhereInput {
     const search = query.query?.trim()
     return {
-      // A draft is never public; anything the caller explicitly asks for is
-      // still intersected with the publishable set.
-      status: query.status && query.status !== RequestStatus.DRAFT ? query.status : RequestStatus.PUBLISHED,
+      status: searchableStatus(query.status),
       deletedAt: null,
       requester: activeAccountWhere,
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
@@ -549,7 +553,7 @@ export class RequestLifecycleService {
     openOnly?: boolean
     query?: string
   }): Prisma.Sql {
-    const status = query.status && query.status !== RequestStatus.DRAFT ? query.status : RequestStatus.PUBLISHED
+    const status = searchableStatus(query.status)
     const parts: Prisma.Sql[] = [Prisma.sql`row.status = CAST(${status} AS "RequestStatus")`]
     if (query.categoryId) parts.push(Prisma.sql`row."categoryId" = CAST(${query.categoryId} AS uuid)`)
     if (query.mode) parts.push(Prisma.sql`row.mode = CAST(${query.mode} AS "ExchangeMode")`)

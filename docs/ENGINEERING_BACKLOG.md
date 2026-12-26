@@ -484,7 +484,9 @@ A suite that could not run is not a closed item and is not a pass.
 
 ## P2
 
-### BL-033 Access token storage
+### BL-033 Access token storage — done in Milestone 17
+
+The access token is held in memory and renewed from the httpOnly refresh cookie. A script running on the page could still act as the member while the page is open, so XSS is still a session compromise. What follows is the original entry.
 
 - Priority: P2
 - Evidence: confirmed. Access token is in `localStorage` (`neighborly.access_token`). Refresh is an httpOnly cookie.

@@ -8,7 +8,7 @@ import {
 import { OfferStatus, Prisma, TransactionStatus } from '@prisma/client'
 import { assertNotBlocked } from '../common/blocks'
 import { audit } from '../common/logger'
-import { activeAccountWhere } from '../common/active-account'
+import { activeAccountWhere, assertActiveAccount } from '../common/active-account'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeText } from '../common/text'
 import { DOMAIN_EVENTS } from '../events/domain-events'
@@ -67,9 +67,10 @@ export class RequestsService {
    */
   async createOffer(offererId: string, requestId: string, input: CreateOfferDto) {
     const request = await this.prisma.needRequest.findUnique({ where: { id: requestId } })
-    if (!request || request.status !== 'PUBLISHED') throw new NotFoundException('Published request not found')
+    if (!request || request.deletedAt || request.status !== 'PUBLISHED') throw new NotFoundException('Published request not found')
     if (request.requesterId === offererId) throw new BadRequestException('You cannot offer on your own request')
     await assertNotBlocked(this.prisma, offererId, request.requesterId)
+    await assertActiveAccount(this.prisma, request.requesterId, 'This request is not taking offers right now')
     if (input.listingIds?.length) {
       const listings = await this.prisma.listing.findMany({ where: { id: { in: input.listingIds }, sellerId: offererId, status: 'PUBLISHED' }, select: { id: true } })
       if (listings.length !== input.listingIds.length) throw new ForbiddenException('Offers may only include your published listings')
@@ -345,6 +346,7 @@ export class RequestsService {
     // An offerer has nothing to accept until the requester counters.
     if (userId !== requesterId && offer.status === OfferStatus.PENDING) throw new ForbiddenException()
     await assertNotBlocked(this.prisma, userId, otherId)
+    await assertActiveAccount(this.prisma, otherId, 'This person cannot take part in an exchange right now')
     if (!negotiableOfferStatuses.includes(offer.status)) throw new BadRequestException('Offer is no longer acceptable')
 
     return this.prisma.$transaction(async tx => {

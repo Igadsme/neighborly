@@ -43,12 +43,17 @@ const housingTrust = { verified: false }
 const jobTrust = { verified: false }
 const serviceTrust = { backgroundCheck: false, rating: null, reviewCount: 0 }
 
+// Nobody can open a link sent to example.com, and an unconfirmed account cannot
+// post or send messages. The public "email confirmed" badge is not set: that
+// has to be earned.
+const emailVerifiedAt = new Date('2026-01-01T00:00:00Z')
+
 async function seedUsers(passwordHash: string) {
   for (const user of Object.values(users)) {
     await prisma.user.upsert({
       where: { email: user.email },
-      update: {},
-      create: { id: user.id, email: user.email, passwordHash, status: 'ACTIVE' }
+      update: { emailVerifiedAt },
+      create: { id: user.id, email: user.email, passwordHash, status: 'ACTIVE', emailVerifiedAt }
     })
     await prisma.profile.upsert({
       where: { userId: user.id },

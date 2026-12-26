@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
+import { APP_INTERCEPTOR } from '@nestjs/core'
+import { CardPrivacyInterceptor } from './common/card-privacy.interceptor'
 import { envValidationSchema } from './common/config/env.validation'
 import { AuthModule } from './auth/auth.module'
 import { HealthModule } from './health/health.module'
@@ -24,6 +26,7 @@ import { MissionsModule } from './missions/missions.module'
 import { NotificationsModule } from './notifications/notifications.module'
 
 @Module({
+  providers: [{ provide: APP_INTERCEPTOR, useClass: CardPrivacyInterceptor }],
   imports: [
     ConfigModule.forRoot({ isGlobal: true, cache: true, validationSchema: envValidationSchema }),
     PrismaModule,

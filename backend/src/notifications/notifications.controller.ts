@@ -2,7 +2,8 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Query, Re
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import { AuthGuard } from '../auth/auth.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
-import { NotificationsService, PreferenceUpdate } from './notifications.service'
+import { ListAlertsQuery, ListNotificationsQuery, UpdatePreferencesDto } from './dto'
+import { NotificationsService } from './notifications.service'
 
 @ApiTags('notifications')
 @ApiBearerAuth()
@@ -12,17 +13,8 @@ export class NotificationsController {
   constructor(private readonly notifications: NotificationsService) {}
 
   @Get()
-  list(
-    @Req() req: AuthenticatedRequest,
-    @Query('unreadOnly') unreadOnly?: string,
-    @Query('limit') limit?: string,
-    @Query('offset') offset?: string
-  ) {
-    return this.notifications.list(req.user.id, {
-      unreadOnly: unreadOnly === 'true',
-      limit: limit ? Number(limit) : undefined,
-      offset: offset ? Number(offset) : undefined
-    })
+  list(@Req() req: AuthenticatedRequest, @Query() query: ListNotificationsQuery) {
+    return this.notifications.list(req.user.id, query)
   }
 
   @Get('unread-count')
@@ -48,13 +40,13 @@ export class NotificationsController {
   }
 
   @Patch('preferences')
-  updatePreferences(@Req() req: AuthenticatedRequest, @Body() input: PreferenceUpdate) {
+  updatePreferences(@Req() req: AuthenticatedRequest, @Body() input: UpdatePreferencesDto) {
     return this.notifications.updatePreferences(req.user.id, input)
   }
 
   @Get('saved-search-alerts')
-  savedSearchAlerts(@Req() req: AuthenticatedRequest, @Query('limit') limit?: string) {
-    return this.notifications.listSavedSearchAlerts(req.user.id, limit ? Number(limit) : undefined)
+  savedSearchAlerts(@Req() req: AuthenticatedRequest, @Query() query: ListAlertsQuery) {
+    return this.notifications.listSavedSearchAlerts(req.user.id, query.limit)
   }
 
   @Patch('saved-search-alerts/:id/read')

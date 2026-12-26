@@ -13,6 +13,7 @@ import {
   MinLength
 } from 'class-validator'
 import { AppealStatus, VerificationMethod, VerificationStatus } from '@prisma/client'
+import { reportReasons } from '../safety/dto'
 
 /** Privacy settings. Defaults are chosen so nothing becomes hidden silently. */
 export class PassportPrivacyDto {
@@ -158,6 +159,22 @@ export class ResolveAppealDto {
   @IsString()
   @MaxLength(2000)
   resolution?: string
+}
+
+export class ListAppealsQuery {
+  @IsOptional()
+  @IsEnum(AppealStatus)
+  status?: AppealStatus
+}
+
+export class ReportReviewDto {
+  @IsIn(reportReasons)
+  reason!: (typeof reportReasons)[number]
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  details?: string
 }
 
 export class PassportQuery {

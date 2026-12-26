@@ -1,5 +1,7 @@
 import { Controller, Get, NotFoundException, Param, ParseUUIDPipe, Res } from '@nestjs/common'
 import type { Response } from 'express'
+import { isHiddenByStaff } from '../common/moderation-hold'
+import { PrismaService } from '../prisma/prisma.service'
 import { StorageService } from './storage.service'
 
 /**
@@ -13,7 +15,10 @@ import { StorageService } from './storage.service'
  */
 @Controller('media')
 export class StorageController {
-  constructor(private readonly storage: StorageService) {}
+  constructor(
+    private readonly storage: StorageService,
+    private readonly prisma: PrismaService
+  ) {}
 
   @Get(':kind/:listingId/:file')
   async read(
@@ -26,6 +31,12 @@ export class StorageController {
     // listingId is already a UUID from ParseUUIDPipe. The file name is still
     // checked here so `..` or an encoded slash cannot walk out of the prefix.
     if (!/^[0-9A-Za-z-]+\.(jpg|png|webp|gif)$/.test(file)) throw new NotFoundException('Not found')
+
+    // What a moderator took down stays down, even for someone holding the link.
+    const listing = await this.prisma.listing.findUnique({ where: { id: listingId }, select: { deletedAt: true } })
+    if (!listing || (listing.deletedAt && (await isHiddenByStaff(this.prisma, listingId)))) {
+      throw new NotFoundException('Not found')
+    }
 
     const objectKey = `listings/${listingId}/${file}`
     const body = await this.storage.get(objectKey).catch(() => undefined)

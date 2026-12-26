@@ -158,17 +158,9 @@ function disableBackgroundSweeps() {
   }
 }
 
-export default async function globalSetup() {
-  const url = process.env.NEIGHBORLY_TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? ''
-  if (!url) return
+/** Empties every application table of a disposable database and says how many there were. */
+export async function clearApplicationTables(url: string) {
   assertDisposable(url)
-  disableBackgroundSweeps()
-
-  const all = specs()
-  if (all.length === 0) {
-    throw new Error('Refusing to reset: no integration specs matched, so the discovery is broken')
-  }
-
   const tables = await applicationTables(url)
   if (tables.length === 0) {
     throw new Error(
@@ -181,8 +173,22 @@ export default async function globalSetup() {
   // so a partial reset cannot leave a half-cleared database behind.
   const list = tables.map(t => `"public"."${t}"`).join(', ')
   await withClient(url, client => client.query(`TRUNCATE ${list} CASCADE;`))
+  return tables.length
+}
+
+export default async function globalSetup() {
+  const url = process.env.NEIGHBORLY_TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? ''
+  if (!url) return
+  disableBackgroundSweeps()
+
+  const all = specs()
+  if (all.length === 0) {
+    throw new Error('Refusing to reset: no integration specs matched, so the discovery is broken')
+  }
+
+  const cleared = await clearApplicationTables(url)
 
   process.stdout.write(
-    `Integration reset: cleared ${tables.length} tables in ${databaseName(url)} for ${all.length} spec files\n`
+    `Integration reset: cleared ${cleared} tables in ${databaseName(url)} for ${all.length} spec files\n`
   )
 }

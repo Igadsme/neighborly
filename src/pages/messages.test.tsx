@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { RealtimeHandlers } from "../lib/realtime"
 import Messages from "./Messages"
+import { storeSession } from "../api/session"
 
 /**
  * The inbox: how conversations open, and what a realtime event does to it.
@@ -53,7 +54,7 @@ beforeEach(() => {
   thread = []
   realtime.subscribed = 0
   realtime.disconnected = 0
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).replace(/^.*\/api\/v1/, "")
     const method = init?.method ?? "GET"

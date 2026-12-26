@@ -18,6 +18,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
 import { maxUploadBytes } from '../common/uploads'
@@ -28,9 +29,11 @@ import {
   ListListingsQuery,
   MyListingsQuery,
   ReorderImagesDto,
+  SaveListingDraftDto,
   SaveSearchDto,
   UpdateListingDto,
-  UpdateSavedSearchDto
+  UpdateSavedSearchDto,
+  ViewerLocationQuery
 } from './dto'
 import { ListingsService } from './listings.service'
 
@@ -105,11 +108,8 @@ export class ListingsController {
   }
 
   @Get(':id')
-  get(@Param('id', ParseUUIDPipe) id: string, @Query('latitude') latitude?: string, @Query('longitude') longitude?: string) {
-    return this.listings.get(id, {
-      latitude: latitude === undefined ? undefined : Number(latitude),
-      longitude: longitude === undefined ? undefined : Number(longitude)
-    })
+  get(@Param('id', ParseUUIDPipe) id: string, @Query() viewer: ViewerLocationQuery) {
+    return this.listings.get(id, viewer)
   }
 
   @Get(':id/manage')
@@ -121,7 +121,7 @@ export class ListingsController {
 
   @Post()
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async create(@Req() request: AuthenticatedRequest, @Body() input: CreateListingDto) {
     await enforceRateLimit('listings', request.user.id)
     return this.listings.create(request.user.id, input)
@@ -130,14 +130,14 @@ export class ListingsController {
   @Post('drafts')
   @ApiBearerAuth()
   @UseGuards(AuthGuard)
-  async saveDraft(@Req() request: AuthenticatedRequest, @Body() input: Partial<CreateListingDto>) {
+  async saveDraft(@Req() request: AuthenticatedRequest, @Body() input: SaveListingDraftDto) {
     await enforceRateLimit('listings', request.user.id)
     return this.listings.saveDraft(request.user.id, input)
   }
 
   @Post(':id/publish')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   publish(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.listings.publish(request.user.id, id)
   }
@@ -158,7 +158,7 @@ export class ListingsController {
 
   @Post(':id/restore')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   restore(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.listings.restore(request.user.id, id)
   }
@@ -202,7 +202,7 @@ export class ListingsController {
   @Post(':id/images')
   @ApiBearerAuth()
   @ApiConsumes('multipart/form-data')
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: maxUploadBytes() } }))
   async uploadImage(
     @Req() request: AuthenticatedRequest,

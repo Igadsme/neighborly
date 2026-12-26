@@ -217,15 +217,15 @@ The [CI workflow](.github/workflows/ci.yml) runs on every pull request and on ev
 - backup and restore of the local Docker database
 - the production Compose file, built and started with production settings
 
-What each journey covers is listed in [Milestone 16](docs/MILESTONE_16_COMPLETE_MODULES.md). To run them locally, start the servers the way the `browser-journey` job does, then run `pnpm test:e2e`.
+What each journey covers is listed in [Milestone 16](docs/MILESTONE_16_COMPLETE_MODULES.md), and the access, accessibility and load tests in [Milestone 17](docs/MILESTONE_17_SECURITY_ACCESSIBILITY.md). To run them locally, start the servers the way the `browser-journey` job does, then run `pnpm test:e2e`.
 
 ### Outstanding release tests
 
 | Validation area | What must be demonstrated | Current status |
 | --- | --- | --- |
 | Two-user E2E | Two accounts complete a realistic listing → interaction → completion journey | Every module automated in CI; staging still pending |
-| Security | Cross-user isolation, role permissions, suspension enforcement, rate limits | Pending |
-| Accessibility | Keyboard interaction, focus management, semantic labels, automated/manual checks | Pending |
+| Security | Cross-user isolation, role permissions, suspension enforcement, rate limits | Every endpoint automated in CI; outside review pending |
+| Accessibility | Keyboard interaction, focus management, semantic labels, automated/manual checks | Automated in CI on every screen; VoiceOver pass pending |
 | API and data | Real-service state transitions, migration compatibility, error cases | Pending |
 | Backup and restore | Restore a usable database from a verified backup in an isolated environment | Pending |
 

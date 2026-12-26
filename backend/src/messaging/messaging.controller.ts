@@ -1,9 +1,10 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
-import { CreateConversationDto, SendMessageDto } from './dto'
+import { CreateConversationDto, ListMessagesQuery, SendMessageDto } from './dto'
 import { MessagingService } from './messaging.service'
 
 @ApiTags('messaging')
@@ -24,6 +25,7 @@ export class MessagingController {
   }
 
   @Post()
+  @UseGuards(VerifiedEmailGuard)
   async create(@Req() req: AuthenticatedRequest, @Body() input: CreateConversationDto) {
     await enforceRateLimit('messaging', req.user.id)
     return this.messaging.createConversation(req.user.id, input)
@@ -33,25 +35,22 @@ export class MessagingController {
   messages(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
-    @Query('limit') limit?: string,
-    @Query('before') before?: string
+    @Query() query: ListMessagesQuery
   ) {
-    return this.messaging.listMessages(req.user.id, id, {
-      limit: limit ? Number(limit) : undefined,
-      before
-    })
+    return this.messaging.listMessages(req.user.id, id, query)
   }
 
   @Get(':id/messages/more')
   async moreMessages(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
-    @Query('before') before?: string
+    @Query() query: ListMessagesQuery
   ) {
-    return { hasMore: await this.messaging.hasMoreMessages(req.user.id, id, before) }
+    return { hasMore: await this.messaging.hasMoreMessages(req.user.id, id, query.before) }
   }
 
   @Post(':id/messages')
+  @UseGuards(VerifiedEmailGuard)
   async send(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: SendMessageDto) {
     await enforceRateLimit('messaging', req.user.id)
     return this.messaging.sendMessage(req.user.id, id, input.body)

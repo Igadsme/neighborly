@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
 import { resetRememberedAccountToken } from "./lib/paths"
+import { storeSession } from "./api/session"
 
 function json(body: unknown, status = 200) {
   return Promise.resolve(
@@ -48,7 +49,7 @@ afterEach(() => {
 
 describe("URL routing", () => {
   it("opens the listing for the path already in the address bar", async () => {
-    window.localStorage.setItem("neighborly.access_token", "test-token")
+    storeSession("test-token", "user-1")
     window.history.replaceState({}, "", "/listings/l1")
     render(<App />)
     expect(await screen.findByText("Listing not found")).toBeTruthy()
@@ -85,7 +86,7 @@ describe("URL routing", () => {
   })
 
   it("restores the previous screen when the browser moves back", async () => {
-    window.localStorage.setItem("neighborly.access_token", "test-token")
+    storeSession("test-token", "user-1")
     window.history.replaceState({}, "", "/listings/l1")
     render(<App />)
     expect(await screen.findByText("Listing not found")).toBeTruthy()
@@ -104,7 +105,7 @@ describe("URL routing", () => {
   })
 
   it("shows moderator access is required for a non-staff member on /reports", async () => {
-    window.localStorage.setItem("neighborly.access_token", "test-token")
+    storeSession("test-token", "user-1")
     window.history.replaceState({}, "", "/reports")
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -133,7 +134,7 @@ describe("URL routing", () => {
   })
 
   it("opens the request feed from the main navigation", async () => {
-    window.localStorage.setItem("neighborly.access_token", "test-token")
+    storeSession("test-token", "user-1")
     window.history.replaceState({}, "", "/home")
     render(<App />)
     const nav = await screen.findByRole("navigation", { name: "Main" })
@@ -159,7 +160,7 @@ describe("URL routing", () => {
       if (url.includes("/notifications")) return json({ items: [], total: 0, unread: 0, limit: 8, offset: 0 })
       return json([])
     })
-    window.localStorage.setItem("neighborly.access_token", "test-token")
+    storeSession("test-token", "user-1")
     window.history.replaceState({}, "", `/requests/${id}/edit`)
     render(<App />)
     expect(await screen.findByText("Only the person who posted this request can edit it.")).toBeTruthy()

@@ -97,6 +97,15 @@ This checklist is what remains before that claim could be made.
       spoken.
 - [ ] Verification states are not overstated.
 
+## Added in milestone 17
+
+- [ ] A member who has not confirmed their email hears the notice, its button,
+      and that a new link was sent.
+- [ ] Each map pin is announced with its title and price, and as pressed when
+      it is open.
+- [ ] A card in the home feed is announced once by its title, and opens with
+      `Control` + `Option` + `Space`.
+
 ## Recording the result
 
 For each item record: pass / fail / not-applicable, the browser and OS version,

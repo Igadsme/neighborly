@@ -16,6 +16,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import { RequestStatus } from '@prisma/client'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { OptionalAuthGuard } from '../auth/optional-auth.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
@@ -30,6 +31,8 @@ import {
   ListOffersQuery,
   ListRequestsQuery,
   SaveRequestDraftDto,
+  TransitionRequestDto,
+  UpdateOfferDto,
   UpdateRequestDto
 } from './dto'
 
@@ -94,7 +97,7 @@ export class RequestsController {
 
   @Post()
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async create(@Req() req: AuthenticatedRequest, @Body() input: CreateRequestDto) {
     await enforceRateLimit('requests', req.user.id)
     return this.lifecycle.create(req.user.id, input, input.publish !== false)
@@ -122,18 +125,18 @@ export class RequestsController {
   /** One endpoint for every legal status move; the state machine decides. */
   @Post(':id/status')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   transition(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { status: RequestStatus; note?: string }
+    @Body() body: TransitionRequestDto
   ) {
     return this.lifecycle.transition(req.user.id, id, body.status, body.note)
   }
 
   @Post(':id/publish')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   publish(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.lifecycle.transition(req.user.id, id, RequestStatus.PUBLISHED)
   }
@@ -147,7 +150,7 @@ export class RequestsController {
 
   @Post(':id/resume')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   resume(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.lifecycle.transition(req.user.id, id, RequestStatus.PUBLISHED)
   }
@@ -183,7 +186,7 @@ export class RequestsController {
 
   @Post(':id/offers')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async createOffer(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
@@ -202,11 +205,11 @@ export class RequestsController {
 
   @Patch('offers/:offerId')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   updateOffer(
     @Req() req: AuthenticatedRequest,
     @Param('offerId', ParseUUIDPipe) offerId: string,
-    @Body() input: { amountCents?: number; message?: string; listingIds?: string[] }
+    @Body() input: UpdateOfferDto
   ) {
     return this.requests.editOffer(req.user.id, offerId, input)
   }
@@ -220,7 +223,7 @@ export class RequestsController {
 
   @Post('offers/:offerId/counter')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async counter(@Req() req: AuthenticatedRequest, @Param('offerId', ParseUUIDPipe) id: string, @Body() input: CounterOfferDto) {
     await enforceRateLimit('offers', req.user.id)
     return this.requests.counterOffer(req.user.id, id, input)
@@ -228,7 +231,7 @@ export class RequestsController {
 
   @Post(':id/offers/:offerId/accept')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   accept(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,

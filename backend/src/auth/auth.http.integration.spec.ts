@@ -111,7 +111,9 @@ describe('Auth HTTP cookie and CSRF contract', () => {
     expect(refresh).toMatch(/HttpOnly/i)
     expect(refresh).toMatch(/SameSite=Lax/i)
     expect(refresh).toMatch(/Path=\/api\/v1\/auth/i)
-    expect(refresh).toMatch(/Max-Age=/i)
+    // Seven days, in seconds. Express takes milliseconds, and passing seconds
+    // once signed everybody out about ten minutes after they closed a tab.
+    expect(Number(/Max-Age=(\d+)/i.exec(refresh!)?.[1])).toBeGreaterThan(6 * 24 * 60 * 60)
 
     const csrf = setCookieAttributes(login.setCookie, CSRF_COOKIE)
     // Readable by the frontend on purpose; the refresh cookie is not.
@@ -131,7 +133,11 @@ describe('Auth HTTP cookie and CSRF contract', () => {
     expect(body).not.toContain(user.refreshCookie.split('=')[1])
     expect(cookieValue(refreshed.setCookie, REFRESH_COOKIE)).not.toBe(user.refreshCookie)
 
-    // The pre-rotation cookie is dead.
+    // The pre-rotation cookie is dead once the two-tab grace window has passed.
+    await prisma.refreshSession.updateMany({
+      where: { user: { email: user.email }, revokedAt: { not: null } },
+      data: { revokedAt: new Date(Date.now() - 60_000) }
+    })
     const replay = await call('/auth/refresh', { cookie: jar, csrf: user.csrfValue })
     expect(replay.status).toBe(401)
   })

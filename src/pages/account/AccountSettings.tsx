@@ -112,9 +112,12 @@ function ProfileTab({
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
-    api.users
-      .profile(status.id)
-      .then((profile) => {
+    // The public profile only has an initial, and saving that would replace the
+    // real last name. So this form reads the account itself.
+    api.auth
+      .me()
+      .then(({ profile }) => {
+        if (!profile) return
         setFirstName(profile.firstName ?? "")
         setLastName(profile.lastName ?? "")
         setDisplayName(profile.displayName ?? "")

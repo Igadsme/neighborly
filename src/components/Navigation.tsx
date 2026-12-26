@@ -337,7 +337,7 @@ export default function Navigation({
                 {unreadMessages > 0 && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 bg-[#E8694A] text-white text-[10px] font-bold rounded-full flex items-center justify-center"
+                    className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 bg-[#C4512D] text-white text-[10px] font-bold rounded-full flex items-center justify-center"
                   >
                     {unreadMessages > 99 ? "99+" : unreadMessages}
                   </span>
@@ -486,7 +486,7 @@ export default function Navigation({
             {unreadMessages > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute top-0 right-0 min-w-4 h-4 px-1 bg-[#E8694A] text-white text-[9px] font-bold rounded-full flex items-center justify-center"
+                className="absolute top-0 right-0 min-w-4 h-4 px-1 bg-[#C4512D] text-white text-[9px] font-bold rounded-full flex items-center justify-center"
               >
                 {unreadMessages > 99 ? "99+" : unreadMessages}
               </span>
@@ -575,7 +575,6 @@ export default function Navigation({
             <button
               key={page}
               type="button"
-              aria-label={label}
               aria-current={isActive(page) ? "page" : undefined}
               onClick={() => onNavigate(page)}
               className={`flex-1 min-h-11 flex flex-col items-center justify-center py-2 gap-0.5 transition-colors ${
@@ -599,7 +598,7 @@ export default function Navigation({
                   {page === "messages" && unreadMessages > 0 && (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-1 -right-1 min-w-3.5 h-3.5 px-1 bg-[#E8694A] text-white text-[8px] font-bold rounded-full flex items-center justify-center"
+                      className="absolute -top-1 -right-1 min-w-3.5 h-3.5 px-1 bg-[#C4512D] text-white text-[8px] font-bold rounded-full flex items-center justify-center"
                     >
                       {unreadMessages > 99 ? "99+" : unreadMessages}
                     </span>
@@ -609,6 +608,7 @@ export default function Navigation({
               <span className={`text-[10px] font-medium ${special ? "text-[#2D6A4F]" : ""}`}>
                 {label}
               </span>
+              {page === "messages" && unreadMessages > 0 && <span className="sr-only">{unreadMessages} unread</span>}
             </button>
           ))}
         </div>

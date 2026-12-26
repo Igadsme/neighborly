@@ -12,14 +12,15 @@ import {
   UseGuards
 } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
-import { MissionStatus } from '@prisma/client'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { OptionalAuthGuard } from '../auth/optional-auth.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
 import {
   CreateMissionDto,
   MissionListQuery,
+  MissionStatusDto,
   ModerateMissionDto,
   ReasonDto,
   ReportMissionDto,
@@ -78,7 +79,7 @@ export class MissionsController {
 
   @Post()
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async create(@Req() req: AuthenticatedRequest, @Body() input: CreateMissionDto) {
     await enforceRateLimit('missions', req.user.id)
     return this.missions.createMission(req.user.id, input)
@@ -108,19 +109,19 @@ export class MissionsController {
   /** Lifecycle: publish, cancel, complete, or archive. */
   @Post(':missionId/status')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   @HttpCode(200)
   setStatus(
     @Req() req: AuthenticatedRequest,
     @Param('missionId', ParseUUIDPipe) missionId: string,
-    @Body() body: { status: MissionStatus; note?: string }
+    @Body() body: MissionStatusDto
   ) {
     return this.missions.transition(req.user.id, missionId, body.status, body.note)
   }
 
   @Post(':missionId/join')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   @HttpCode(200)
   async join(
     @Req() req: AuthenticatedRequest,

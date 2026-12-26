@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import {
   browse,
+  confirmationLink,
   expectNoSeriousA11yIssues,
   firstCategoryId,
   member,
@@ -35,6 +36,15 @@ async function signUp(page: Page, first: string, last: string) {
   await page.getByRole('button', { name: /^Finish setup/ }).click()
   await page.getByRole('button', { name: /^Go to my feed/ }).click()
   await expect(page).toHaveURL(/\/home$/)
+
+  // Until the address is confirmed the app says so, and the link settles it.
+  const notice = page.getByRole('region', { name: 'Confirm your email' })
+  await expect(notice).toBeVisible()
+  await page.goto(await confirmationLink(`${first.toLowerCase()}-${stamp}@example.com`))
+  await expect(page.getByText('Your email address is verified.')).toBeVisible()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(/\/home$/)
+  await expect(notice).toHaveCount(0)
 }
 
 test('two neighbors go from sign-up to reviews', async ({ browser }) => {

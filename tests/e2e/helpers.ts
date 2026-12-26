@@ -40,6 +40,7 @@ export async function expectNoSeriousA11yIssues(page: Page, selector: string) {
 
 export interface Member {
   id: string
+  email: string
   token: string
   name: string
   get: <T = any>(path: string) => Promise<T>
@@ -57,15 +58,20 @@ export async function member(
   name: string,
   neighborhood?: string,
 ): Promise<Member> {
+  const email = `${name.toLowerCase()}-${stamp}@example.com`
   const registered = await request.post('/api/v1/auth/register', {
     data: {
-      email: `${name.toLowerCase()}-${stamp}@example.com`,
+      email,
       password: PASSWORD,
       firstName: name,
       lastName: 'Tester',
     },
   })
   expect(registered.ok(), await registered.text()).toBe(true)
+  // The same link the person would click. Posting is refused without it.
+  const code = new URL(await confirmationLink(email)).searchParams.get('verify')
+  const confirmed = await request.post('/api/v1/auth/verify-email', { data: { token: code } })
+  expect(confirmed.ok(), await confirmed.text()).toBe(true)
   const { accessToken: token } = (await registered.json()) as { accessToken: string }
 
   const send = async (method: string, path: string, data?: object) => {
@@ -79,6 +85,7 @@ export async function member(
     return text ? JSON.parse(text) : undefined
   }
   const account: Omit<Member, 'id'> = {
+    email,
     token,
     name,
     get: path => send('GET', path),
@@ -93,32 +100,47 @@ export async function member(
 /** A browser signed in as that member. */
 export async function browse(browser: Browser, who: Member, path: string, viewport?: typeof PHONE) {
   const session = await openAs(browser, viewport)
-  await session.page.addInitScript(
-    token => window.localStorage.setItem('neighborly.access_token', token),
-    who.token,
-  )
+  // Signing in puts the refresh cookie in this browser. The app gets its own
+  // token from that, exactly as it does after a reload.
+  const login = await session.page.context().request.post('/api/v1/auth/login', { data: { email: who.email, password: PASSWORD } })
+  expect(login.ok(), await login.text()).toBe(true)
+  await session.page.addInitScript(id => window.localStorage.setItem('neighborly.signed_in', id), who.id)
   await session.page.goto(path)
   return session
+}
+
+interface Database {
+  staffRoleAssignment: { create: (args: object) => Promise<unknown> }
+  emailOutbox: { findFirstOrThrow: (args: object) => Promise<{ body: string }> }
+  $disconnect: () => Promise<void>
+}
+
+async function withDatabase<T>(work: (prisma: Database) => Promise<T>): Promise<T> {
+  const load = createRequire(fileURLToPath(new URL('../../backend/package.json', import.meta.url)))
+  const { PrismaClient } = load('@prisma/client') as { PrismaClient: new () => Database }
+  const prisma = new PrismaClient()
+  try {
+    return await work(prisma)
+  } finally {
+    await prisma.$disconnect()
+  }
 }
 
 /**
  * Nothing in the product can make someone staff, on purpose: operators do it
  * in the database. So the tests do too.
  */
-export async function makeStaff(who: Member) {
-  const load = createRequire(fileURLToPath(new URL('../../backend/package.json', import.meta.url)))
-  const { PrismaClient } = load('@prisma/client') as {
-    PrismaClient: new () => {
-      staffRoleAssignment: { create: (args: object) => Promise<unknown> }
-      $disconnect: () => Promise<void>
-    }
-  }
-  const prisma = new PrismaClient()
-  try {
-    await prisma.staffRoleAssignment.create({ data: { userId: who.id, role: 'MODERATOR' } })
-  } finally {
-    await prisma.$disconnect()
-  }
+export const makeStaff = (who: Member) =>
+  withDatabase(prisma => prisma.staffRoleAssignment.create({ data: { userId: who.id, role: 'MODERATOR' } }))
+
+/** The link in the newest email to this address. The outbox is the inbox here: no mail leaves the machine. */
+export async function confirmationLink(email: string) {
+  const mail = await withDatabase(prisma =>
+    prisma.emailOutbox.findFirstOrThrow({ where: { toEmail: email }, orderBy: { createdAt: 'desc' } }),
+  )
+  const link = /https?:\/\/\S+verify=\S+/.exec(mail.body)?.[0]
+  if (!link) throw new Error('The confirmation email has no link')
+  return link
 }
 
 export async function firstCategoryId(who: Member) {

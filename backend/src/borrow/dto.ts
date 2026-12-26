@@ -17,7 +17,7 @@ import {
   Min,
   MinLength
 } from 'class-validator'
-import { BorrowAvailabilityKind, BorrowConditionPhase, BorrowDisputeReason, BorrowDisputeStatus } from '@prisma/client'
+import { BorrowAvailabilityKind, BorrowConditionPhase, BorrowDisputeReason, BorrowDisputeStatus, BorrowRequestStatus } from '@prisma/client'
 
 export const borrowSorts = ['newest', 'oldest', 'due_soon', 'due_late', 'ending_soon'] as const
 export const borrowConditionValues = [
@@ -273,6 +273,12 @@ export class CreateExtensionDto {
   reason?: string
 }
 
+export class RequestReturnDto {
+  @IsOptional()
+  @IsDateString()
+  scheduledAt?: string
+}
+
 export class DecideExtensionDto {
   @IsOptional()
   @IsString()
@@ -409,8 +415,8 @@ export class ListBorrowRequestsQuery {
   scope?: 'borrowed' | 'lent' | 'all'
 
   @IsOptional()
-  @IsString()
-  status?: string
+  @IsEnum(BorrowRequestStatus)
+  status?: BorrowRequestStatus
 
   @IsOptional()
   @Transform(({ value }) => value === true || value === 'true' || value === '1')

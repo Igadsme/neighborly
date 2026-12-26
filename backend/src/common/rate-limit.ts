@@ -12,10 +12,18 @@ type RateLimitRedis = {
 const memory = new Map<string, Bucket>()
 let redisClient: RateLimitRedis | null | undefined
 let loggedRedisFallback = false
+let connecting: Promise<RateLimitRedis | null> | undefined
+let redisRetryAt = 0
+const REDIS_RETRY_MS = 30 * 1000
+const MEMORY_SWEEP_SIZE = 10_000
 
 export const rateLimitPolicies = {
   authRegister: { env: 'RATE_LIMIT_AUTH_REGISTER', limit: 5, windowMs: 15 * 60 * 1000 },
   authLogin: { env: 'RATE_LIMIT_AUTH_LOGIN', limit: 10, windowMs: 15 * 60 * 1000 },
+  // Per account, whoever is asking. High enough that a stranger cannot
+  // easily lock a member out, low enough to stop a guessing run.
+  authLoginAccount: { env: 'RATE_LIMIT_AUTH_LOGIN_ACCOUNT', limit: 50, windowMs: 15 * 60 * 1000 },
+  authPassword: { env: 'RATE_LIMIT_AUTH_PASSWORD', limit: 10, windowMs: 15 * 60 * 1000 },
   // Credential-adjacent routes. Recovery is throttled by client address
   // and by recipient, verification by user, so one caller cannot probe an
   // address list or mail-bomb a target.
@@ -49,11 +57,13 @@ export type RateLimitScope = keyof typeof rateLimitPolicies
 export function resetRateLimitsForTests() {
   memory.clear()
   redisClient = undefined
+  redisRetryAt = 0
   loggedRedisFallback = false
 }
 
 export function setRateLimitClientForTests(client: RateLimitRedis | null) {
   redisClient = client
+  redisRetryAt = client === null ? Number.POSITIVE_INFINITY : 0
   loggedRedisFallback = false
 }
 
@@ -105,6 +115,9 @@ async function hit(key: string, windowMs: number) {
       if (typeof client.pttl === 'function') {
         const ttl = await client.pttl(key)
         if (typeof ttl === 'number' && ttl > 0) ttlMs = ttl
+        // A crash between the two calls above leaves a counter that never
+        // resets, which would lock this caller out for good.
+        else if (ttl === -1) await client.pexpire(key, windowMs)
       }
       return { count, retryAfterSeconds: ttlMs / 1000 }
     } catch {
@@ -113,6 +126,9 @@ async function hit(key: string, windowMs: number) {
     }
   }
   const now = Date.now()
+  if (memory.size > MEMORY_SWEEP_SIZE) {
+    for (const [name, bucket] of memory) if (bucket.resetAt <= now) memory.delete(name)
+  }
   const current = memory.get(key)
   if (!current || current.resetAt <= now) {
     memory.set(key, { count: 1, resetAt: now + windowMs })
@@ -128,19 +144,33 @@ function noteRedisFallback() {
   writeLog('warn', 'rate_limit.redis_fallback', { requestId: currentRequestId() })
 }
 
+/** One connection attempt at a time, and a fresh one after a short wait. */
 async function getRedis() {
-  if (redisClient !== undefined) return redisClient
+  if (redisClient) return redisClient
+  if (redisClient === null && Date.now() < redisRetryAt) return null
+  connecting ??= connectRedis().finally(() => {
+    connecting = undefined
+  })
+  return connecting
+}
+
+async function connectRedis(): Promise<RateLimitRedis | null> {
   const url = process.env.REDIS_URL?.trim()
   if (!url) return null
+  let client: { disconnect: () => void } | undefined
   try {
     const { default: Redis } = await import('ioredis')
-    const client = new Redis(url, { maxRetriesPerRequest: 1, enableOfflineQueue: false, lazyConnect: true })
-    await client.connect()
-    redisClient = client
-    return client
+    const redis = new Redis(url, { maxRetriesPerRequest: 1, enableOfflineQueue: false, lazyConnect: true })
+    client = redis
+    redis.on('error', noteRedisFallback)
+    await redis.connect()
+    redisClient = redis
+    return redis
   } catch {
+    client?.disconnect()
     noteRedisFallback()
     redisClient = null
+    redisRetryAt = Date.now() + REDIS_RETRY_MS
     return null
   }
 }

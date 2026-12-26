@@ -247,9 +247,12 @@ export interface ActiveSession {
 export interface CurrentUser {
   id: string
   email: string
+  emailVerifiedAt?: string | null
   profile?: {
     firstName: string
     lastName: string
+    displayName?: string | null
+    bio?: string | null
     neighborhood?: string | null
     city?: string | null
     state?: string | null
@@ -274,11 +277,13 @@ export interface PublicProfile {
   id: string
   displayName?: string | null
   firstName: string
+  /** An initial, such as "L.". The full name is only in the member's own account. */
   lastName: string
   bio?: string | null
+  /** These are null when the member hides them. */
   neighborhood?: string | null
   city?: string | null
-  memberSince: string
+  memberSince: string | null
   emailVerified: boolean
   ratingAverage: number | null
   reviewCount: number

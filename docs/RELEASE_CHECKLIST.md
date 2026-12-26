@@ -80,7 +80,7 @@ These are outside the June docs PR. A checked line is in the tree at `1f38563` w
 
 ### Still open
 
-- MFA and device sessions. Refresh tokens are issued. Moving the access token out of `localStorage` is still open (BL-033)
+- MFA
 - Draft requests and draft listings
 - Withdraw an offer
 - Messages plus button, typing, and attachments. Listing Detail message send for a UUID listing calls `POST /conversations` and reuses a pairwise thread. Fixture listing ids still use the local modal

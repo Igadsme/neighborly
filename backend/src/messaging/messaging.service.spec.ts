@@ -23,6 +23,7 @@ describe('MessagingService sendMessage', () => {
       }))
     },
     blockedUser: { findFirst: jest.fn() },
+    user: { findUnique: jest.fn(async () => ({ status: 'ACTIVE', deletedAt: null })) },
     $transaction: jest.fn()
   }
   const realtime = { publishMessage: jest.fn(), publishUnreadCounts: jest.fn() }

@@ -619,6 +619,7 @@ export class PassportService {
     await this.assertStaff(staffId)
     const record = await this.prisma.verificationRecord.findUnique({ where: { id: recordId } })
     if (!record) throw new NotFoundException('Verification request not found')
+    if (record.userId === staffId) throw new ForbiddenException('Another staff member has to decide your verification')
     if (record.status === input.status) throw new ConflictException('That is already the current status')
 
     const updated = await this.prisma.$transaction(async tx => {

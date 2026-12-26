@@ -81,7 +81,6 @@ const listing = {
     createdAt: new Date('2025-01-01T00:00:00.000Z')
   },
   seller,
-  _count: { favorites: 3 },
   priceHistory: [],
   images: [
     {
@@ -239,6 +238,7 @@ describe('Public listing HTTP reads', () => {
       groupBy: jest.fn(async () => [{ subjectId: 'seller-1', _avg: { rating: 4.46 }, _count: { _all: 2 } }])
     },
     favorite: {
+      groupBy: jest.fn(async () => [{ listingId: 'listing-1', _count: { _all: 3 } }]),
       findMany: jest.fn(async (args: { select?: SelectSpec; include?: SelectSpec }) => {
         queries.favorites = args as SelectSpec
         if (args.select) return [projectSelect(favorite, args.select)]

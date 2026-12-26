@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
-import { Prisma, ReportTargetType } from '@prisma/client'
+import { Prisma, ReportTargetType, StaffRole } from '@prisma/client'
 import { audit } from '../common/logger'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeOptional, sanitizeText } from '../common/text'
@@ -21,6 +21,10 @@ const staffReportSelect = {
   ...reportSelect,
   reporter: { select: publicUserSelect }
 } satisfies Prisma.ReportSelect
+
+/** Reviews and missions are hidden from their own staff screens. */
+const HIDEABLE: ReportTargetType[] = ['LISTING', 'COMMUNITY_POST', 'MESSAGE']
+const QUEUE_PAGE = 200
 
 @Injectable()
 export class SafetyService {
@@ -118,7 +122,8 @@ export class SafetyService {
     return this.prisma.report.findMany({
       where: { status },
       select: staffReportSelect,
-      orderBy: { createdAt: 'asc' }
+      orderBy: { createdAt: 'asc' },
+      take: QUEUE_PAGE
     })
   }
 
@@ -192,7 +197,10 @@ export class SafetyService {
       select: { role: true }
     })
     if (!role) throw new ForbiddenException('Moderator access is required')
-    return role.role
+  }
+
+  private async hasRole(userId: string, roles: StaffRole[]) {
+    return (await this.prisma.staffRoleAssignment.count({ where: { userId, role: { in: roles } } })) > 0
   }
 
   private async preview(targetType: ReportTargetType, targetId: string) {
@@ -229,7 +237,7 @@ export class SafetyService {
     report: { id: string; targetType: ReportTargetType; targetId: string },
     note: string | null
   ) {
-    if (report.targetType === 'USER') throw new ConflictException('This action does not apply to that report')
+    if (!HIDEABLE.includes(report.targetType)) throw new ConflictException('This action does not apply to that report')
     if (report.targetType === 'LISTING') {
       const updated = await this.prisma.listing.updateMany({
         where: { id: report.targetId, deletedAt: null },
@@ -270,6 +278,9 @@ export class SafetyService {
     const ownerId = await this.ownerOf(report.targetType, report.targetId)
     if (!ownerId) throw new NotFoundException('Report target not found')
     if (ownerId === actorId) throw new ConflictException('You cannot change your own account from this report')
+    if ((await this.hasRole(ownerId, ['MODERATOR', 'ADMIN'])) && !(await this.hasRole(actorId, ['ADMIN']))) {
+      throw new ForbiddenException('Only an admin can change another staff account')
+    }
     const status = kind === 'SUSPEND_USER' ? 'SUSPENDED' : 'ACTIVE'
     const updated = await this.prisma.user.updateMany({
       where: { id: ownerId, deletedAt: null, status: { not: 'DELETED' } },

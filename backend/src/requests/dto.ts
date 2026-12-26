@@ -1,3 +1,4 @@
+import { PartialType } from '@nestjs/swagger'
 import { Transform, Type } from 'class-transformer'
 import {
   ArrayMaxSize,
@@ -230,6 +231,18 @@ export class CreateOfferDto {
   @IsUUID('4', { each: true })
   @ArrayMaxSize(8)
   listingIds?: string[]
+}
+
+export class UpdateOfferDto extends PartialType(CreateOfferDto) {}
+
+export class TransitionRequestDto {
+  @IsEnum(RequestStatus)
+  status!: RequestStatus
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string
 }
 
 export class ListOffersQuery {

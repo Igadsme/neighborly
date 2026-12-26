@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsDate,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -13,6 +14,7 @@ import {
   MinLength
 } from 'class-validator'
 import { MissionCategory, MissionStatus } from '@prisma/client'
+import { reportReasons } from '../safety/dto'
 
 export class CreateMissionDto {
   @IsString()
@@ -181,6 +183,16 @@ export class MissionListQuery {
   offset?: number
 }
 
+export class MissionStatusDto {
+  @IsEnum(MissionStatus)
+  status!: MissionStatus
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string
+}
+
 export class ReasonDto {
   @IsString()
   @MinLength(5)
@@ -188,11 +200,12 @@ export class ReasonDto {
   reason!: string
 }
 
-export class ReportMissionDto extends ReasonDto {
-  @IsString()
-  @MinLength(3)
-  @MaxLength(60)
-  reportReason!: string
+/** `PRIVATE_LOCATION` is a mission-only choice. It is stored as INAPPROPRIATE. */
+export const missionReportReasons = [...reportReasons, 'PRIVATE_LOCATION'] as const
+
+export class ReportMissionDto {
+  @IsIn(missionReportReasons)
+  reportReason!: (typeof missionReportReasons)[number]
 
   @IsOptional()
   @IsString()
@@ -206,8 +219,7 @@ export class ToggleStaffVerificationDto {
 }
 
 export class ModerateMissionDto {
-  @IsEnum(MissionStatus, { message: 'action must be PUBLISH, CANCEL, or COMPLETE' })
-  @IsString()
+  @IsIn(['hide', 'restore'])
   action!: 'hide' | 'restore'
 
   @IsOptional()

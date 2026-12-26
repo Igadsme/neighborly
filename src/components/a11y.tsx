@@ -92,17 +92,93 @@ export function LiveRegion({ message, assertive = false }: { message?: string; a
 }
 
 /**
- * Modal dialog with focus trapping, Escape handling and focus restoration.
- *
- * Implements the WAI-ARIA dialog pattern:
- *  - focus moves into the dialog when it opens
+ * The panel of a modal dialog, with the behaviour the WAI-ARIA dialog pattern
+ * asks for and no opinion about how it looks. Mount it when the dialog opens:
+ *  - focus moves into the dialog, unless a field in it already took it
  *  - Tab and Shift+Tab cycle within the dialog and cannot escape it
  *  - Escape closes it
+ *  - the page behind does not scroll
  *  - focus returns to the element that opened it
- *
- * The label is wired with `aria-labelledby` so the dialog has an accessible
- * name even when its visible heading is not the first child.
  */
+export function DialogPanel({
+  onClose,
+  label,
+  labelledBy,
+  className = "",
+  children,
+}: {
+  onClose: () => void
+  /** The dialog's name. Give this or `labelledBy`. */
+  label?: string
+  /** Id of the element that names the dialog. */
+  labelledBy?: string
+  className?: string
+  children: ReactNode
+}) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  // Read while rendering, because `autoFocus` moves focus before any effect runs.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null)
+
+  useEffect(() => {
+    const panel = panelRef.current
+    if (panel && !panel.contains(document.activeElement)) (focusableWithin(panel)[0] ?? panel).focus()
+    const previous = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.body.style.overflow = previous
+      opener?.focus?.()
+    }
+  }, [opener])
+
+  // On the document, because focus falls back to the page when the focused
+  // button is replaced, for example by a "sent" message.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented) return
+      if (event.key === "Escape") {
+        event.preventDefault()
+        onClose()
+        return
+      }
+      const panel = panelRef.current
+      if (event.key !== "Tab" || !panel) return
+      const items = focusableWithin(panel)
+      if (items.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement
+      const outside = !panel.contains(active)
+      if (event.shiftKey && (active === first || active === panel || outside)) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (active === last || outside)) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [onClose])
+
+  return (
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={labelledBy}
+      aria-label={labelledBy ? undefined : label}
+      tabIndex={-1}
+      className={className}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** The standard dialog: a titled panel over a dimmed page. */
 export function Modal({
   open,
   onClose,
@@ -119,64 +195,10 @@ export function Modal({
   /** Id of an element to use as the accessible name when `title` is absent. */
   labelledBy?: string
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const restoreFocusRef = useRef<HTMLElement | null>(null)
   const generatedId = useId()
   const titleId = labelledBy ?? `${generatedId}-title`
 
-  // Move focus into the dialog on open and remember where it came from, so
-  // closing returns the user to the control they activated.
-  useEffect(() => {
-    if (!open) return
-    restoreFocusRef.current = document.activeElement as HTMLElement | null
-    const first = dialogRef.current ? focusableWithin(dialogRef.current)[0] : null
-    // Fall back to the dialog itself so focus is never left behind the overlay.
-    ;(first ?? dialogRef.current)?.focus()
-    return () => {
-      restoreFocusRef.current?.focus?.()
-    }
-  }, [open])
-
-  // Prevent the page behind the overlay from scrolling while it is open.
-  useEffect(() => {
-    if (!open) return
-    const previous = document.body.style.overflow
-    document.body.style.overflow = "hidden"
-    return () => {
-      document.body.style.overflow = previous
-    }
-  }, [open])
-
   if (!open) return null
-
-  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape") {
-      event.stopPropagation()
-      onClose()
-      return
-    }
-    if (event.key !== "Tab") return
-
-    const container = dialogRef.current
-    if (!container) return
-    const items = focusableWithin(container)
-    if (items.length === 0) {
-      event.preventDefault()
-      return
-    }
-    const first = items[0]
-    const last = items[items.length - 1]
-    const active = document.activeElement
-
-    // Wrap at both ends so focus cannot escape the dialog.
-    if (event.shiftKey && (active === first || !container.contains(active))) {
-      event.preventDefault()
-      last.focus()
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
 
   return (
     <div
@@ -186,14 +208,10 @@ export function Modal({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={title ? titleId : undefined}
-        aria-label={!title && !labelledBy ? "Dialog" : undefined}
-        tabIndex={-1}
-        onKeyDown={handleKeyDown}
+      <DialogPanel
+        onClose={onClose}
+        labelledBy={title || labelledBy ? titleId : undefined}
+        label="Dialog"
         className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto"
       >
         {title && (
@@ -213,7 +231,7 @@ export function Modal({
         )}
         <div className="p-5">{children}</div>
         {footer && <div className="p-5 pt-0 flex flex-wrap gap-3 justify-end">{footer}</div>}
-      </div>
+      </DialogPanel>
     </div>
   )
 }

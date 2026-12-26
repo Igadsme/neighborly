@@ -17,9 +17,10 @@ import {
 } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger'
-import { BorrowAvailabilityKind, BorrowHandoffKind } from '@prisma/client'
+import { BorrowHandoffKind } from '@prisma/client'
 import type { Response } from 'express'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { OptionalAuthGuard } from '../auth/optional-auth.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
@@ -27,15 +28,18 @@ import { StorageService } from '../storage/storage.service'
 import { BorrowService } from './borrow.service'
 import {
   AddEvidenceDto,
+  AvailabilityWindowDto,
   ConfirmHandoffDto,
   CreateBorrowableItemDto,
   CreateBorrowRequestDto,
   CreateExtensionDto,
   DecideBorrowRequestDto,
+  DecideExtensionDto,
   ListBorrowItemsQuery,
   ListBorrowRequestsQuery,
   OpenDisputeDto,
   RecordConditionDto,
+  RequestReturnDto,
   ReviewDisputeDto,
   ScheduleHandoffDto,
   UpdateBorrowableItemDto,
@@ -66,7 +70,7 @@ export class BorrowController {
 
   @Post('items')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async createItem(@Req() req: AuthenticatedRequest, @Body() input: CreateBorrowableItemDto) {
     await enforceRateLimit('listings', req.user.id)
     return this.borrow.createItem(req.user.id, input as unknown as Record<string, unknown>)
@@ -94,7 +98,7 @@ export class BorrowController {
 
   @Post('items/:listingId/publish')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   @HttpCode(200)
   publish(@Req() req: AuthenticatedRequest, @Param('listingId', ParseUUIDPipe) listingId: string) {
     return this.borrow.setItemPublished(req.user.id, listingId, true)
@@ -129,7 +133,7 @@ export class BorrowController {
   addWindow(
     @Req() req: AuthenticatedRequest,
     @Param('listingId', ParseUUIDPipe) listingId: string,
-    @Body() body: { kind: BorrowAvailabilityKind; startsAt: string; endsAt: string; note?: string }
+    @Body() body: AvailabilityWindowDto
   ) {
     return this.borrow.addAvailabilityWindow(req.user.id, listingId, body)
   }
@@ -166,7 +170,7 @@ export class BorrowController {
 
   @Post('items/:listingId/requests')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async createRequest(
     @Req() req: AuthenticatedRequest,
     @Param('listingId', ParseUUIDPipe) listingId: string,
@@ -261,7 +265,7 @@ export class BorrowController {
   requestReturn(
     @Req() req: AuthenticatedRequest,
     @Param('requestId', ParseUUIDPipe) requestId: string,
-    @Body() input: { scheduledAt?: string }
+    @Body() input: RequestReturnDto
   ) {
     return this.borrow.requestReturn(req.user.id, requestId, input)
   }
@@ -319,7 +323,7 @@ export class BorrowController {
   approveExtension(
     @Req() req: AuthenticatedRequest,
     @Param('extensionId', ParseUUIDPipe) extensionId: string,
-    @Body() input: { note?: string }
+    @Body() input: DecideExtensionDto
   ) {
     return this.borrow.decideExtension(req.user.id, extensionId, 'approve', input)
   }
@@ -331,7 +335,7 @@ export class BorrowController {
   rejectExtension(
     @Req() req: AuthenticatedRequest,
     @Param('extensionId', ParseUUIDPipe) extensionId: string,
-    @Body() input: { note?: string }
+    @Body() input: DecideExtensionDto
   ) {
     return this.borrow.decideExtension(req.user.id, extensionId, 'reject', input)
   }

@@ -19,6 +19,7 @@ function fakeSocket(options?: { auth?: Record<string, unknown>; authorization?: 
     handshake: handshake(options?.auth, options?.authorization),
     data: { userId: options?.userId } as { userId?: string },
     disconnect: jest.fn(),
+    on: jest.fn(),
     join: jest.fn().mockResolvedValue(undefined)
   }
   return socket
@@ -94,6 +95,20 @@ describe('MessagingGateway auth', () => {
 
     expect(socket.disconnect).not.toHaveBeenCalled()
     expect(socket.data.userId).toBe(userId)
+  })
+
+  it('ends the connection when the token it was opened with expires', async () => {
+    jest.useFakeTimers()
+    try {
+      const socket = fakeSocket({ auth: { token: jwt.sign({ sub: userId, email }, { secret, expiresIn: 60 }) } })
+      await gateway.handleConnection(socket as unknown as Socket)
+      jest.advanceTimersByTime(58_000)
+      expect(socket.disconnect).not.toHaveBeenCalled()
+      jest.advanceTimersByTime(3_000)
+      expect(socket.disconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('accepts a bearer token on the handshake Authorization header', async () => {

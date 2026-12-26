@@ -14,7 +14,7 @@ export class AuthGuard implements CanActivate {
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<{
       headers: { authorization?: string }
-      user?: { id: string; email: string }
+      user?: { id: string; email: string; emailVerified: boolean }
     }>()
     const token = request.headers.authorization?.replace(/^Bearer\s+/i, '')
     if (!token) throw new UnauthorizedException('Bearer token required')
@@ -23,7 +23,7 @@ export class AuthGuard implements CanActivate {
       const claims = readAccessToken(this.jwt, token)
       const account = await this.prisma.user.findUnique({ where: { id: claims.sub }, select: accountSelect })
       if (!isActiveAccount(account)) throw new UnauthorizedException('Account is not active')
-      request.user = { id: claims.sub, email: claims.email }
+      request.user = { id: claims.sub, email: claims.email, emailVerified: Boolean(account?.emailVerifiedAt) }
       return true
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error

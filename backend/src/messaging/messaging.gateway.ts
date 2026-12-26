@@ -40,7 +40,22 @@ export class MessagingGateway implements OnGatewayInit, OnGatewayConnection {
       await this.attachUser(client)
     } catch {
       client.disconnect(true)
+      return
     }
+    this.disconnectWhenTokenExpires(client)
+  }
+
+  /**
+   * A connection would otherwise outlive its sign-in: someone who was signed
+   * out, suspended, or deleted would keep getting messages until they closed
+   * the page. The app reconnects by itself with a new token if it can get one.
+   */
+  private disconnectWhenTokenExpires(client: HandshakeSocket) {
+    const expiresAt = client.data?.tokenExp
+    if (typeof expiresAt !== 'number') return
+    const timer = setTimeout(() => client.disconnect(), Math.max(0, expiresAt * 1000 - Date.now()))
+    timer.unref()
+    client.on('disconnect', () => clearTimeout(timer))
   }
 
   /**

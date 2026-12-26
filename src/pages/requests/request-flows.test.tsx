@@ -4,6 +4,7 @@ import RequestDetail from "./RequestDetail"
 import RequestFeed from "./RequestFeed"
 import RequestForm from "./RequestForm"
 import MyRequests from "./MyRequests"
+import { storeSession } from "../../api/session"
 
 const requestId = "11111111-1111-4111-8111-111111111111"
 
@@ -40,7 +41,7 @@ function json(body: unknown, status = 200) {
 beforeEach(() => {
   calls = []
   routes = []
-  window.localStorage.setItem("neighborly.access_token", "test-token")
+  storeSession("test-token", "user-1")
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push({

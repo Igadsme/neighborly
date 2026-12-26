@@ -915,8 +915,13 @@ export class BorrowService {
     if (pending) throw new ConflictException('An extension is already awaiting a decision')
 
     const requestedEndAt = new Date(input.requestedEndAt)
-    const problem = validateWindow(request.startAt, requestedEndAt)
+    // The item is already out, so its pickup date is usually in the past. Only
+    // the new return date has to be ahead.
+    const problem = validateWindow(request.startAt, requestedEndAt, { now: request.startAt })
     if (problem) throw new BadRequestException(problem)
+    if (requestedEndAt <= request.endAt || requestedEndAt <= new Date()) {
+      throw new BadRequestException('Choose a return date later than the current one')
+    }
 
     const extension = await this.prisma.$transaction(async tx => {
       const row = await tx.borrowExtension.create({
@@ -980,7 +985,7 @@ export class BorrowService {
             decidedById: lenderId,
             // The note lives only on the event; the column the schema declares
             // is `reason`, which records why it was asked for.
-            reason: input.note ?? null
+            reason: sanitizeOptional(input.note, 500) ?? null
           }
         })
         if (claimed.count === 0) throw new ConflictException('That extension was already decided')
@@ -1045,7 +1050,7 @@ export class BorrowService {
           status: 'APPROVED',
           decidedAt: new Date(),
           decidedById: lenderId,
-          reason: input.note ?? null
+          reason: sanitizeOptional(input.note, 500) ?? null
         }
       })
       if (claimed.count === 0) throw new ConflictException('That extension was already decided')
@@ -1333,16 +1338,14 @@ export class BorrowService {
     })
     if (!dispute) throw new NotFoundException('Dispute not found')
     const decides = to === BorrowDisputeStatus.RESOLVED || to === BorrowDisputeStatus.CLOSED
-    if (decides) {
-      await this.assertStaff(actorId)
-      if ([dispute.borrowRequest.lenderId, dispute.borrowRequest.borrowerId].includes(actorId)) {
-        throw new ForbiddenException('Another staff member has to decide a dispute you are part of')
-      }
-      if (!input.resolution?.trim()) {
-        throw new BadRequestException('Explain the decision. Both people will read it.')
-      }
-    } else {
-      await this.assertParticipantOrStaff(actorId, dispute.borrowRequest)
+    // Every step is a staff step. If one of the two people could mark their own
+    // dispute as under review, the other would think staff had picked it up.
+    await this.assertStaff(actorId)
+    if ([dispute.borrowRequest.lenderId, dispute.borrowRequest.borrowerId].includes(actorId)) {
+      throw new ForbiddenException('Another staff member has to decide a dispute you are part of')
+    }
+    if (decides && !input.resolution?.trim()) {
+      throw new BadRequestException('Explain the decision. Both people will read it.')
     }
     const allowed: Record<BorrowDisputeStatus, BorrowDisputeStatus[]> = {
       OPEN: [BorrowDisputeStatus.UNDER_REVIEW, BorrowDisputeStatus.RESOLVED, BorrowDisputeStatus.CLOSED],
@@ -1444,7 +1447,7 @@ export class BorrowService {
       ...(scope === 'borrowed' ? { borrowerId: userId } : scope === 'lent' ? { lenderId: userId } : {
         OR: [{ borrowerId: userId }, { lenderId: userId }]
       }),
-      ...(query.status ? { status: query.status as BorrowRequestStatus } : {}),
+      ...(query.status ? { status: query.status } : {}),
       ...(query.overdueOnly ? { status: BorrowRequestStatus.OVERDUE } : {})
     }
     const rows = await this.prisma.borrowRequest.findMany({

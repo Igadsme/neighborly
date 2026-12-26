@@ -8,6 +8,7 @@ import {
 import { ListingStatus, Prisma } from '@prisma/client'
 import { activeAccountWhere } from '../common/active-account'
 import { assertGeoQuery, distanceMiles, ilikeContains, milesFrom, orderByIds, pageWithinRadius, round1, toNumber } from '../common/geo-search'
+import { assertNotHiddenByStaff } from '../common/moderation-hold'
 import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { membersRatedAtLeast, publicRating, ratingsForOwners } from '../common/public-rating'
 import { publicUserSelect } from '../common/public-user.select'
@@ -23,6 +24,7 @@ import {
   MAX_LISTING_IMAGES,
   MyListingsQuery,
   ReorderImagesDto,
+  SaveListingDraftDto,
   SaveSearchDto,
   UpdateListingDto,
   UpdateSavedSearchDto
@@ -67,8 +69,7 @@ const publicListingSelect = {
   updatedAt: true,
   deletedAt: true,
   category: true,
-  seller: publicSeller,
-  _count: { select: { favorites: true } }
+  seller: publicSeller
 } satisfies Prisma.ListingSelect
 
 const listingWithImages = {
@@ -87,13 +88,13 @@ function approximate(lat: number, lng: number) {
 }
 
 type PresentableListing = {
+  id: string
   images?: Array<{ id: string; objectKey: string; sortOrder: number }>
   seller?: {
     id: string
     emailVerifiedAt?: Date | null
     passportPrivacy?: { showTrustSignals: boolean } | null
   } | null
-  _count?: { favorites: number }
 }
 
 @Injectable()
@@ -190,7 +191,7 @@ export class ListingsService {
     return this.persist(sellerId, input, 'PUBLISHED')
   }
 
-  saveDraft(sellerId: string, input: Partial<CreateListingDto>) {
+  saveDraft(sellerId: string, input: SaveListingDraftDto) {
     return this.persist(sellerId, input, 'DRAFT')
   }
 
@@ -200,12 +201,10 @@ export class ListingsService {
     if (listing.status === 'PUBLISHED') return listing
     if (listing.status === 'ARCHIVED') {
       // Restoring an archived listing is the same transition as publishing.
-      return this.prisma.listing.update({ where: { id }, data: { status: 'PUBLISHED', deletedAt: null } })
+      return this.republish(listing)
     }
     if (listing.status !== 'DRAFT') throw new ConflictException('Only a draft can be published')
-    if (listing.title.trim().length < 3 || listing.description.trim().length < 10) {
-      throw new BadRequestException('Add a title and description before publishing.')
-    }
+    assertComplete(listing)
     return this.prisma.$transaction(async tx => {
       const published = await tx.listing.update({ where: { id }, data: { status: 'PUBLISHED', deletedAt: null } })
       await this.tellFollowers(tx, published)
@@ -318,7 +317,14 @@ export class ListingsService {
   async restore(userId: string, id: string) {
     const listing = await this.ownedListing(userId, id)
     if (listing.status !== 'ARCHIVED') throw new ConflictException('Only an archived listing can be restored')
-    return this.prisma.listing.update({ where: { id }, data: { status: 'PUBLISHED', deletedAt: null } })
+    return this.republish(listing)
+  }
+
+  private async republish(listing: { id: string; title: string; description: string }) {
+    await assertNotHiddenByStaff(this.prisma, listing.id)
+    // An archived draft was never checked, so it is checked here.
+    assertComplete(listing)
+    return this.prisma.listing.update({ where: { id: listing.id }, data: { status: 'PUBLISHED', deletedAt: null } })
   }
 
   /**
@@ -354,6 +360,8 @@ export class ListingsService {
     const listing = await this.ownedListing(userId, id)
     assertNotReserved(listing)
     if (listing.status === 'SOLD') return listing
+    // Sold listings are public too.
+    if (listing.status === 'ARCHIVED') await assertNotHiddenByStaff(this.prisma, id)
     if (listing.status !== 'PUBLISHED' && listing.status !== 'ARCHIVED') {
       throw new ConflictException('Only a published or paused listing can be marked sold')
     }
@@ -672,13 +680,16 @@ export class ListingsService {
    * public rating, whether their email is confirmed, and how many people saved it.
    */
   private async present<T extends PresentableListing>(listings: T[]) {
-    const ratings = await ratingsForOwners(this.prisma, listings.map(listing => listing.seller?.id ?? ''))
-    return listings.map(({ _count, seller, images, ...listing }) => {
+    const [ratings, saves] = await Promise.all([
+      ratingsForOwners(this.prisma, listings.map(listing => listing.seller?.id ?? '')),
+      this.saveCounts(listings.map(listing => listing.id))
+    ])
+    return listings.map(({ seller, images, ...listing }) => {
       const { emailVerifiedAt, passportPrivacy, ...person } = seller ?? {}
       return {
         ...listing,
         images: (images ?? []).map(image => ({ ...image, url: mediaUrl(image) })),
-        savedCount: _count?.favorites ?? 0,
+        savedCount: saves.get(listing.id) ?? 0,
         seller: {
           ...person,
           ...publicRating(ratings, seller?.id),
@@ -686,6 +697,20 @@ export class ListingsService {
         }
       }
     })
+  }
+
+  /**
+   * How many people saved each listing on this page. A `_count` in the select
+   * would add up every favorite in the database on every read.
+   */
+  private async saveCounts(listingIds: string[]) {
+    if (listingIds.length === 0) return new Map<string, number>()
+    const rows = await this.prisma.favorite.groupBy({
+      by: ['listingId'],
+      where: { listingId: { in: listingIds } },
+      _count: { _all: true }
+    })
+    return new Map(rows.map(row => [row.listingId, row._count._all]))
   }
 
   private imagesOf(listingId: string) {
@@ -761,6 +786,12 @@ function priceAt(history: Array<{ priceCents: number | null; createdAt: Date }>,
 function mediaUrl(image: { objectKey: string }) {
   const [, listingId, file] = image.objectKey.split('/')
   return listingId && file ? `/api/v1/media/listings/${listingId}/${file}` : ''
+}
+
+function assertComplete(listing: { title: string; description: string }) {
+  if (listing.title.trim().length < 3 || listing.description.trim().length < 10) {
+    throw new BadRequestException('Add a title and description before publishing.')
+  }
 }
 
 /** An accepted offer holds the item until that exchange is finished or cancelled. */

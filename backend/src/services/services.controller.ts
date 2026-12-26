@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import { AuthGuard } from '../auth/auth.guard'
+import { VerifiedEmailGuard } from '../auth/verified-email.guard'
 import { AuthenticatedRequest } from '../auth/auth.types'
 import { enforceRateLimit } from '../common/rate-limit'
 import { AcceptQuoteDto, CreateQuoteDto, CreateServiceDto, ListServicesQuery, UpdateServiceDto } from './dto'
@@ -59,7 +60,7 @@ export class ServicesController {
 
   @Post()
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async create(@Req() request: AuthenticatedRequest, @Body() input: CreateServiceDto) {
     await enforceRateLimit('services', request.user.id)
     return this.services.create(request.user.id, input)
@@ -67,7 +68,7 @@ export class ServicesController {
 
   @Post('quotes/:id/accept')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async accept(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: AcceptQuoteDto = {}) {
     await enforceRateLimit('services', request.user.id)
     return this.services.acceptQuote(request.user.id, id, input.priceCents)
@@ -83,7 +84,7 @@ export class ServicesController {
 
   @Post(':id/quotes')
   @ApiBearerAuth()
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, VerifiedEmailGuard)
   async quote(@Req() request: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() input: CreateQuoteDto) {
     await enforceRateLimit('services', request.user.id)
     return this.services.createQuote(request.user.id, id, input)

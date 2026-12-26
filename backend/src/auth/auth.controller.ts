@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Re
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 import type { Request, Response } from 'express'
 import { clientAddress, enforceRateLimit } from '../common/rate-limit'
-import { AuthService } from './auth.service'
+import { AuthService, SESSION_TTL_MS } from './auth.service'
 import { CsrfGuard, hasSetCookie, newCsrfToken } from './csrf.guard'
 import {
   ChangePasswordDto,
@@ -16,8 +16,7 @@ import {
 import { CSRF_COOKIE, csrfCookieAttributes, REFRESH_COOKIE, refreshCookieAttributes } from './session-cookie'
 import { AuthenticatedRequest } from './auth.types'
 import { AuthGuard } from './auth.guard'
-
-const SESSION_COOKIE_MAX_AGE = Math.floor((7 * 24 * 60 * 60 * 1000) / 1000)
+import { hashToken, parseRefreshCookieValue } from './token-crypto'
 
 @ApiTags('auth')
 @Controller('auth')
@@ -44,6 +43,7 @@ export class AuthController {
     @Body() input: LoginDto
   ) {
     await enforceRateLimit('authLogin', clientAddress(request))
+    await enforceRateLimit('authLoginAccount', addressKey(input.email))
     const result = await this.auth.login(input, metaFrom(request))
     this.writeCookies(response, result.refreshToken)
     return publicAuth(result)
@@ -112,9 +112,10 @@ export class AuthController {
   @Post('forgot-password')
   @HttpCode(202)
   async forgotPassword(@Req() request: Request, @Body() input: ForgotPasswordDto) {
-    // Throttled by address so the endpoint cannot be used to probe or to
-    // mail-bomb a single target.
+    // By caller, so it cannot be used to probe, and by recipient, so many
+    // callers cannot fill one person's inbox.
     await enforceRateLimit('authForgotPassword', clientAddress(request))
+    await enforceRateLimit('authForgotPassword', addressKey(input.email))
     return this.auth.forgotPassword(input.email)
   }
 
@@ -129,18 +130,21 @@ export class AuthController {
   @ApiBearerAuth()
   @HttpCode(200)
   @UseGuards(AuthGuard)
-  changePassword(@Req() req: AuthenticatedRequest, @Body() input: ChangePasswordDto) {
-    return this.auth.changePassword(req.user.id, input.currentPassword, input.password)
+  async changePassword(@Req() req: AuthenticatedRequest & Request, @Body() input: ChangePasswordDto) {
+    // The current password is asked for here, so guesses are limited too.
+    await enforceRateLimit('authPassword', req.user.id)
+    const current = parseRefreshCookieValue(cookieValue(req) ?? '')
+    return this.auth.changePassword(req.user.id, input.currentPassword, input.password, current?.sessionId)
   }
 
   private writeCookies(response: Response, refreshToken: string) {
-    response.cookie(REFRESH_COOKIE, refreshToken, refreshCookieAttributes(SESSION_COOKIE_MAX_AGE))
+    response.cookie(REFRESH_COOKIE, refreshToken, refreshCookieAttributes(SESSION_TTL_MS))
     // The double-submit CSRF cookie is issued alongside the session so the
     // browser already holds it before its first cookie-authenticated
     // mutation. Register and login are the only unauthenticated writers,
     // which is why the cookie is minted here rather than only in the guard.
     if (!hasSetCookie(response, CSRF_COOKIE)) {
-      response.cookie(CSRF_COOKIE, newCsrfToken(), csrfCookieAttributes())
+      response.cookie(CSRF_COOKIE, newCsrfToken(), csrfCookieAttributes(SESSION_TTL_MS))
     }
   }
 
@@ -152,6 +156,11 @@ export class AuthController {
 
 function publicAuth(result: { accessToken: string; user: unknown }) {
   return { user: result.user, accessToken: result.accessToken }
+}
+
+/** One rate-limit key per email address, without storing the address. */
+function addressKey(email: string) {
+  return hashToken(email.trim().toLowerCase())
 }
 
 function metaFrom(request: Request) {
