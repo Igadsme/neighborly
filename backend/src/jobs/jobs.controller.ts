@@ -30,6 +30,13 @@ export class JobsController {
     return this.jobs.listMyApplications(request.user.id)
   }
 
+  @Get('mine')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  mine(@Req() request: AuthenticatedRequest) {
+    return this.jobs.listForEmployer(request.user.id)
+  }
+
   @Get(':id/applications')
   @ApiBearerAuth()
   @UseGuards(AuthGuard)

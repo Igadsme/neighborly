@@ -26,6 +26,10 @@ export const DOMAIN_EVENTS = {
   offerUpdated: 'offer.updated',
   offerAccepted: 'offer.accepted',
   offerRejected: 'offer.rejected',
+  listingOfferReceived: 'listing_offer.received',
+  listingOfferCountered: 'listing_offer.countered',
+  listingOfferAccepted: 'listing_offer.accepted',
+  listingOfferClosed: 'listing_offer.closed',
   transactionStatusChanged: 'transaction.status_changed',
   // Milestone 7 borrowing.
   borrowRequested: 'borrow.requested',
@@ -127,6 +131,18 @@ export interface OfferAcceptedPayload {
   conversationId: string
 }
 
+/** Offers on listings. `recipientId` is the person who did not act. */
+export interface ListingOfferPayload {
+  offerId: string
+  listingId: string
+  listingTitle: string
+  recipientId: string
+  transactionId?: string
+  conversationId?: string
+  /** On a closed offer: WITHDRAWN by the buyer or REJECTED by the seller. */
+  status?: string
+}
+
 export interface OfferRejectedPayload {
   offerId: string
   requestId: string
@@ -216,6 +232,8 @@ export interface TransactionStatusChangedPayload {
   participantIds: string[]
   /** One side confirmed completion and the other still has to. */
   awaitingConfirmation?: boolean
+  /** The status is unchanged; the meetup moved. */
+  rescheduled?: boolean
 }
 
 /**
@@ -258,6 +276,10 @@ export interface DomainEventPayloads {
   'offer.updated': OfferUpdatedPayload
   'offer.accepted': OfferAcceptedPayload
   'offer.rejected': OfferRejectedPayload
+  'listing_offer.received': ListingOfferPayload
+  'listing_offer.countered': ListingOfferPayload
+  'listing_offer.accepted': ListingOfferPayload
+  'listing_offer.closed': ListingOfferPayload
   'transaction.status_changed': TransactionStatusChangedPayload
   'borrow.requested': BorrowRequestedPayload
   'borrow.approved': BorrowDecisionPayload

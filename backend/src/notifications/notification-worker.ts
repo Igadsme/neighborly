@@ -24,7 +24,8 @@ export interface NotificationIntent {
 }
 
 /** Plain wording for an exchange update, so nobody reads an enum name. */
-function exchangeTitle(to: string, awaitingConfirmation: boolean): string {
+function exchangeTitle(to: string, awaitingConfirmation: boolean, rescheduled = false): string {
+  if (rescheduled) return 'The meetup for your exchange was changed'
   if (awaitingConfirmation) return 'Your neighbor marked the exchange complete. Confirm it to finish.'
   switch (to) {
     case 'SCHEDULED':
@@ -41,6 +42,32 @@ function exchangeTitle(to: string, awaitingConfirmation: boolean): string {
       return 'Staff closed your exchange as refunded'
     default:
       return 'Your exchange was updated'
+  }
+}
+
+/** Offer types are shared with request offers, so one preference covers both. */
+function listingOfferIntent(type: string, payload: Record<string, unknown>, eventId: string): NotificationIntent {
+  const item = `"${payload.listingTitle ?? 'a listing'}"`
+  const base = { userId: String(payload.recipientId ?? ''), link: `/listings/${payload.listingId}`, dedupe: [eventId] }
+  switch (type) {
+    case DOMAIN_EVENTS.listingOfferReceived:
+      return { ...base, type: 'offer_received', title: `New offer on ${item}` }
+    case DOMAIN_EVENTS.listingOfferCountered:
+      return { ...base, type: 'offer_updated', title: `New price proposed for ${item}` }
+    case DOMAIN_EVENTS.listingOfferAccepted:
+      return {
+        ...base,
+        type: 'offer_accepted',
+        title: `Your price for ${item} was accepted`,
+        body: 'Open the conversation to arrange a time.',
+        link: `/messages/${payload.conversationId}`
+      }
+    default:
+      return {
+        ...base,
+        type: 'offer_rejected',
+        title: payload.status === 'WITHDRAWN' ? `An offer on ${item} was withdrawn` : `Your offer on ${item} was declined`
+      }
   }
 }
 
@@ -264,6 +291,14 @@ export class NotificationWorker implements OnModuleDestroy {
           }
         ].filter(intent => intent.userId && intent.userId !== actorId)
 
+      case DOMAIN_EVENTS.listingOfferReceived:
+      case DOMAIN_EVENTS.listingOfferCountered:
+      case DOMAIN_EVENTS.listingOfferAccepted:
+      case DOMAIN_EVENTS.listingOfferClosed:
+        return [listingOfferIntent(row.type, payload, eventId)].filter(
+          intent => intent.userId && intent.userId !== actorId
+        )
+
       case DOMAIN_EVENTS.transactionStatusChanged:
         return (payload.participantIds as string[] | undefined ?? [])
           // Never notify someone about their own action.
@@ -271,7 +306,7 @@ export class NotificationWorker implements OnModuleDestroy {
           .map(userId => ({
             userId,
             type: 'transaction_updated',
-            title: exchangeTitle(String(payload.to), payload.awaitingConfirmation === true),
+            title: exchangeTitle(String(payload.to), payload.awaitingConfirmation === true, payload.rescheduled === true),
             // The exchange controls live in the conversation. The meeting
             // place is left out on purpose: events carry no locations.
             link: payload.conversationId

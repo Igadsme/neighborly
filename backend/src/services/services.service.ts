@@ -1,9 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma, QuoteStatus } from '@prisma/client'
 import { assertNotBlocked } from '../common/blocks'
 import { activeAccountWhere } from '../common/active-account'
 import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
 import { publicRating, ratingsForOwners, type PublicRating } from '../common/public-rating'
+import { centerFor, coarsen } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
 import { PrismaService } from '../prisma/prisma.service'
@@ -34,6 +35,7 @@ const quoteForProviderSelect = {
   notes: true,
   address: true,
   status: true,
+  priceCents: true,
   createdAt: true,
   updatedAt: true,
   requester: { select: publicUserSelect }
@@ -62,6 +64,7 @@ function presentQuoteForProvider(quote: ProviderQuote) {
     preferredTime: quote.preferredTime,
     notes: quote.notes,
     status: quote.status,
+    priceCents: quote.priceCents,
     createdAt: quote.createdAt,
     updatedAt: quote.updatedAt,
     requester: quote.requester
@@ -133,8 +136,7 @@ export class ServicesService {
         availability: input.availability.trim(),
         tags: cleanList(input.tags) ?? [],
         imageKey: cleanText(input.imageKey),
-        latitude: input.latitude,
-        longitude: input.longitude,
+        ...placeOf(input),
         status: 'PUBLISHED'
       },
       select: publicServiceSelect
@@ -157,8 +159,7 @@ export class ServicesService {
         availability: input.availability?.trim(),
         tags: cleanList(input.tags),
         imageKey: cleanText(input.imageKey),
-        latitude: input.latitude,
-        longitude: input.longitude
+        ...placeOf(input)
       }
     })
     return this.get(id)
@@ -202,6 +203,16 @@ export class ServicesService {
     })
   }
 
+  /** The provider's own services, each with the quote requests it received. */
+  async listForProvider(userId: string) {
+    const rows = await this.prisma.serviceListing.findMany({
+      where: { ownerId: userId, deletedAt: null },
+      select: { id: true, title: true, status: true, quotes: { select: quoteForProviderSelect, orderBy: { createdAt: 'desc' } } },
+      orderBy: { createdAt: 'desc' }
+    })
+    return rows.map(row => ({ ...row, quotes: row.quotes.map(presentQuoteForProvider) }))
+  }
+
   async listMyQuotes(userId: string) {
     const rows = await this.prisma.serviceQuote.findMany({
       where: { requesterId: userId },
@@ -213,6 +224,7 @@ export class ServicesService {
         notes: true,
         address: true,
         status: true,
+        priceCents: true,
         createdAt: true,
         updatedAt: true,
         service: { select: publicServiceSelect }
@@ -237,7 +249,15 @@ export class ServicesService {
     return quotes.map(presentQuoteForProvider)
   }
 
-  async acceptQuote(userId: string, quoteId: string) {
+  acceptQuote(userId: string, quoteId: string, priceCents?: number) {
+    return this.answerQuote(userId, quoteId, QuoteStatus.ACCEPTED, priceCents)
+  }
+
+  declineQuote(userId: string, quoteId: string) {
+    return this.answerQuote(userId, quoteId, QuoteStatus.DECLINED)
+  }
+
+  private async answerQuote(userId: string, quoteId: string, status: QuoteStatus, priceCents?: number) {
     const quote = await this.prisma.serviceQuote.findUnique({
       where: { id: quoteId },
       select: {
@@ -246,13 +266,16 @@ export class ServicesService {
       }
     })
     if (!quote || quote.service.deletedAt || quote.service.status !== 'PUBLISHED') throw new NotFoundException('Quote not found')
-    if (quote.service.ownerId !== userId) throw new ForbiddenException('Only the provider can accept a quote request')
-    if (quote.status === 'ACCEPTED') return presentQuoteForProvider(quote)
-    const updated = await this.prisma.serviceQuote.update({
-      where: { id: quoteId },
-      data: { status: 'ACCEPTED' },
-      select: quoteForProviderSelect
+    if (quote.service.ownerId !== userId) throw new ForbiddenException('Only the provider can answer a quote request')
+    if (quote.status === status) return presentQuoteForProvider(quote)
+    await assertNotBlocked(this.prisma, userId, quote.requester.id)
+    // Conditional, so an accept and a decline sent together cannot both win.
+    const claimed = await this.prisma.serviceQuote.updateMany({
+      where: { id: quoteId, status: QuoteStatus.PENDING },
+      data: { status, priceCents }
     })
+    if (claimed.count === 0) throw new ConflictException('This quote request was already answered')
+    const updated = await this.prisma.serviceQuote.findUniqueOrThrow({ where: { id: quoteId }, select: quoteForProviderSelect })
     return presentQuoteForProvider(updated)
   }
 
@@ -280,4 +303,15 @@ function serviceRadiusExtra(query: ListServicesQuery): Prisma.Sql {
     )`)
   }
   return Prisma.join(parts, ' AND ')
+}
+
+/**
+ * Coordinates from the free-text location: a known neighborhood, the city, or
+ * nothing when it names neither, as "Remote" does. An edit that leaves the
+ * location alone returns nothing, so it does not move the post.
+ */
+function placeOf(input: { latitude?: number; longitude?: number; location?: string }) {
+  if (input.latitude !== undefined && input.longitude !== undefined) return coarsen(input.latitude, input.longitude)
+  if (input.location === undefined) return {}
+  return centerFor(input.location) ?? { latitude: null, longitude: null }
 }

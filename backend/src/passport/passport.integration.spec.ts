@@ -810,4 +810,29 @@ describe('Passport and trust against real PostgreSQL', () => {
     expect(updated.displayName).toBe('Ada L')
     await expect(passport.updateProfile(a, {})).rejects.toBeInstanceOf(BadRequestException)
   })
+
+  it('approves a verification when its appeal is upheld', async () => {
+    const member = await makeUser('verify-appeal')
+    const record = await prisma.verificationRecord.create({
+      data: { userId: member, method: 'COMMUNITY_REFERENCE', status: 'PENDING' }
+    })
+    const appeal = { subjectType: 'VERIFICATION' as const, subjectId: record.id, reason: 'My lease shows this address.' }
+    await expect(passport.submitAppeal(member, appeal)).rejects.toThrow('has not been turned down')
+    await prisma.verificationRecord.update({ where: { id: record.id }, data: { status: 'REJECTED' } })
+    const filed = await passport.submitAppeal(member, appeal)
+    await passport.resolveAppeal(staff, filed.id, { status: 'RESOLVED', resolution: 'The lease checks out.' })
+    expect((await prisma.verificationRecord.findUniqueOrThrow({ where: { id: record.id } })).status).toBe('APPROVED')
+  })
+
+  it('does not let staff decide their own appeal', async () => {
+    const record = await prisma.verificationRecord.create({
+      data: { userId: staff, method: 'COMMUNITY_REFERENCE', status: 'REJECTED' }
+    })
+    const filed = await passport.submitAppeal(staff, {
+      subjectType: 'VERIFICATION',
+      subjectId: record.id,
+      reason: 'My lease shows this address.'
+    })
+    await expect(passport.resolveAppeal(staff, filed.id, { status: 'RESOLVED' })).rejects.toThrow('Another staff member')
+  })
 })

@@ -197,3 +197,13 @@ export class CreateQuoteDto {
   @MaxLength(200)
   address?: string
 }
+
+export class AcceptQuoteDto {
+  /** The provider's price. Optional, because some jobs need a visit first. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100_000_000)
+  priceCents?: number
+}

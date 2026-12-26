@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common'
 import { StorageModule } from '../storage/storage.module'
 import { AuthModule } from '../auth/auth.module'
+import { ListingOffersController } from './listing-offers.controller'
+import { ListingOffersService } from './listing-offers.service'
 import { ListingsController } from './listings.controller'
 import { ListingsService } from './listings.service'
 
@@ -10,8 +12,8 @@ import { ListingsService } from './listings.service'
   // import the application fails to start with an UnknownDependenciesException,
   // because AuthGuard is only provided inside AuthModule's own scope.
   imports: [AuthModule, StorageModule],
-  controllers: [ListingsController],
-  providers: [ListingsService],
+  controllers: [ListingsController, ListingOffersController],
+  providers: [ListingsService, ListingOffersService],
   exports: [ListingsService]
 })
 export class ListingsModule {}

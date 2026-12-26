@@ -3,6 +3,7 @@ import { Prisma, RequestStatus } from '@prisma/client'
 import { audit } from '../common/logger'
 import { activeAccountWhere } from '../common/active-account'
 import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeOptional, sanitizeText } from '../common/text'
 import { DOMAIN_EVENTS } from '../events/domain-events'
@@ -187,7 +188,10 @@ export class RequestLifecycleService {
 
   async create(requesterId: string, input: Record<string, unknown> | object, publish = true) {
     const status = publish ? RequestStatus.PUBLISHED : RequestStatus.DRAFT
-    const data = this.buildData(input as Record<string, unknown>)
+    const data = {
+      ...this.buildData(input as Record<string, unknown>),
+      ...(await locationForPost(this.prisma, requesterId, input))
+    }
     await this.ensureDraftCategory()
 
     const request = await this.prisma.$transaction(async tx => {
@@ -252,7 +256,10 @@ export class RequestLifecycleService {
     if (existing.status === RequestStatus.CANCELLED || existing.status === RequestStatus.FULFILLED) {
       throw new BadRequestException(`A ${existing.status.toLowerCase()} request can no longer be edited`)
     }
-    const data = this.buildData(input as Record<string, unknown>, { partial: true })
+    const data = {
+      ...this.buildData(input as Record<string, unknown>, { partial: true }),
+      ...(await locationForEdit(this.prisma, userId, input))
+    }
 
     const updated = await this.prisma.$transaction(async tx => {
       const row = await tx.needRequest.update({
@@ -383,8 +390,15 @@ export class RequestLifecycleService {
           : {}),
         ...(prefilter.boundingBox
           ? {
-              latitude: { gte: prefilter.boundingBox.minLat, lte: prefilter.boundingBox.maxLat },
-              longitude: { gte: prefilter.boundingBox.minLng, lte: prefilter.boundingBox.maxLng }
+              // A listing with no location is still a candidate; the engine
+              // scores it lower rather than leaving it out.
+              OR: [
+                { latitude: null },
+                {
+                  latitude: { gte: prefilter.boundingBox.minLat, lte: prefilter.boundingBox.maxLat },
+                  longitude: { gte: prefilter.boundingBox.minLng, lte: prefilter.boundingBox.maxLng }
+                }
+              ]
             }
           : {}),
         // A blocked member's listings are not a match for anyone.
@@ -466,8 +480,6 @@ export class RequestLifecycleService {
     if (input.minBudgetCents !== undefined) data.minBudgetCents = input.minBudgetCents
     if (input.budgetFlexible !== undefined) data.budgetFlexible = input.budgetFlexible
     if (input.requirements !== undefined) data.requirements = input.requirements as Prisma.InputJsonValue
-    if (input.latitude !== undefined) data.latitude = input.latitude
-    if (input.longitude !== undefined) data.longitude = input.longitude
     if (input.neighborhood !== undefined) data.neighborhood = sanitizeOptional(String(input.neighborhood), 80)
     if (input.city !== undefined) data.city = sanitizeOptional(String(input.city), 80)
     if (input.radiusMiles !== undefined) data.radiusMiles = input.radiusMiles

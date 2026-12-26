@@ -236,6 +236,8 @@ describe('Abuse limits on auth, messaging, listings, and offers', () => {
         provide: PrismaService,
         useValue: {
           listing: { create: async () => ({ id: listingId }) },
+          profile: { findUnique: async () => null },
+          passportPrivacySettings: { findUnique: async () => null },
           user: {
             findUnique: async (args: { where?: { id?: string } }) => ({
               id: args?.where?.id ?? reporterId,

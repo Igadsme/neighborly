@@ -18,6 +18,7 @@ import { activeAccountWhere } from '../common/active-account'
 import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
 import { assertNotBlocked } from '../common/blocks'
 import { audit } from '../common/logger'
+import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeOptional, sanitizeText } from '../common/text'
 import { DOMAIN_EVENTS } from '../events/domain-events'
@@ -101,6 +102,7 @@ export class BorrowService {
     const item = await this.prisma.listing.create({
       data: {
         ...data,
+        ...(await locationForPost(this.prisma, sellerId, input)),
         sellerId,
         borrowable: true,
         pickupAvailable: true,
@@ -129,7 +131,10 @@ export class BorrowService {
     }
     const updated = await this.prisma.listing.update({
       where: { id: listingId },
-      data: this.itemData(input, {}, true) as Prisma.ListingUpdateInput,
+      data: {
+        ...this.itemData(input, {}, true),
+        ...(await locationForEdit(this.prisma, sellerId, input))
+      } as Prisma.ListingUpdateInput,
       select: itemSelect
     })
     audit('borrow.item_updated', { sellerId, listingId })
@@ -1470,8 +1475,6 @@ export class BorrowService {
       data.usageInstructions = sanitizeText(String(input.usageInstructions), 2000)
     }
     if (input.depositCents !== undefined) data.depositCents = input.depositCents
-    if (input.latitude !== undefined) data.latitude = input.latitude
-    if (input.longitude !== undefined) data.longitude = input.longitude
     if (input.neighborhood !== undefined) data.neighborhood = sanitizeOptional(String(input.neighborhood), 80)
     if (input.city !== undefined) data.city = sanitizeOptional(String(input.city), 80)
     if (input.radiusMiles !== undefined) data.radiusMiles = input.radiusMiles

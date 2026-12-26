@@ -54,6 +54,7 @@ const eventSelect = {
   city: true,
   dateLabel: true,
   timeLabel: true,
+  startsAt: true,
   imageKey: true,
   status: true,
   createdAt: true,
@@ -112,6 +113,13 @@ function presentLost<T extends { kind: string; imageKey: string | null }>(row: T
 
 function presentGiveaway<T extends { author: unknown }>(row: T) {
   return row
+}
+
+function upcoming(startsAt: string | undefined) {
+  if (startsAt === undefined) return undefined
+  const date = new Date(startsAt)
+  if (date.getTime() <= Date.now()) throw new BadRequestException('Choose a start time in the future')
+  return date
 }
 
 @Injectable()
@@ -216,9 +224,14 @@ export class CommunityService {
 
   async listEvents(query: ListLimitQuery) {
     const rows = await this.prisma.communityEvent.findMany({
-      where: { ...published, organizer: activeAccountWhere },
+      where: {
+        ...published,
+        organizer: activeAccountWhere,
+        // Listed until the day after it starts. Older rows have no start time.
+        OR: [{ startsAt: null }, { startsAt: { gte: new Date(Date.now() - 86_400_000) } }]
+      },
       select: eventSelect,
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ startsAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
       take: query.limit,
       skip: query.offset
     })
@@ -244,6 +257,7 @@ export class CommunityService {
         city: cleanText(input.city),
         dateLabel: input.dateLabel.trim(),
         timeLabel: input.timeLabel.trim(),
+        startsAt: upcoming(input.startsAt),
         imageKey: cleanText(input.imageKey),
         status: 'PUBLISHED'
       },
@@ -263,6 +277,7 @@ export class CommunityService {
         city: cleanText(input.city),
         dateLabel: input.dateLabel?.trim(),
         timeLabel: input.timeLabel?.trim(),
+        startsAt: upcoming(input.startsAt),
         imageKey: cleanText(input.imageKey)
       }
     })
@@ -273,6 +288,12 @@ export class CommunityService {
     await this.requireOrganizer(id, userId)
     await this.prisma.communityEvent.update({ where: { id }, data: { status: 'ARCHIVED', deletedAt: new Date() } })
     return { id, status: 'ARCHIVED' as const }
+  }
+
+  /** Events the member said they are going to, so the button survives a reload. */
+  async listAttending(userId: string) {
+    const rows = await this.prisma.communityEventRsvp.findMany({ where: { userId }, select: { eventId: true } })
+    return rows.map(row => row.eventId)
   }
 
   async toggleRsvp(userId: string, eventId: string) {

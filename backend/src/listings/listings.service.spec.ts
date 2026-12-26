@@ -62,7 +62,7 @@ describe('ListingsService public reads', () => {
     expect(query.where).toEqual({
       id: 'listing-1',
       deletedAt: null,
-      status: { in: ['PUBLISHED', 'SOLD'] },
+      status: { in: ['PUBLISHED', 'RESERVED', 'SOLD'] },
       seller: { status: 'ACTIVE', deletedAt: null }
     })
     expectPublicSeller(query.select.seller)
@@ -131,7 +131,7 @@ describe('ListingsService public reads', () => {
     // Only listings a buyer could still act on stay in the saved list.
     expect(query.where).toEqual({
       userId: 'user-1',
-      listing: { deletedAt: null, status: { in: ['PUBLISHED', 'SOLD'] } }
+      listing: { deletedAt: null, status: { in: ['PUBLISHED', 'RESERVED', 'SOLD'] } }
     })
     expectPublicSeller(query.include.listing.select.seller)
     expect(query.include.listing.select.latitude).toBeUndefined()

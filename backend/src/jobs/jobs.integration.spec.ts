@@ -59,4 +59,21 @@ describe('Jobs against real PostgreSQL', () => {
     expect((await service.get(created.id)).title).toBe('Owner only role')
     await service.archive(owner, created.id)
   })
+
+  it('shows the employer who applied, and nobody else', async () => {
+    const job = await service.create(owner, { ...input, title: 'Barista' })
+    await service.apply(other, job.id, { message: 'I live two blocks away.' } as never)
+    const mine = (await service.listForEmployer(owner)).find(row => row.id === job.id)!
+    expect(mine.applications).toHaveLength(1)
+    expect(JSON.stringify(mine)).toContain('I live two blocks away.')
+    expect(JSON.stringify(mine)).not.toContain('@example.com')
+    expect((await service.listForEmployer(other)).some(row => row.id === job.id)).toBe(false)
+  })
+
+  it('finds a job by radius from the location it was posted with', async () => {
+    const { latitude: _lat, longitude: _lng, ...typed } = input
+    const job = await service.create(owner, { ...typed, title: 'Midtown barista' })
+    const found = await service.list({ latitude: 33.78, longitude: -84.38, radiusMiles: 1, limit: 48, offset: 0 } as never)
+    expect(found.map(item => item.id)).toContain(job.id)
+  })
 })

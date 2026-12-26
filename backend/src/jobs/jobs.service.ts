@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { assertNotBlocked } from '../common/blocks'
 import { activeAccountWhere } from '../common/active-account'
 import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { centerFor, coarsen } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
 import { PrismaService } from '../prisma/prisma.service'
@@ -110,8 +111,7 @@ export class JobsService {
         remote: input.remote,
         deadline: cleanText(input.deadline),
         tags: cleanList(input.tags) ?? [],
-        latitude: input.latitude,
-        longitude: input.longitude,
+        ...placeOf(input),
         status: 'PUBLISHED'
       },
       select: publicJobSelect
@@ -136,8 +136,7 @@ export class JobsService {
         remote: input.remote,
         deadline: cleanText(input.deadline),
         tags: cleanList(input.tags),
-        latitude: input.latitude,
-        longitude: input.longitude
+        ...placeOf(input)
       }
     })
     return this.get(id)
@@ -175,6 +174,23 @@ export class JobsService {
       orderBy: { createdAt: 'desc' }
     })
     return rows.map(row => ({ ...row, job: presentJob(row.job) }))
+  }
+
+  /** The employer's own postings, each with everyone who applied. */
+  async listForEmployer(userId: string) {
+    const rows = await this.prisma.jobListing.findMany({
+      where: { ownerId: userId, deletedAt: null },
+      select: {
+        id: true,
+        title: true,
+        company: true,
+        status: true,
+        createdAt: true,
+        applications: { select: applicationSelect, orderBy: { createdAt: 'desc' } }
+      },
+      orderBy: { createdAt: 'desc' }
+    })
+    return rows
   }
 
   async listApplicants(userId: string, jobId: string) {
@@ -227,4 +243,15 @@ function jobRadiusExtra(query: ListJobsQuery): Prisma.Sql {
     )`)
   }
   return Prisma.join(parts, ' AND ')
+}
+
+/**
+ * Coordinates from the free-text location: a known neighborhood, the city, or
+ * nothing when it names neither, as "Remote" does. An edit that leaves the
+ * location alone returns nothing, so it does not move the post.
+ */
+function placeOf(input: { latitude?: number; longitude?: number; location?: string }) {
+  if (input.latitude !== undefined && input.longitude !== undefined) return coarsen(input.latitude, input.longitude)
+  if (input.location === undefined) return {}
+  return centerFor(input.location) ?? { latitude: null, longitude: null }
 }

@@ -16,8 +16,8 @@ import {
   MinLength
 } from 'class-validator'
 
-export const listingSorts = ['newest', 'oldest', 'price_asc', 'price_desc', 'relevance'] as const
-export const listingStatuses = ['DRAFT', 'PUBLISHED', 'SOLD', 'ARCHIVED', 'DELETED'] as const
+export const listingSorts = ['newest', 'oldest', 'price_asc', 'price_desc', 'relevance', 'distance'] as const
+export const listingStatuses = ['DRAFT', 'PUBLISHED', 'RESERVED', 'SOLD', 'ARCHIVED', 'DELETED'] as const
 
 /**
  * Stored condition values are a fixed enum so filtering and grouping stay

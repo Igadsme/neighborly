@@ -350,7 +350,7 @@ export class ReviewsService {
         authorRole: true,
         createdAt: true,
         editedAt: true,
-        transaction: { select: { offerId: true } },
+        transaction: { select: { offerId: true, listingOffer: { select: { listing: { select: { title: true } } } } } },
         author: { select: publicUserSelect }
       }
     })
@@ -380,7 +380,9 @@ export class ReviewsService {
       rating: row.rating,
       body: row.body,
       context: roleLabel(row.authorRole),
-      itemTitle: row.transaction.offerId ? (titleByOffer.get(row.transaction.offerId) ?? null) : null,
+      itemTitle:
+        row.transaction.listingOffer?.listing.title ??
+        (row.transaction.offerId ? (titleByOffer.get(row.transaction.offerId) ?? null) : null),
       createdAt: row.createdAt,
       edited: row.editedAt !== null,
       // Rebuilt field by field rather than passed through, so a future column

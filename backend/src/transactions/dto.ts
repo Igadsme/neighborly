@@ -16,9 +16,22 @@ export class TransitionTransactionDto {
   @MaxLength(300)
   locationNote?: string
 
-  /** What went wrong. Accepted only with `DISPUTED`, and sent to staff. */
+  /**
+   * Why. Accepted with `DISPUTED`, where only staff read it, and from staff
+   * closing a dispute, where both people read it.
+   */
   @IsOptional()
   @IsString()
   @MaxLength(1500)
   note?: string
+}
+
+export class RescheduleDto {
+  @IsISO8601({ strict: true })
+  startsAt!: string
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  locationNote?: string
 }

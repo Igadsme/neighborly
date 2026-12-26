@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer'
-import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator'
+import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator'
 import { communityPostTypes, lostFoundKinds, reactionEmojis } from '../common/vertical-values'
 
 export class CreatePostDto {
@@ -119,6 +119,10 @@ export class CreateEventDto {
   timeLabel!: string
 
   @IsOptional()
+  @IsISO8601({ strict: true })
+  startsAt?: string
+
+  @IsOptional()
   @IsString()
   @MaxLength(300)
   imageKey?: string
@@ -158,6 +162,10 @@ export class UpdateEventDto {
   @MinLength(2)
   @MaxLength(40)
   timeLabel?: string
+
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  startsAt?: string
 
   @IsOptional()
   @IsString()

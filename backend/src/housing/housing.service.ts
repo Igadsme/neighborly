@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { activeAccountWhere } from '../common/active-account'
 import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
 import { publicRating, ratingsForOwners, type PublicRating } from '../common/public-rating'
+import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
 import { PrismaService } from '../prisma/prisma.service'
@@ -115,6 +116,7 @@ export class HousingService {
   }
 
   async create(ownerId: string, input: CreateHousingDto) {
+    const location = await locationForPost(this.prisma, ownerId, input)
     const created = await this.prisma.housingListing.create({
       data: {
         ownerId,
@@ -134,8 +136,7 @@ export class HousingService {
         pets: input.pets ?? false,
         furnished: input.furnished ?? false,
         utilities: cleanText(input.utilities),
-        latitude: input.latitude,
-        longitude: input.longitude,
+        ...location,
         status: 'PUBLISHED',
         images: input.imageKeys?.length
           ? { create: cleanList(input.imageKeys)!.map((objectKey, sortOrder) => ({ objectKey, sortOrder })) }
@@ -149,6 +150,7 @@ export class HousingService {
 
   async update(userId: string, id: string, input: UpdateHousingDto) {
     await this.requireOwner(id, userId)
+    const location = await locationForEdit(this.prisma, userId, input)
     await this.prisma.housingListing.update({
       where: { id },
       data: {
@@ -168,8 +170,7 @@ export class HousingService {
         pets: input.pets,
         furnished: input.furnished,
         utilities: cleanText(input.utilities),
-        latitude: input.latitude,
-        longitude: input.longitude
+        ...location
       }
     })
     if (input.imageKeys) {

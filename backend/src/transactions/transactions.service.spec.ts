@@ -82,6 +82,7 @@ describe('TransactionsService two-sided completion and staff disputes', () => {
     },
     transactionMilestone: { create: jest.fn() },
     staffRoleAssignment: { findFirst: jest.fn() },
+    report: { findFirst: jest.fn(async () => null) },
     review: { create: jest.fn() },
     $queryRaw: jest.fn(),
     $transaction: jest.fn()
@@ -184,7 +185,9 @@ describe('TransactionsService two-sided completion and staff disputes', () => {
       data: {
         transactionId,
         fromStatus: TransactionStatus.DISPUTED,
-        toStatus: TransactionStatus.REFUNDED
+        toStatus: TransactionStatus.REFUNDED,
+        actorId: 'staff-1',
+        note: null
       }
     })
   })

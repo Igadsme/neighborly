@@ -277,6 +277,9 @@ model BorrowStatusEvent {
 enum ListingStatus {
   DRAFT
   PUBLISHED
+  /// An offer was accepted and the exchange is under way. Visible by link,
+  /// absent from search, and closed to new offers.
+  RESERVED
   SOLD
   ARCHIVED
   DELETED
@@ -334,6 +337,7 @@ enum PublishStatus {
 enum QuoteStatus {
   PENDING
   ACCEPTED
+  DECLINED
 }
 
 enum ReviewStatus {
@@ -403,6 +407,7 @@ model User {
   listings                      Listing[]
   requests                      NeedRequest[]
   offers                        RequestOffer[]            @relation("Offerer")
+  listingOffers                 ListingOffer[]            @relation("ListingOfferBuyer")
   favorites                     Favorite[]
   savedSearches                 SavedSearch[]
   preference                    UserPreference?
@@ -758,6 +763,7 @@ model Listing {
   images              ListingImage[]
   favorites           Favorite[]
   offerItems          OfferItem[]
+  offers              ListingOffer[]
   matches             RequestMatch[]
   priceHistory        PriceHistory[]
   savedSearchAlerts   SavedSearchAlert[]
@@ -971,6 +977,42 @@ model Notification {
   @@index([userId, createdAt])
 }
 
+/// A buyer's offer on someone else's listing.
+///
+/// `amountCents` is always the price currently on the table and
+/// `proposedById` is whoever put it there, so only the other person can
+/// accept it. Every price that was ever proposed is kept as a revision.
+model ListingOffer {
+  id           String                 @id @default(uuid()) @db.Uuid
+  listingId    String                 @db.Uuid
+  buyerId      String                 @db.Uuid
+  /// Null means the buyer is asking for a free or unpriced item.
+  amountCents  Int?
+  proposedById String                 @db.Uuid
+  status       OfferStatus            @default(PENDING)
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  listing      Listing                @relation(fields: [listingId], references: [id])
+  buyer        User                   @relation("ListingOfferBuyer", fields: [buyerId], references: [id])
+  revisions    ListingOfferRevision[]
+  transaction  Transaction?
+
+  @@index([listingId, status, createdAt])
+  @@index([buyerId, status, createdAt])
+}
+
+model ListingOfferRevision {
+  id          String       @id @default(uuid()) @db.Uuid
+  offerId     String       @db.Uuid
+  fromUserId  String       @db.Uuid
+  amountCents Int?
+  message     String?
+  createdAt   DateTime     @default(now())
+  offer       ListingOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@index([offerId, createdAt])
+}
+
 /// One alert per (saved search, listing). The unique dedupeKey is what
 /// stops a re-processed listing from alerting the same member twice.
 model SavedSearchAlert {
@@ -1053,10 +1095,13 @@ model Transaction {
   id             String                   @id @default(uuid()) @db.Uuid
   conversationId String?                  @db.Uuid
   offerId        String?                  @db.Uuid
+  /// Set instead of `offerId` when the exchange came from a listing.
+  listingOfferId String?                  @unique @db.Uuid
   status         TransactionStatus        @default(DRAFT)
   createdAt      DateTime                 @default(now())
   updatedAt      DateTime                 @updatedAt
   conversation   Conversation?            @relation(fields: [conversationId], references: [id])
+  listingOffer   ListingOffer?            @relation(fields: [listingOfferId], references: [id])
   participants   TransactionParticipant[]
   milestones     TransactionMilestone[]
   appointments   Appointment[]
@@ -1085,6 +1130,10 @@ model TransactionMilestone {
   transactionId String             @db.Uuid
   fromStatus    TransactionStatus?
   toStatus      TransactionStatus
+  actorId       String?            @db.Uuid
+  /// Why, for the two moves that need a reason: a dispute being opened,
+  /// which only staff may read, and staff closing one, which both people see.
+  note          String?
   createdAt     DateTime           @default(now())
   transaction   Transaction        @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
@@ -1420,6 +1469,8 @@ model ServiceQuote {
   notes         String
   address       String?
   status        QuoteStatus    @default(PENDING)
+  /// The provider's price, given when they accept.
+  priceCents    Int?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   service       ServiceListing @relation(fields: [serviceId], references: [id], onDelete: Cascade)
@@ -1483,6 +1534,8 @@ model CommunityEvent {
   city         String?
   dateLabel    String
   timeLabel    String
+  /// When it starts. Null on events created before this column existed.
+  startsAt     DateTime?
   imageKey     String?
   status       PublishStatus        @default(PUBLISHED)
   createdAt    DateTime             @default(now())
@@ -1492,6 +1545,7 @@ model CommunityEvent {
   rsvps        CommunityEventRsvp[]
 
   @@index([status, createdAt])
+  @@index([status, startsAt])
   @@index([organizerId, status])
 }
 

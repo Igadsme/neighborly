@@ -300,8 +300,8 @@ describe('Listing lifecycle and discovery against real PostgreSQL', () => {
     const origin = { latitude: 33.75, longitude: -84.35 }
     const near = await makeListing({ title: `Near ${marker}`, latitude: 33.755, longitude: -84.35 })
     const far = await makeListing({ title: `Far ${marker}`, latitude: 34.15, longitude: -84.35 })
-    const inside = await makeListing({ title: `Inside ${marker}`, ...shift(origin, 4.9, 0) })
-    const outside = await makeListing({ title: `Outside ${marker}`, ...shift(origin, 5.1, 0) })
+    const inside = await makeListing({ title: `Inside ${marker}`, ...shift(origin, 4, 0) })
+    const outside = await makeListing({ title: `Outside ${marker}`, ...shift(origin, 6, 0) })
 
     const nearby = await service.list({ ...origin, radiusMiles: 5, query: marker })
     const ids = nearby.items.map(item => item.id)
@@ -427,8 +427,14 @@ describe('Listing lifecycle and discovery against real PostgreSQL', () => {
     await service.remove(seller, listing.id)
   })
 
-  it('reports no coordinates for a listing that has none', async () => {
-    const listing = await makeListing({ title: 'No coords', latitude: undefined, longitude: undefined })
+  it('reports no coordinates for a listing outside the launch city', async () => {
+    const listing = await makeListing({
+      title: 'No coords',
+      latitude: undefined,
+      longitude: undefined,
+      neighborhood: undefined,
+      city: 'Savannah'
+    })
     const detail = await service.get(listing.id)
     expect(detail.hasCoordinates).toBe(false)
     expect(detail.approximateLocation).toBeNull()
@@ -537,5 +543,18 @@ describe('Listing lifecycle and discovery against real PostgreSQL', () => {
     await service.remove(seller, listing.id)
     expect((await prisma.listing.findUniqueOrThrow({ where: { id: listing.id } })).status).toBe('DELETED')
     await expect(service.publish(seller, listing.id)).rejects.toThrow('Listing not found')
+  })
+
+  it('finds a listing posted without coordinates, at its neighborhood', async () => {
+    const listing = await makeListing({ title: 'Radius fallback chair', latitude: undefined, longitude: undefined, neighborhood: 'Decatur' })
+    const near = await service.list({ query: 'Radius fallback chair', latitude: 33.77, longitude: -84.3, radiusMiles: 2 })
+    expect(near.items.map(row => row.id)).toEqual([listing.id])
+    expect(near.items[0].distanceMiles).toBeLessThan(1)
+  })
+
+  it('keeps the chosen sort inside a radius', async () => {
+    for (const priceCents of [3000, 1000, 2000]) await makeListing({ title: 'Sorted stool', priceCents })
+    const page = await service.list({ query: 'Sorted stool', latitude: 33.75, longitude: -84.35, radiusMiles: 5, sort: 'price_asc' })
+    expect(page.items.map(row => row.priceCents)).toEqual([1000, 2000, 3000])
   })
 })

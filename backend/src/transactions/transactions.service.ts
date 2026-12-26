@@ -5,12 +5,23 @@ import { sanitizeOptional, sanitizeText } from '../common/text'
 import { DOMAIN_EVENTS } from '../events/domain-events'
 import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
-import { TransitionTransactionDto } from './dto'
+import { settleListing } from '../listings/listing-offers.service'
+import { RescheduleDto, TransitionTransactionDto } from './dto'
 import { assertTransactionTransition } from './transaction-state'
 
 type Tx = Prisma.TransactionClient
 
 type Exchange = Prisma.TransactionGetPayload<{ include: { participants: true } }>
+
+const listingOfferSummary = {
+  id: true,
+  amountCents: true,
+  listing: { select: { id: true, title: true } }
+} satisfies Prisma.ListingOfferSelect
+
+function assertFuture(startsAt: string) {
+  if (new Date(startsAt).getTime() <= Date.now()) throw new BadRequestException('Choose a meetup time in the future')
+}
 
 @Injectable()
 export class TransactionsService {
@@ -31,6 +42,7 @@ export class TransactionsService {
         participants: { include: { user: { select: publicUserSelect } } },
         milestones: { orderBy: { createdAt: 'asc' } },
         appointments: { orderBy: { createdAt: 'asc' } },
+        listingOffer: { select: listingOfferSummary },
         reviews: { where: { authorId: userId }, select: { id: true } }
       },
       orderBy: { updatedAt: 'desc' }
@@ -50,11 +62,91 @@ export class TransactionsService {
         })
       : []
     const offerById = new Map(offers.map(offer => [offer.id, offer]))
-    return rows.map(({ reviews, ...row }) => ({
+    return rows.map(({ reviews, milestones, ...row }) => ({
       ...row,
+      // What was reported goes to staff only. Their answer goes to both people.
+      milestones: milestones.map(({ note, actorId: _actorId, ...milestone }) =>
+        milestone.fromStatus === TransactionStatus.DISPUTED ? { ...milestone, note } : milestone
+      ),
       offer: row.offerId ? (offerById.get(row.offerId) ?? null) : null,
       reviewedByMe: reviews.length > 0
     }))
+  }
+
+  /** Exchanges staff have to decide, with both sides and what was reported. */
+  async listDisputes(staffId: string) {
+    await this.assertStaff(staffId)
+    const rows = await this.prisma.transaction.findMany({
+      where: { status: TransactionStatus.DISPUTED },
+      include: {
+        participants: { include: { user: { select: publicUserSelect } } },
+        milestones: { orderBy: { createdAt: 'asc' } },
+        appointments: { orderBy: { createdAt: 'desc' }, take: 1 },
+        listingOffer: { select: listingOfferSummary }
+      },
+      orderBy: { updatedAt: 'asc' }
+    })
+    const requestOffers = await this.prisma.requestOffer.findMany({
+      where: { id: { in: rows.flatMap(row => (row.offerId ? [row.offerId] : [])) } },
+      select: { id: true, amountCents: true, request: { select: { title: true } } }
+    })
+    return rows.map(row => {
+      const requestOffer = requestOffers.find(offer => offer.id === row.offerId)
+      const opened = row.milestones.filter(milestone => milestone.toStatus === TransactionStatus.DISPUTED).at(-1)
+      return {
+        id: row.id,
+        title: row.listingOffer?.listing.title ?? requestOffer?.request.title ?? 'Exchange',
+        amountCents: row.listingOffer?.amountCents ?? requestOffer?.amountCents ?? null,
+        source: row.listingOffer ? 'listing' : 'request',
+        participants: row.participants.map(({ userId, role, user, completionConfirmedAt }) => ({
+          userId,
+          role: role.toLowerCase(),
+          user,
+          completionConfirmedAt
+        })),
+        appointment: row.appointments[0] ?? null,
+        reportedById: opened?.actorId ?? null,
+        reportedAt: opened?.createdAt ?? row.updatedAt,
+        statusBefore: opened?.fromStatus ?? null,
+        reason: opened?.note ?? null
+      }
+    })
+  }
+
+  /** Moves an agreed meetup. Earlier times are kept; the newest one counts. */
+  async reschedule(userId: string, id: string, input: RescheduleDto) {
+    const transaction = await this.prisma.transaction.findUnique({ where: { id }, include: { participants: true } })
+    if (!transaction) throw new NotFoundException('Transaction not found')
+    if (!transaction.participants.some(participant => participant.userId === userId)) throw new ForbiddenException()
+    assertFuture(input.startsAt)
+    return this.prisma.$transaction(async (tx: Tx) => {
+      await tx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${id}::uuid FOR UPDATE`
+      const current = await tx.transaction.findUniqueOrThrow({ where: { id }, select: { status: true } })
+      if (current.status !== TransactionStatus.SCHEDULED) {
+        throw new BadRequestException('Only a scheduled meetup can be changed')
+      }
+      const appointment = await tx.appointment.create({
+        data: {
+          transactionId: id,
+          startsAt: new Date(input.startsAt),
+          locationNote: sanitizeOptional(input.locationNote, 300) || null
+        }
+      })
+      await this.outbox.record(
+        DOMAIN_EVENTS.transactionStatusChanged,
+        {
+          transactionId: id,
+          conversationId: transaction.conversationId,
+          from: TransactionStatus.SCHEDULED,
+          to: TransactionStatus.SCHEDULED,
+          participantIds: transaction.participants.map(participant => participant.userId),
+          rescheduled: true
+        },
+        { actorId: userId, dedupe: [id, 'RESCHEDULED', appointment.id] },
+        tx
+      )
+      return appointment
+    })
   }
 
   /**
@@ -75,7 +167,7 @@ export class TransactionsService {
         (await this.isStaff(userId))
       if (!staffResolvingDispute) throw new ForbiddenException()
     }
-    this.assertDetailsFit(input)
+    this.assertDetailsFit(transaction.status, input)
 
     // Idempotent: re-requesting the current status returns the
     // current state instead of writing a duplicate milestone.
@@ -85,6 +177,7 @@ export class TransactionsService {
 
     if (transaction.status === TransactionStatus.DISPUTED) {
       await this.assertStaff(userId)
+      if (isParticipant) throw new ForbiddenException('Another staff member has to close an exchange you are part of')
       return this.writeStatus(userId, transaction, input)
     }
 
@@ -96,7 +189,7 @@ export class TransactionsService {
   }
 
   /** Details sent with the wrong status are refused rather than dropped. */
-  private assertDetailsFit(input: TransitionTransactionDto) {
+  private assertDetailsFit(from: TransactionStatus, input: TransitionTransactionDto) {
     const scheduling = input.status === TransactionStatus.SCHEDULED
     if (!scheduling && (input.startsAt !== undefined || input.locationNote !== undefined)) {
       throw new BadRequestException('A meetup time or place can only be set when scheduling')
@@ -104,10 +197,8 @@ export class TransactionsService {
     if (input.locationNote !== undefined && input.startsAt === undefined) {
       throw new BadRequestException('Choose a meetup time as well as a place')
     }
-    if (input.startsAt !== undefined && new Date(input.startsAt).getTime() <= Date.now()) {
-      throw new BadRequestException('Choose a meetup time in the future')
-    }
-    if (input.note !== undefined && input.status !== TransactionStatus.DISPUTED) {
+    if (input.startsAt !== undefined) assertFuture(input.startsAt)
+    if (input.note !== undefined && input.status !== TransactionStatus.DISPUTED && from !== TransactionStatus.DISPUTED) {
       throw new BadRequestException('A note can only be sent when reporting a problem')
     }
   }
@@ -168,9 +259,11 @@ export class TransactionsService {
         data: {
           transactionId,
           fromStatus: TransactionStatus.IN_PROGRESS,
-          toStatus: TransactionStatus.COMPLETED
+          toStatus: TransactionStatus.COMPLETED,
+          actorId: userId
         }
       })
+      await settleListing(tx, transaction.listingOfferId, TransactionStatus.IN_PROGRESS, TransactionStatus.COMPLETED)
       await this.recordChange(tx, userId, transaction, TransactionStatus.COMPLETED)
       return tx.transaction.findUniqueOrThrow({ where: { id: transactionId } })
     })
@@ -193,8 +286,9 @@ export class TransactionsService {
         throw new BadRequestException(`Transaction state changed: expected ${from}, found ${fresh.status}`)
       }
       await tx.transactionMilestone.create({
-        data: { transactionId, fromStatus: from, toStatus: to }
+        data: { transactionId, fromStatus: from, toStatus: to, actorId: userId, note: sanitizeOptional(input.note, 1500) || null }
       })
+      await settleListing(tx, transaction.listingOfferId, from, to)
       if (input.startsAt !== undefined) {
         await tx.appointment.create({
           data: {
@@ -204,6 +298,7 @@ export class TransactionsService {
           }
         })
       }
+      if (from === TransactionStatus.DISPUTED) await this.closeDisputeReport(tx, userId, transaction, input.note)
       if (to === TransactionStatus.DISPUTED) await this.reportDispute(tx, userId, transaction, input.note)
       await this.recordChange(tx, userId, transaction, to)
       return tx.transaction.findUniqueOrThrow({ where: { id: transactionId } })
@@ -230,6 +325,30 @@ export class TransactionsService {
       where: { reporterId_targetType_targetId: key },
       create: { ...key, reason: 'OTHER', details, status: 'OPEN' },
       update: { status: 'OPEN', details: existing?.details ? `${details}\n\nEarlier report: ${existing.details}` : details }
+    })
+  }
+
+  /**
+   * Closes the report this dispute opened, so staff do not handle it twice. A
+   * report that also carries an earlier complaint stays open for a person.
+   */
+  private async closeDisputeReport(tx: Tx, staffId: string, transaction: Exchange, note?: string) {
+    const ids = transaction.participants.map(participant => participant.userId)
+    const report = await tx.report.findFirst({
+      where: {
+        status: 'OPEN',
+        targetType: 'USER',
+        reporterId: { in: ids },
+        targetId: { in: ids },
+        details: { startsWith: `Disputed exchange ${transaction.id}:` },
+        NOT: { details: { contains: 'Earlier report:' } }
+      },
+      select: { id: true }
+    })
+    if (!report) return
+    await tx.report.update({ where: { id: report.id }, data: { status: 'RESOLVED' } })
+    await tx.moderationAction.create({
+      data: { reportId: report.id, actorId: staffId, kind: 'RESOLVE', note: sanitizeOptional(note, 1500) || null }
     })
   }
 

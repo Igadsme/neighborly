@@ -243,6 +243,20 @@ async function buildSteps(db: Tx, emails: string[], userIds: string[]): Promise<
     count: db => db.requestOffer.count({ where: offerWhere }),
     remove: db => db.requestOffer.deleteMany({ where: offerWhere }),
   })
+  const listingOfferWhere = { OR: [{ buyerId: { in: userIds } }, { listingId: { in: listingIds } }] }
+  const revisionWhere = { offer: listingOfferWhere }
+  steps.push({
+    name: 'ListingOfferRevision',
+    where: () => revisionWhere,
+    count: db => db.listingOfferRevision.count({ where: revisionWhere }),
+    remove: db => db.listingOfferRevision.deleteMany({ where: revisionWhere }),
+  })
+  steps.push({
+    name: 'ListingOffer',
+    where: () => listingOfferWhere,
+    count: db => db.listingOffer.count({ where: listingOfferWhere }),
+    remove: db => db.listingOffer.deleteMany({ where: listingOfferWhere }),
+  })
   const matchWhere = { OR: [{ requestId: { in: requestIds } }, { listingId: { in: listingIds } }] }
   steps.push({
     name: 'RequestMatch',

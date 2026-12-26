@@ -16,6 +16,7 @@ import { SafetyModule } from './safety/safety.module'
 import { HousingModule } from './housing/housing.module'
 import { JobsModule } from './jobs/jobs.module'
 import { ServicesModule } from './services/services.module'
+import { NeighborhoodsModule } from './neighborhoods/neighborhoods.module'
 import { StorageModule } from './storage/storage.module'
 import { EventsModule } from './events/events.module'
 import { BorrowModule } from './borrow/borrow.module'
@@ -44,6 +45,7 @@ import { NotificationsModule } from './notifications/notifications.module'
     CommunityModule,
     SafetyModule,
     StorageModule,
+    NeighborhoodsModule,
     NotificationsModule
   ]
 })
