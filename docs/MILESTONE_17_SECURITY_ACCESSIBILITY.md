@@ -8,6 +8,7 @@ Done when no critical or high-severity finding is open. That holds for the autom
 | --- | --- | --- |
 | Every endpoint as a stranger, an unverified member, an unrelated member, the people involved, a moderator and a suspended member | `backend/src/access-matrix.integration.spec.ts` | Yes |
 | Each defect the review confirmed | `backend/src/security-regressions.integration.spec.ts` and the specs next to the code | Yes |
+| No hidden data in a stored photo, for every accepted format | `backend/src/storage/photo-metadata.spec.ts`, `backend/src/storage/storage.integration.spec.ts` | Yes |
 | Every screen, dialog, menu and tab against WCAG 2.2 A and AA rules, on a desktop and a phone | `tests/e2e/accessibility.spec.ts` | Yes |
 | 100 members at once on a large database | `scripts/load-test.mjs` | No, run by hand |
 
@@ -25,10 +26,15 @@ The endpoint test reads the list of routes from the running app: 261 today. A ro
 
 **Taken-down content.** When staff hide something, its owner cannot bring it back by editing or republishing it, and its photos stop loading.
 
+**Photos.** A photo is stored without its GPS position, time, device or any other hidden data. The picture is not recompressed, and only its rotation is kept. This covers listing photos and the private photos in borrow disputes. A file that cannot be read as an image is refused.
+
+Photos stored before this need one run of `pnpm photos:clean` in `backend/`, which counts them, and then `pnpm photos:clean --execute`, which overwrites them. In the API image use `node dist/ops/clean-stored-photos.js`. A bucket with versioning keeps the old copies until they are removed, and a browser or CDN can hold an old copy for up to a year.
+
 **Names and places.** Public pages show the first letter of a last name. A hidden neighborhood or city is hidden on every card. Migration `0020` rounded every saved location to about half a mile, like new ones. The removed decimals cannot be recovered, on purpose.
 
 ## Defects found and fixed
 
+- Public photos kept the exact GPS position phones store in them. A separate check of the whole app found this after the first part of the milestone was merged. The endpoint test did not look inside files.
 - Borrow extension requests were always refused once the pickup date had passed, which is when people need them.
 - Participants could mark their own dispute "under review" and write a decision on it.
 - Precise coordinates saved before milestone 16 were still in the database.

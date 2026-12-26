@@ -4,10 +4,12 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client
 } from '@aws-sdk/client-s3'
 import { allowedImageTypes, maxUploadBytes } from '../common/uploads'
+import { DamagedImageError, stripPhotoMetadata } from './photo-metadata'
 
 /**
  * Object storage for listing images.
@@ -93,6 +95,16 @@ const EXTENSIONS: Record<string, string> = {
   'image/gif': 'gif'
 }
 
+/** The photo without hidden data, or undefined when it cannot be read. */
+function withoutMetadata(buffer: Buffer, contentType: string): Buffer | undefined {
+  try {
+    return stripPhotoMetadata(buffer, contentType)
+  } catch (error) {
+    if (error instanceof DamagedImageError) return undefined
+    throw error
+  }
+}
+
 @Injectable()
 export class StorageService {
   private cachedClient?: S3Client
@@ -108,36 +120,7 @@ export class StorageService {
    * and the key is random so a filename is never reflected into storage.
    */
   async putListingImage(listingId: string, buffer: Buffer, declaredType?: string): Promise<StoredObject> {
-    const config = this.require()
-    const detected = detectImageType(buffer)
-    if (!detected) {
-      throw new UnsupportedMediaTypeException('That file is not a JPEG, PNG, WebP, or GIF image')
-    }
-    // The bytes are the authority. A declared type that disagrees is
-    // rejected rather than silently trusted, which blocks a renamed .exe.
-    if (declaredType && declaredType.toLowerCase().split(';')[0].trim() !== detected) {
-      throw new UnsupportedMediaTypeException('File content does not match its declared type')
-    }
-    if (!allowedImageTypes().includes(detected)) {
-      throw new UnsupportedMediaTypeException('That image type is not accepted')
-    }
-    if (buffer.length < 1) throw new BadRequestException('File is empty')
-    if (buffer.length > maxUploadBytes()) throw new PayloadTooLargeException('Image exceeds the upload size limit')
-
-    const objectKey = `listings/${listingId}/${randomUUID()}.${EXTENSIONS[detected] ?? 'bin'}`
-    await this.s3().send(
-      new PutObjectCommand({
-        Bucket: config.bucket,
-        Key: objectKey,
-        // Never trust a client-supplied content type on the stored object.
-        ContentType: detected,
-        Body: buffer,
-        // Listing media is served to anonymous readers, so it is public-read
-        // on the object while the bucket itself stays private.
-        ACL: 'public-read'
-      })
-    )
-    return { objectKey, contentType: detected, size: buffer.length }
+    return this.putPhoto(`listings/${listingId}`, 'public-read', buffer, declaredType)
   }
 
   /**
@@ -151,32 +134,91 @@ export class StorageService {
    * nothing the client supplied is reflected into storage.
    */
   async putEvidence(listingId: string, buffer: Buffer, declaredType?: string): Promise<StoredObject> {
+    return this.putPhoto(`evidence/${listingId}`, 'private', buffer, declaredType)
+  }
+
+  /** The one way a photo gets into storage, so none skips a check. */
+  private async putPhoto(
+    prefix: string,
+    // Listing media is served to anonymous readers, so it is public-read on
+    // the object while the bucket itself stays private. Evidence is private
+    // by design: its route authorizes every read.
+    acl: 'public-read' | 'private',
+    buffer: Buffer,
+    declaredType?: string
+  ): Promise<StoredObject> {
     const config = this.require()
     const detected = detectImageType(buffer)
     if (!detected) {
       throw new UnsupportedMediaTypeException('That file is not a JPEG, PNG, WebP, or GIF image')
     }
+    // The bytes are the authority. A declared type that disagrees is
+    // rejected rather than silently trusted, which blocks a renamed .exe.
     if (declaredType && declaredType.toLowerCase().split(';')[0].trim() !== detected) {
       throw new UnsupportedMediaTypeException('File content does not match its declared type')
     }
     if (!allowedImageTypes().includes(detected)) {
       throw new UnsupportedMediaTypeException('That image type is not accepted')
     }
-    if (buffer.length < 1) throw new BadRequestException('File is empty')
     if (buffer.length > maxUploadBytes()) throw new PayloadTooLargeException('Image exceeds the upload size limit')
 
-    const objectKey = `evidence/${listingId}/${randomUUID()}.${EXTENSIONS[detected] ?? 'bin'}`
+    const body = withoutMetadata(buffer, detected)
+    if (!body) throw new UnsupportedMediaTypeException('That image is damaged. Try another photo.')
+
+    const objectKey = `${prefix}/${randomUUID()}.${EXTENSIONS[detected] ?? 'bin'}`
+    await this.s3().send(
+      new PutObjectCommand({
+        Bucket: config.bucket,
+        Key: objectKey,
+        // Never trust a client-supplied content type on the stored object.
+        ContentType: detected,
+        Body: body,
+        ACL: acl
+      })
+    )
+    return { objectKey, contentType: detected, size: body.length }
+  }
+
+  /** Every photo in the bucket, including any that no row points at. */
+  async *photoKeys(): AsyncGenerator<string> {
+    const config = this.require()
+    for (const Prefix of ['listings/', 'evidence/']) {
+      let ContinuationToken: string | undefined
+      do {
+        const page = await this.s3().send(
+          new ListObjectsV2Command({ Bucket: config.bucket, Prefix, ContinuationToken })
+        )
+        for (const object of page.Contents ?? []) if (object.Key) yield object.Key
+        ContinuationToken = page.NextContinuationToken
+      } while (ContinuationToken)
+    }
+  }
+
+  /**
+   * Cleans one photo stored before uploads were cleaned, under the same key
+   * and with the same access. Without `execute` it only reports.
+   */
+  async cleanStoredPhoto(
+    objectKey: string,
+    execute: boolean
+  ): Promise<'clean' | 'has-metadata' | 'cleaned' | 'unreadable'> {
+    const config = this.require()
+    const stored = await this.get(objectKey)
+    const detected = stored && detectImageType(stored.body)
+    const body = detected && withoutMetadata(stored.body, detected)
+    if (!body) return 'unreadable'
+    if (body.equals(stored.body)) return 'clean'
+    if (!execute) return 'has-metadata'
     await this.s3().send(
       new PutObjectCommand({
         Bucket: config.bucket,
         Key: objectKey,
         ContentType: detected,
-        Body: buffer,
-        // Private by design: the evidence route authorizes every read.
-        ACL: 'private'
+        Body: body,
+        ACL: objectKey.startsWith('listings/') ? 'public-read' : 'private'
       })
     )
-    return { objectKey, contentType: detected, size: buffer.length }
+    return 'cleaned'
   }
 
   async remove(objectKey: string) {

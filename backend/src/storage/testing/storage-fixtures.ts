@@ -1,6 +1,7 @@
 import { UnsupportedMediaTypeException } from '@nestjs/common'
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { randomUUID } from 'node:crypto'
+import { crc32 } from 'node:zlib'
 import { StorageService, storageConfig } from '../storage.service'
 
 /**
@@ -78,18 +79,14 @@ export function jpegBytes(): Buffer {
 }
 
 export function webpBytes(): Buffer {
-  const head = Buffer.from('RIFF', 'ascii')
-  const size = Buffer.alloc(4)
-  size.writeUInt32LE(4, 0)
-  const tag = Buffer.from('WEBP', 'ascii')
-  return Buffer.concat([head, size, tag, Buffer.from([0x56, 0x50, 0x38, 0x20])])
+  return Buffer.from(
+    'UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAAAdQqCIXpf+BiOh/AAA=',
+    'base64'
+  )
 }
 
 export function gifBytes(): Buffer {
-  return Buffer.concat([
-    Buffer.from('GIF89a', 'ascii'),
-    Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00])
-  ])
+  return Buffer.from('R0lGODdhAgACAIEAAMhQKAAAAAAAAAAAACwAAAAAAgACAAAIBgABCAQQEAA7', 'base64')
 }
 
 /** A real PDF header: must never be accepted as an image. */
@@ -106,3 +103,73 @@ export function polyglotBytes(): Buffer {
 }
 
 export { UnsupportedMediaTypeException, randomUUID }
+
+/** A little-endian EXIF block like a phone writes: rotation, then a GPS block. */
+export function exifWithGps(orientation = 1): Buffer {
+  const tiff = Buffer.alloc(38)
+  tiff.write('II*\0', 0, 'latin1')
+  tiff.writeUInt32LE(8, 4)
+  tiff.writeUInt16LE(2, 8)
+  tiff.writeUInt16LE(0x0112, 10)
+  tiff.writeUInt16LE(3, 12)
+  tiff.writeUInt32LE(1, 14)
+  tiff.writeUInt16LE(orientation, 18)
+  tiff.writeUInt16LE(0x8825, 22) // GPS position
+  tiff.writeUInt16LE(4, 24)
+  tiff.writeUInt32LE(1, 26)
+  tiff.writeUInt32LE(38, 30)
+  return Buffer.concat([tiff, Buffer.from('GPS-SECRET 33.7490 N 84.3880 W')])
+}
+
+/** The same picture with hidden data in every place its format allows. */
+export function withHiddenData(plain: Buffer, type: string, orientation = 1, exif = exifWithGps(orientation)): Buffer {
+  const secret = Buffer.from('GPS-SECRET')
+  if (type === 'image/jpeg') {
+    const segment = (marker: number, data: Buffer) => {
+      const head = Buffer.from([0xff, marker, 0, 0])
+      head.writeUInt16BE(data.length + 2, 2)
+      return Buffer.concat([head, data])
+    }
+    return Buffer.concat([
+      plain.subarray(0, 2),
+      segment(0xe1, Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), exif])),
+      segment(0xe1, Buffer.concat([Buffer.from('http://ns.adobe.com/xap/1.0/\0', 'latin1'), secret])),
+      segment(0xed, secret),
+      segment(0xfe, secret),
+      plain.subarray(2),
+      secret
+    ])
+  }
+  if (type === 'image/png') {
+    const chunk = (name: string, data: Buffer) => {
+      const body = Buffer.concat([Buffer.from(name, 'latin1'), data])
+      const size = Buffer.alloc(4)
+      size.writeUInt32BE(data.length)
+      const sum = Buffer.alloc(4)
+      sum.writeUInt32BE(crc32(body))
+      return Buffer.concat([size, body, sum])
+    }
+    const afterHeader = 33
+    return Buffer.concat([
+      plain.subarray(0, afterHeader),
+      chunk('eXIf', exif),
+      chunk('tEXt', secret),
+      chunk('iTXt', secret),
+      plain.subarray(afterHeader),
+      secret
+    ])
+  }
+  if (type === 'image/webp') {
+    const chunk = (name: string, data: Buffer) => {
+      const head = Buffer.alloc(8)
+      head.write(name, 0, 'latin1')
+      head.writeUInt32LE(data.length, 4)
+      return Buffer.concat([head, data, Buffer.alloc(data.length % 2)])
+    }
+    const body = Buffer.concat([plain.subarray(8), chunk('EXIF', exif), chunk('XMP ', secret)])
+    return Buffer.concat([chunk('RIFF', body), secret])
+  }
+  // GIF: a comment block before the end marker, and bytes after it.
+  const comment = Buffer.concat([Buffer.from([0x21, 0xfe, secret.length]), secret, Buffer.from([0])])
+  return Buffer.concat([plain.subarray(0, -1), comment, Buffer.from([0x3b]), secret])
+}
