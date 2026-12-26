@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, type FormEvent } from "react"
 import NotificationBell from "./NotificationBell"
 import { Avatar, Icon } from "./ui"
 import { Menu } from "./a11y"
 import { api } from "../api/client"
+import { exploreSearchString } from "../lib/explore-link"
 
 type Page =
   | "landing"
@@ -169,6 +170,16 @@ export default function Navigation({
     return () => window.removeEventListener("focus", onFocus)
   }, [loadViewer])
 
+  // Submitting is what moves the member to the results, so the field can be
+  // typed into without the page changing under them.
+  const searchFor = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const query = new FormData(event.currentTarget).get("q")
+    const search = exploreSearchString({ query: typeof query === "string" ? query : "" })
+    if (search && onNavigateRoute) onNavigateRoute("explore", search)
+    else onNavigate("explore")
+  }
+
   const isActive = (p: Page) => currentPage === p
   const displayName = viewer?.displayName || "Your account"
   const place = [viewer?.neighborhood, viewer?.city].filter(Boolean).join(" · ")
@@ -219,7 +230,7 @@ export default function Navigation({
               widths.
             */}
             <div className="flex-1 min-w-0 max-w-md">
-              <div className="relative">
+              <form role="search" onSubmit={searchFor} className="relative">
                 <Icon
                   name="search"
                   size={15}
@@ -227,17 +238,12 @@ export default function Navigation({
                 />
                 <input
                   type="search"
+                  name="q"
                   aria-label="Search listings"
-                  placeholder="Search for anything nearby..."
+                  placeholder="Search..."
                   className="w-full h-9 pl-9 pr-4 bg-[#F5F4EF] border border-transparent rounded-full text-sm text-[#1B2A4A] placeholder:text-[#5C6E8A] focus:outline-none focus:bg-white focus:border-[#2D6A4F] transition-all"
-                  // Focusing used to navigate away immediately, which made the
-                  // field impossible to type into. Submitting is what moves
-                  // the user to the full search experience.
-                  onKeyDown={event => {
-                    if (event.key === "Enter") onNavigate("explore")
-                  }}
                 />
-              </div>
+              </form>
             </div>
 
             {/* Nav links */}
@@ -409,7 +415,7 @@ export default function Navigation({
             <span className="font-display font-semibold text-[#1B2A4A]">Neighborly</span>
           </button>
 
-          <div className="flex-1 relative">
+          <form role="search" onSubmit={searchFor} className="flex-1 relative">
             <Icon
               name="search"
               size={14}
@@ -417,14 +423,12 @@ export default function Navigation({
             />
             <input
               type="search"
+              name="q"
               aria-label="Search listings"
               placeholder="Search..."
               className="w-full h-8 pl-8 pr-3 bg-[#F5F4EF] rounded-full text-sm text-[#1B2A4A] placeholder:text-[#5C6E8A] focus:outline-none"
-              onKeyDown={event => {
-                if (event.key === "Enter") onNavigate("explore")
-              }}
             />
-          </div>
+          </form>
 
           <button
             type="button"

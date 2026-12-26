@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react"
-import { Button, ProgressBar, Badge, Icon } from "../components/ui"
+import { Button, ProgressBar, Badge } from "../components/ui"
 import ImageManager from "../components/listing/ImageManager"
+import NeighborhoodSelect, { useNeighborhoodChoice } from "../components/NeighborhoodSelect"
+import { HOME_CITY } from "../lib/neighborhoods"
+import { CONDITIONS, conditionLabel } from "../lib/view"
 import { api, readError } from "../api/client"
 import type { ListingInput, StoredImage } from "../api/types"
 
-type Page = "home" | "dashboard"
+type Page = "home" | "listing" | "create-marketplace" | "community"
 
 interface CreateListingProps {
-  onNavigate: (p: Page) => void
+  onNavigate: (p: Page, id?: string) => void
 }
 
 const listingTypes = [
@@ -51,7 +54,7 @@ const listingTypes = [
     id: "vehicle",
     emoji: "🚗",
     label: "Vehicle",
-    desc: "Cars, bikes, boats, and parts",
+    desc: "Cars, motorcycles, boats, and parts",
   },
   {
     id: "lost-found",
@@ -61,66 +64,60 @@ const listingTypes = [
   },
 ]
 
-const categories = [
-  "Furniture",
-  "Electronics",
-  "Clothing & Accessories",
-  "Vehicles",
-  "Sports & Outdoors",
-  "Toys & Games",
-  "Books & Media",
-  "Home & Garden",
-  "Tools & Equipment",
-  "Musical Instruments",
-  "Art & Collectibles",
-  "Other",
-]
+/**
+ * Homes, jobs, services and community posts are not listings. They are stored
+ * separately and shown on their own screens, so choosing one opens its form.
+ */
+const elsewhere: Record<string, { page: Page; id?: string }> = {
+  housing: { page: "create-marketplace", id: "housing" },
+  job: { page: "create-marketplace", id: "jobs" },
+  service: { page: "create-marketplace", id: "services" },
+  event: { page: "community" },
+  "lost-found": { page: "community" },
+}
 
-const aiSuggestions = {
-  title: "West Elm Mid-Century Modern Walnut Desk — Adjustable Height",
-  desc: 'Selling my Herman Miller Ratio sit-stand desk. Walnut 60" x 30" top, quiet motor, smooth adjustment from 25–51". Light surface scratches. Original retail $1,000+. Works perfectly. Pet-free, smoke-free home. Cash or Venmo. Pickup only.',
-  price: "$480",
-  issues: [],
+const steps = ["Type", "Details", "Photos", "Preview", "Publish"]
+const LAST_STEP = steps.length - 1
+
+interface CategoryOption {
+  id: string
+  name: string
 }
 
 export default function CreateListing({ onNavigate }: CreateListingProps) {
   const [step, setStep] = useState(0)
   const [listingType, setListingType] = useState<string | null>(null)
-  const [title, setTitle] = useState("My Herman Miller Standing Desk")
-  const [description, setDescription] = useState(
-    "Great desk, works perfectly. Minor scratch on top.",
-  )
-  const [price, setPrice] = useState("480")
-  const [condition, setCondition] = useState("Good")
-  const [category, setCategory] = useState("Furniture")
-  const [tags, setTags] = useState<string[]>(["Desk", "Office", "WFH"])
-  const [newTag, setNewTag] = useState("")
+  const [title, setTitle] = useState("")
+  const [description, setDescription] = useState("")
+  const [price, setPrice] = useState("")
+  const [free, setFree] = useState(false)
+  const [condition, setCondition] = useState<string>("good")
+  const [neighborhood, setNeighborhood] = useNeighborhoodChoice()
   const [pickup, setPickup] = useState(true)
   const [delivery, setDelivery] = useState(false)
   const [shipping, setShipping] = useState(false)
-  const [aiApplied, setAiApplied] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [savingDraft, setSavingDraft] = useState(false)
-  const [published, setPublished] = useState(false)
+  const [publishedId, setPublishedId] = useState<string | null>(null)
+  const [categories, setCategories] = useState<CategoryOption[]>([])
   const [categoryId, setCategoryId] = useState("")
   const [draftId, setDraftId] = useState<string | null>(null)
   const [uploaded, setUploaded] = useState<StoredImage[]>([])
   const [publishError, setPublishError] = useState("")
   const [categoryLoading, setCategoryLoading] = useState(true)
 
-  const steps = ["Type", "Photos", "Details", "AI Review", "Preview", "Publish"]
-
   useEffect(() => {
     api.categories
       .list()
       .then((items) => {
-        if (items.length === 0) {
-          setCategoryId("")
+        // Categories with their own form are left out here.
+        const options = items.filter((item) => !["Housing", "Jobs", "Services"].includes(item.name))
+        if (options.length === 0) {
           setPublishError("No categories are available yet.")
           return
         }
-        const match = items.find((item) => item.name === category)
-        setCategoryId(match?.id ?? "")
+        setCategories(options)
+        setCategoryId((current) => current || options[0].id)
       })
       .catch(() =>
         setPublishError(
@@ -128,7 +125,26 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
         ),
       )
       .finally(() => setCategoryLoading(false))
-  }, [category])
+  }, [])
+
+  const chooseType = (id: string) => {
+    setListingType(id)
+    setFree(id === "free")
+    const vehicles = categories.find((item) => item.name === "Vehicles")
+    if (id === "vehicle" && vehicles) setCategoryId(vehicles.id)
+  }
+
+  const goNext = () => {
+    const other = step === 0 && listingType ? elsewhere[listingType] : undefined
+    if (other) {
+      onNavigate(other.page, other.id)
+      return
+    }
+    // Checked here so nobody reaches "Publish" with something missing.
+    if (step === 1 && !listingBody()) return
+    setPublishError("")
+    setStep(step + 1)
+  }
 
   const listingBody = (): ListingInput | null => {
     const trimmedTitle = title.trim()
@@ -150,7 +166,9 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
       return null
     }
     let priceCents: number | undefined
-    if (price.trim() !== "") {
+    if (free) {
+      priceCents = 0
+    } else if (price.trim() !== "") {
       const amount = Number(price)
       if (!Number.isFinite(amount) || amount < 0) {
         setPublishError("Enter a price using numbers only.")
@@ -163,6 +181,7 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
       title: trimmedTitle,
       description: trimmedDescription,
       condition,
+      ...(neighborhood ? { neighborhood, city: HOME_CITY } : {}),
       pickupAvailable: pickup,
       deliveryAvailable: delivery,
       shippingAvailable: shipping,
@@ -180,10 +199,11 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
       if (draftId) {
         await api.listings.update(draftId, body)
         await api.listings.publish(draftId)
+        setPublishedId(draftId)
       } else {
-        await api.listings.create(body)
+        const created = await api.listings.create(body)
+        setPublishedId(created.id)
       }
-      setPublished(true)
     } catch (cause) {
       setPublishError(
         readError(cause, "Unable to publish this listing. Please try again."),
@@ -221,12 +241,13 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
     return api.listings.saveDraft(body)
   }
 
-  const addTag = () => {
-    if (newTag.trim() && !tags.includes(newTag.trim())) {
-      setTags([...tags, newTag.trim()])
-      setNewTag("")
-    }
-  }
+  const amount = Number(price)
+  const previewPrice =
+    free || (price.trim() !== "" && amount === 0)
+      ? "Free"
+      : price.trim() === ""
+        ? "Ask for price"
+        : `$${amount.toLocaleString()}`
 
   return (
     <div className="min-h-screen bg-[#FAFAF7] pb-24 md:pb-0">
@@ -249,7 +270,7 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
               </button>
             )}
           </div>
-          <ProgressBar steps={6} current={step} />
+          <ProgressBar steps={steps.length} current={step} />
           <div className="flex justify-between mt-2">
             {steps.map((s, i) => (
               <span
@@ -266,7 +287,7 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
               </span>
             ))}
           </div>
-          {publishError && step !== 5 && (
+          {publishError && step !== LAST_STEP && (
             <div
               className="mt-4 rounded-xl border border-[#E8694A]/30 bg-[#FFF5F2] px-4 py-3 text-sm text-[#A63D27]"
               role="alert"
@@ -289,7 +310,9 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
               {listingTypes.map((type) => (
                 <button
                   key={type.id}
-                  onClick={() => setListingType(type.id)}
+                  type="button"
+                  aria-pressed={listingType === type.id}
+                  onClick={() => chooseType(type.id)}
                   className={`p-4 rounded-2xl border-2 text-left transition-all ${
                     listingType === type.id
                       ? "border-[#2D6A4F] bg-[#F0FBF3]"
@@ -315,14 +338,14 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
           </div>
         )}
 
-        {/* Step 1: Photos */}
-        {step === 1 && (
+        {/* Step 2: Photos */}
+        {step === 2 && (
           <div className="animate-fade-in">
             <h2 className="font-display text-xl font-semibold text-[#1B2A4A] mb-2">
               Add photos
             </h2>
             <p className="text-[#5C6E8A] mb-6">
-              Photos wait until a draft exists. The first JPEG, PNG or WebP saves a draft and uploads to it. You can edit the title before publishing.
+              Photos are optional. The first JPEG, PNG or WebP saves a draft and uploads to it.
             </p>
             <ImageManager
               listingId={draftId}
@@ -334,26 +357,27 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
           </div>
         )}
 
-        {/* Step 2: Details */}
-        {step === 2 && (
+        {/* Step 1: Details */}
+        {step === 1 && (
           <div className="animate-fade-in space-y-5">
             <div>
               <h2 className="font-display text-xl font-semibold text-[#1B2A4A] mb-2">
                 Listing details
               </h2>
               <p className="text-[#5C6E8A] mb-6">
-                Be specific and honest — listings with complete details sell 3x
-                faster.
+                Be specific and honest about the condition and any defects.
               </p>
             </div>
 
             {/* Title */}
             <div>
-              <label className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
+              <label htmlFor="listing-title" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
                 Title
               </label>
               <input
+                id="listing-title"
                 type="text"
+                maxLength={140}
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value)
@@ -363,16 +387,17 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
                 className="w-full h-12 px-4 bg-white border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F] transition-all"
               />
               <p className="text-xs text-[#5C6E8A] mt-1 text-right">
-                {title.length}/80 characters
+                {title.length}/140 characters
               </p>
             </div>
 
             {/* Description */}
             <div>
-              <label className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
+              <label htmlFor="listing-description" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
                 Description
               </label>
               <textarea
+                id="listing-description"
                 value={description}
                 onChange={(e) => {
                   setDescription(e.target.value)
@@ -387,38 +412,56 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
             {/* Category + Condition */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
+                <label htmlFor="listing-category" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
                   Category
                 </label>
                 <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  id="listing-category"
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
                   className="w-full h-11 px-3 bg-white border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
                 >
                   {categories.map((c) => (
-                    <option key={c}>{c}</option>
+                    <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
+                <label htmlFor="listing-condition" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
                   Condition
                 </label>
                 <select
+                  id="listing-condition"
                   value={condition}
                   onChange={(e) => setCondition(e.target.value)}
                   className="w-full h-11 px-3 bg-white border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
                 >
-                  {["New", "Like New", "Good", "Fair", "For Parts"].map((c) => (
-                    <option key={c}>{c}</option>
+                  {CONDITIONS.map((c) => (
+                    <option key={c.value} value={c.value}>{c.label}</option>
                   ))}
                 </select>
               </div>
             </div>
 
+            {/* Neighborhood */}
+            <div>
+              <label htmlFor="listing-neighborhood" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
+                Neighborhood
+              </label>
+              <NeighborhoodSelect
+                id="listing-neighborhood"
+                value={neighborhood}
+                onChange={setNeighborhood}
+                className="w-full h-11 px-3 bg-white border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
+              />
+              <p className="text-xs text-[#5C6E8A] mt-1.5">
+                Buyers see this name, never your address.
+              </p>
+            </div>
+
             {/* Price */}
             <div>
-              <label className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
+              <label htmlFor="listing-price" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
                 Price
               </label>
               <div className="flex gap-3">
@@ -427,59 +470,25 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
                     $
                   </span>
                   <input
+                    id="listing-price"
                     type="number"
-                    value={price}
+                    min={0}
+                    disabled={free}
+                    value={free ? "0" : price}
                     onChange={(e) => setPrice(e.target.value)}
-                    placeholder="0"
+                    placeholder="Leave blank to be asked"
                     className="w-full h-11 pl-8 pr-4 bg-white border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F] transition-all"
                   />
                 </div>
                 <label className="flex items-center gap-2 px-4 h-11 bg-white border border-[#E8E6DF] rounded-xl cursor-pointer hover:border-[#2D6A4F]/30 transition-colors">
-                  <input type="checkbox" className="accent-[#2D6A4F]" />
+                  <input
+                    type="checkbox"
+                    checked={free}
+                    onChange={(e) => setFree(e.target.checked)}
+                    className="accent-[#2D6A4F]"
+                  />
                   <span className="text-sm text-[#1B2A4A]">Free item</span>
                 </label>
-              </div>
-              <p className="text-xs text-[#5C6E8A] mt-1.5 flex items-center gap-1">
-                💡 Similar items in Atlanta sell for $400–$600
-              </p>
-            </div>
-
-            {/* Tags */}
-            <div>
-              <label className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
-                Tags
-              </label>
-              <div className="flex flex-wrap gap-2 mb-2">
-                {tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="flex items-center gap-1.5 px-3 py-1 bg-[#F0FBF3] border border-[#74C69D]/30 text-[#2D6A4F] rounded-full text-xs font-medium"
-                  >
-                    {tag}
-                    <button
-                      onClick={() => setTags(tags.filter((t) => t !== tag))}
-                      className="hover:text-[#B94C2A]"
-                    >
-                      <Icon name="x" size={10} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newTag}
-                  onChange={(e) => setNewTag(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && addTag()}
-                  placeholder="Add a tag (e.g. WFH, West Elm)"
-                  className="flex-1 h-9 px-3 bg-white border border-[#E8E6DF] rounded-lg text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F]"
-                />
-                <button
-                  onClick={addTag}
-                  className="px-3 h-9 bg-[#F0FBF3] text-[#2D6A4F] border border-[#74C69D]/30 rounded-lg text-sm font-medium hover:bg-[#D8F3DC] transition-colors"
-                >
-                  + Add
-                </button>
               </div>
             </div>
 
@@ -507,6 +516,8 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
                 ].map(({ key, label, icon, state, set }) => (
                   <button
                     key={key}
+                    type="button"
+                    aria-pressed={state}
                     onClick={() => set(!state)}
                     className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all ${
                       state
@@ -542,122 +553,14 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
           </div>
         )}
 
-        {/* Step 3: AI assistance */}
+        {/* Step 3: Preview */}
         {step === 3 && (
-          <div className="animate-fade-in">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#2D6A4F] to-[#4A7FB5] flex items-center justify-center text-xl">
-                ✨
-              </div>
-              <div>
-                <h2 className="font-display text-xl font-semibold text-[#1B2A4A]">
-                  AI listing assistant
-                </h2>
-                <p className="text-sm text-[#5C6E8A]">
-                  Neighborly AI reviewed your listing and has suggestions.
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              {/* Better title */}
-              <div className="bg-white rounded-2xl border border-[#E8E6DF] p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-[#1B2A4A]">
-                      Suggested title
-                    </span>
-                    <Badge variant="blue" size="sm">
-                      Improved
-                    </Badge>
-                  </div>
-                </div>
-                <div className="p-3 bg-[#F5F4EF] rounded-xl mb-3">
-                  <p className="text-xs text-[#5C6E8A] font-medium mb-1">
-                    YOURS
-                  </p>
-                  <p className="text-sm text-[#5C6E8A]">{title}</p>
-                </div>
-                <div className="p-3 bg-[#F0FBF3] border border-[#74C69D]/30 rounded-xl mb-3">
-                  <p className="text-xs text-[#2D6A4F] font-medium mb-1">
-                    AI SUGGESTED
-                  </p>
-                  <p className="text-sm text-[#1B2A4A] font-medium">
-                    {aiSuggestions.title}
-                  </p>
-                </div>
-                <p className="text-xs text-[#5C6E8A] mb-3">
-                  More specific titles get 40% more views. Including brand and
-                  key features helps buyers find your listing faster.
-                </p>
-                <button
-                  onClick={() => {
-                    setTitle(aiSuggestions.title)
-                    setAiApplied(true)
-                  }}
-                  className={`text-sm font-semibold ${
-                    aiApplied ? "text-[#2D6A4F]" : "text-[#4A7FB5]"
-                  } hover:underline`}
-                >
-                  {aiApplied ? "✓ Applied" : "Apply suggestion"}
-                </button>
-              </div>
-
-              {/* Price */}
-              <div className="bg-white rounded-2xl border border-[#E8E6DF] p-5">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-sm font-semibold text-[#1B2A4A]">
-                    Price analysis
-                  </span>
-                  <Badge variant="green" size="sm">
-                    Fair market price
-                  </Badge>
-                </div>
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="flex-1 h-2 bg-[#E8E6DF] rounded-full relative">
-                    <div className="absolute left-0 h-full w-[60%] bg-gradient-to-r from-[#D8F3DC] to-[#74C69D] rounded-full" />
-                    <div
-                      className="absolute h-4 w-1 bg-[#2D6A4F] rounded-full top-1/2 -translate-y-1/2"
-                      style={{ left: "60%" }}
-                    />
-                  </div>
-                  <span className="text-sm font-bold text-[#2D6A4F]">$480</span>
-                </div>
-                <p className="text-xs text-[#5C6E8A]">
-                  Similar Herman Miller desks in Atlanta are listing at
-                  $400–$650. Your price of $480 is well-positioned.
-                </p>
-              </div>
-
-              {/* No issues */}
-              <div className="bg-[#F0FBF3] border border-[#74C69D]/30 rounded-2xl p-5">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-[#D8F3DC] flex items-center justify-center text-[#2D6A4F]">
-                    <Icon name="check" size={16} />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm text-[#1B2A4A]">
-                      No issues detected
-                    </p>
-                    <p className="text-xs text-[#5C6E8A]">
-                      This listing passed all content and policy checks.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Step 4: Preview */}
-        {step === 4 && (
           <div className="animate-fade-in">
             <h2 className="font-display text-xl font-semibold text-[#1B2A4A] mb-2">
               Preview your listing
             </h2>
             <p className="text-[#5C6E8A] mb-6">
-              This is exactly how buyers will see your listing. Make any last
-              edits before publishing.
+              Check the details. You can go back and change anything.
             </p>
 
             <div className="bg-white rounded-3xl border border-[#E8E6DF] shadow-md overflow-hidden">
@@ -674,15 +577,16 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
               <div className="p-5">
                 <div className="flex items-start justify-between gap-3 mb-2">
                   <h3 className="font-display text-xl font-semibold text-[#1B2A4A] leading-tight">
-                    {aiApplied ? aiSuggestions.title : title}
+                    {title}
                   </h3>
                   <span className="text-2xl font-bold text-[#1B2A4A] flex-shrink-0">
-                    ${price}
+                    {previewPrice}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mb-3">
-                  <Badge variant="navy">{condition}</Badge>
+                  <Badge variant="navy">{conditionLabel(condition)}</Badge>
                   {pickup && <Badge variant="green">Pickup</Badge>}
+                  {delivery && <Badge variant="blue">Delivery</Badge>}
                   {shipping && <Badge variant="blue">Shipping</Badge>}
                 </div>
                 <p className="text-sm text-[#5C6E8A] mb-4 line-clamp-3">
@@ -694,7 +598,7 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
                   </div>
                   <div>
                     <p className="text-xs font-semibold text-[#1B2A4A]">You</p>
-                    <p className="text-xs text-[#5C6E8A]">Just now</p>
+                    {neighborhood && <p className="text-xs text-[#5C6E8A]">{neighborhood}</p>}
                   </div>
                 </div>
               </div>
@@ -702,8 +606,8 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
           </div>
         )}
 
-        {/* Step 5: Publish */}
-        {step === 5 && (
+        {/* Step 4: Publish */}
+        {step === LAST_STEP && (
           <div className="animate-fade-in">
             <h2 className="font-display text-xl font-semibold text-[#1B2A4A] mb-2">
               Ready to go live?
@@ -720,7 +624,7 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
               </div>
             )}
 
-            {published ? (
+            {publishedId ? (
               <div className="text-center py-12">
                 <div className="w-20 h-20 rounded-full bg-[#D8F3DC] flex items-center justify-center text-4xl mx-auto mb-5">
                   🎉
@@ -729,17 +633,17 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
                   Listing published!
                 </h3>
                 <p className="text-[#5C6E8A] mb-2">
-                  Your listing is live and visible to neighbors nearby.
+                  Your listing is live. Anyone browsing Neighborly can see it.
                 </p>
                 <p className="text-sm text-[#5C6E8A] mb-8">
-                  Offers will show up on your dashboard.
+                  Neighbors can write to you about it in Messages.
                 </p>
                 <div className="flex justify-center gap-3">
                   <Button
                     variant="primary"
-                    onClick={() => onNavigate("dashboard")}
+                    onClick={() => onNavigate("listing", publishedId)}
                   >
-                    View offers →
+                    View listing →
                   </Button>
                   <Button variant="outline" onClick={() => onNavigate("home")}>
                     Go to feed
@@ -752,7 +656,7 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
                   {[
                     {
                       label: "Publish now",
-                      desc: "Go live immediately — start getting messages right away",
+                      desc: "Neighbors can see it and message you right away",
                       icon: "⚡",
                       action: handlePublish,
                       primary: true,
@@ -801,30 +705,13 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
                     </button>
                   ))}
                 </div>
-
-                {/* Promote option */}
-                <div className="bg-gradient-to-r from-[#FDE8E0] to-[#FFF5F2] border border-[#E8694A]/20 rounded-2xl p-5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="font-semibold text-[#1B2A4A] text-sm">
-                        🚀 Boost your listing
-                      </p>
-                      <p className="text-xs text-[#5C6E8A] mt-0.5">
-                        Promotion isn&apos;t available yet. Payments are not connected.
-                      </p>
-                    </div>
-                    <Button variant="secondary" size="sm" disabled>
-                      Promote
-                    </Button>
-                  </div>
-                </div>
               </div>
             )}
           </div>
         )}
 
         {/* Navigation */}
-        {!published && (
+        {!publishedId && (
           <div className="flex items-center justify-between mt-10">
             {step > 0 ? (
               <Button
@@ -842,14 +729,14 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
                 Cancel
               </button>
             )}
-            {step < 5 && (
+            {step < LAST_STEP && (
               <Button
                 variant="primary"
                 size="md"
-                onClick={() => setStep(step + 1)}
+                onClick={goNext}
                 disabled={step === 0 && !listingType}
               >
-                {step === 4 ? "Continue to publish →" : "Continue →"}
+                {step === LAST_STEP - 1 ? "Continue to publish →" : "Continue →"}
               </Button>
             )}
           </div>

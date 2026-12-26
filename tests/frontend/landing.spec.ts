@@ -24,3 +24,7 @@ test('responsive layout remains within the viewport', async ({ page }) => {
   const viewport = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, innerWidth: window.innerWidth }))
   expect(viewport.width).toBeLessThanOrEqual(viewport.innerWidth + 1)
 })
+
+test('the landing page promises only what the product does', async ({ page }) => {
+  await expect(page.locator('body')).not.toContainText(/\bAI\b|24\/7|scam detection|ID[- ]verified|buyer protection|coming soon/i)
+})

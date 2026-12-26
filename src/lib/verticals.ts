@@ -10,6 +10,20 @@ import type {
 import { optionalNumber } from "./ratings"
 import { personName, relativeTime } from "./view"
 
+/** The service categories the API accepts. */
+export const SERVICE_CATEGORIES = [
+  "Cleaning",
+  "Moving",
+  "Tutoring",
+  "Repair",
+  "Photography",
+  "Lawn Care",
+  "Tech Help",
+  "Fitness",
+  "Design",
+  "Cooking",
+] as const
+
 export interface HousingCard {
   id: string
   title: string
@@ -21,7 +35,6 @@ export interface HousingCard {
   baths: number
   sqft: number
   neighborhood: string
-  distance: string
   available: string
   lease: string
   pets: boolean
@@ -153,7 +166,6 @@ export function housingCard(
     baths: row.baths,
     sqft: row.sqft,
     neighborhood: row.neighborhood,
-    distance: "Nearby",
     available: row.available || "soon",
     lease: row.lease || "N/A",
     pets: row.pets,

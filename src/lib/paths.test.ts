@@ -6,6 +6,7 @@ import {
   pathFor,
   resetRememberedAccountToken,
 } from "./paths"
+import { exploreSearchString, parseExploreSearch } from "./explore-link"
 import { notificationPath } from "./routes"
 
 describe("addressable paths", () => {
@@ -46,6 +47,20 @@ describe("addressable paths", () => {
     expect(parsePath("/users/abc").page).toBe("profile")
     expect(parsePath("/missions/contributions").page).toBe("mission-contributions")
     expect(parsePath("/transactions/tx-1").page).toBe("dashboard")
+  })
+
+  it("keeps a search in the address so a refresh or a shared link shows it", () => {
+    const search = exploreSearchString({ query: "oak desk & chair", neighborhood: "Old Fourth Ward", free: true })
+    const path = pathFor("explore", search) ?? ""
+    expect(path).toBe("/explore?q=oak+desk+%26+chair&neighborhood=Old+Fourth+Ward&free=1")
+    expect(parsePath(path).page).toBe("explore")
+    expect(parseExploreSearch(parsePath(path).query)).toEqual({
+      query: "oak desk & chair",
+      neighborhood: "Old Fourth Ward",
+      free: true,
+    })
+    expect(parsePath("/explore").query).toBeNull()
+    expect(parsePath(pathFor("create-marketplace", "jobs") ?? "").query).toBe("type=jobs")
   })
 
   it("renders unknown paths as not found", () => {

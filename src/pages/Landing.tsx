@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { Button, Badge, Avatar, Icon } from "../components/ui"
 import type { Listing } from "../data"
 import { api, ApiError } from "../api/client"
+import { exploreSearchString } from "../lib/explore-link"
 import { listingFromApi, mediaSrc } from "../lib/view"
 
 type Page = "landing" | "onboarding" | "home" | "explore" | "categories" | "map" | "listing" | "create" | "messages" | "saved" | "profile" | "dashboard" | "housing" | "services" | "jobs" | "community" | "forgot-password"
@@ -16,90 +17,85 @@ const categories = [
   { icon: "🏠", label: "Housing", color: "#DDEEFF", page: "housing" },
   { icon: "💼", label: "Jobs", color: "#FEF3C7", page: "jobs" },
   { icon: "🔧", label: "Services", color: "#FDE8E0", page: "services" },
-  { icon: "🚗", label: "Vehicles", color: "#EEF0F5", page: "explore" },
-  { icon: "🎁", label: "Free Items", color: "#D8F3DC", page: "explore" },
-  { icon: "🐾", label: "Pets", color: "#FDE8E0", page: "explore" },
+  { icon: "🚗", label: "Vehicles", color: "#EEF0F5", page: "explore", search: exploreSearchString({ category: "Vehicles" }) },
+  { icon: "🎁", label: "Free Items", color: "#D8F3DC", page: "explore", search: exploreSearchString({ free: true }) },
+  { icon: "🙋", label: "Requests", color: "#FDE8E0", page: "requests" },
   { icon: "🎭", label: "Events", color: "#DDEEFF", page: "community" },
-]
-
-const testimonials = [
-  {
-    name: "Priya Patel",
-    neighborhood: "Inman Park",
-    avatar: "photo-1494790108755-2616b612b77c",
-    text: "I sold my old dining table within 2 hours and met the nicest neighbor. Neighborly actually feels safe — meeting through the app made all the difference.",
-    rating: 5,
-    stat: "Sold $1,200 in items",
-  },
-  {
-    name: "Marcus Johnson",
-    neighborhood: "Decatur",
-    avatar: "photo-1472099645785-5658abf4ff4e",
-    text: "Found a part-time photography gig through the Jobs board. The community feel here is so much better than anything else I've tried.",
-    rating: 5,
-    stat: "Hired 3 local service providers",
-  },
-  {
-    name: "Aaliyah Williams",
-    neighborhood: "Buckhead",
-    avatar: "photo-1438761681033-6461ffad8d80",
-    text: "As a seller, the listing tools are a game-changer. The AI suggestions helped me price my furniture correctly and I got offers the same day.",
-    rating: 5,
-    stat: "78 successful transactions",
-  },
 ]
 
 const howItWorks = [
   {
     step: "01",
     icon: "🔍",
-    title: "Discover something nearby",
-    desc: "Search and browse thousands of listings in your neighborhood. Filter by distance, category, price, and more. Real listings from real neighbors.",
+    title: "Find it, or ask for it",
+    desc: "Search what neighbors have posted by category, price and neighborhood. If it isn't there, post what you need and let neighbors make you an offer.",
   },
   {
     step: "02",
     icon: "🤝",
-    title: "Connect with confidence",
-    desc: "Message neighbors through the app and keep the conversation there. Profiles show the name and neighborhood the member chose to share.",
+    title: "Agree on the details",
+    desc: "Compare offers, send a counteroffer, and message each other in the app. Profiles show the name and neighborhood the member chose to share.",
   },
   {
     step: "03",
     icon: "✅",
-    title: "Meet, exchange, or book safely",
-    desc: "Choose from safe meetup spots, arrange delivery, or book services directly. Transactions are logged, reviewed, and protected.",
+    title: "Meet and exchange",
+    desc: "Agree on a time and place, pay each other directly, and confirm when it's done. An exchange is complete only when you both say so.",
   },
 ]
 
+/*
+ * Every line here describes something the product does today. A capability that
+ * is only planned stays off this list until it works.
+ */
 const trustPoints = [
   {
-    icon: "🪪",
-    title: "ID Verification",
-    desc: "Optional identity verification builds trust and accountability between neighbors.",
+    icon: "🏅",
+    title: "Neighborly Passport",
+    desc: "See a neighbor's completed exchanges and reviews before you decide.",
   },
   {
     icon: "⭐",
     title: "Two-Way Reviews",
-    desc: "Buyers and sellers both rate each transaction, building a genuine reputation over time.",
+    desc: "Both people can review each other, and only after an exchange is complete.",
   },
   {
     icon: "💬",
-    title: "Secure Messaging",
-    desc: "All communication stays in-app. We'll alert you if something looks suspicious.",
+    title: "In-App Messaging",
+    desc: "Arrange everything without handing out your phone number or email address.",
   },
   {
     icon: "📍",
-    title: "Safe Meetup Spots",
-    desc: "We suggest public meetup locations for in-person exchanges in your area.",
+    title: "Neighborhood, Not Address",
+    desc: "Listings show the neighborhood you choose, never your street address.",
   },
   {
-    icon: "🛡️",
-    title: "Scam Detection",
-    desc: "AI-powered listing and message analysis catches suspicious patterns before they reach you.",
+    icon: "🚫",
+    title: "Block Anyone",
+    desc: "Block a neighbor from their profile and they can no longer message you.",
   },
   {
-    icon: "📞",
-    title: "24/7 Support",
-    desc: "Real people ready to help if anything goes wrong with a transaction.",
+    icon: "🚩",
+    title: "Report a Problem",
+    desc: "Report a listing, message or profile and it goes to a review queue.",
+  },
+]
+
+const goodToKnow = [
+  {
+    icon: "💵",
+    title: "You pay each other directly",
+    text: "Neighborly doesn't take, hold or refund money. Check the item before you pay, and don't send money to someone you haven't met.",
+  },
+  {
+    icon: "🪪",
+    title: "We don't check IDs",
+    text: "Nobody's identity or background is verified by Neighborly. Look at a neighbor's reviews and completed exchanges, and ask questions first.",
+  },
+  {
+    icon: "🏙️",
+    title: "Meet somewhere public",
+    text: "Pick a busy, well-lit place for your first exchange, tell someone where you're going, and leave if something feels off.",
   },
 ]
 
@@ -119,9 +115,10 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
     let active = true
     api.listings
       .list({ status: "PUBLISHED", limit: 4 })
-      .then((rows) => {
+      .then((page) => {
         if (!active) return
-        if (!Array.isArray(rows) || rows.length === 0) {
+        const rows = page.items ?? []
+        if (rows.length === 0) {
           setPreview([])
           setPreviewState("empty")
           return
@@ -148,6 +145,11 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
     }
   }, [])
 
+  const submitSearch = (event: FormEvent) => {
+    event.preventDefault()
+    openSignIn("explore", exploreSearchString({ query: searchQuery }) || undefined)
+  }
+
   const openSignIn = (page = "home", id?: string) => {
     setPending({ page, id })
     setSignInError("")
@@ -158,16 +160,14 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
     ? Object.values(categoryCounts).reduce((total, count) => total + count, 0)
     : null
 
+  // Only tiles the category list can count carry a number.
   const tileCount = (label: string) => {
+    if (label === "Free Items") return "Give and take"
+    if (label === "Requests") return "Ask your neighbors"
+    if (label === "Events") return "See what's on"
     if (!categoryCounts) return "…"
-    if (label === "For Sale") {
-      const sum = Object.values(categoryCounts).reduce((total, count) => total + count, 0)
-      return `${sum.toLocaleString()} nearby`
-    }
-    if (label === "Housing" || label === "Jobs" || label === "Services" || label === "Vehicles") {
-      return `${(categoryCounts[label] ?? 0).toLocaleString()} nearby`
-    }
-    return "— nearby"
+    const count = label === "For Sale" ? totalNearbyListings ?? 0 : categoryCounts[label] ?? 0
+    return `${count.toLocaleString()} ${count === 1 ? "listing" : "listings"}`
   }
 
   const submitSignIn = async () => {
@@ -291,7 +291,7 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
               */}
               {totalNearbyListings === null
                 ? "Listings from your neighbors"
-                : `${totalNearbyListings.toLocaleString()} nearby listings`}
+                : `${totalNearbyListings.toLocaleString()} published ${totalNearbyListings === 1 ? "listing" : "listings"}`}
             </div>
 
             <h1 className="font-display text-5xl md:text-6xl lg:text-7xl font-semibold leading-[1.05] mb-6">
@@ -303,12 +303,12 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
             </h1>
 
             <p className="text-lg md:text-xl text-white/80 mb-10 max-w-xl leading-relaxed">
-              Buy, sell, rent, hire, trade, donate, and connect — all within a
-              few miles of home. With real neighbors. Safely.
+              Buy, sell, rent, hire, borrow, give away, and ask for what you
+              need, with neighbors around Atlanta.
             </p>
 
             {/* Search */}
-            <div className="flex flex-col sm:flex-row gap-3 max-w-xl">
+            <form role="search" onSubmit={submitSearch} className="flex flex-col sm:flex-row gap-3 max-w-xl">
               <div className="relative flex-1">
                 <Icon
                   name="search"
@@ -324,19 +324,13 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
                   className="w-full h-13 pl-11 pr-4 bg-white text-[#1B2A4A] rounded-xl text-sm placeholder:text-[#5C6E8A] focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30 shadow-lg"
                 />
               </div>
-              <div className="relative">
-                <Icon
-                  name="mapPin"
-                  size={15}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#B94C2A] pointer-events-none"
-                />
-                <select aria-label="City" className="h-13 pl-9 pr-8 bg-white text-[#1B2A4A] rounded-xl text-sm font-medium focus:outline-none appearance-none cursor-pointer shadow-lg border-0">
-                  <option>Atlanta, GA</option>
-                  <option>Decatur, GA</option>
-                  <option>Midtown, ATL</option>
-                </select>
-              </div>
-            </div>
+              <button
+                type="submit"
+                className="h-13 px-7 bg-white text-[#1B2A4A] rounded-xl text-sm font-semibold hover:bg-[#F5F4EF] transition-colors shadow-lg"
+              >
+                Search
+              </button>
+            </form>
 
             <div className="flex items-center gap-4 mt-6">
               <Button
@@ -362,13 +356,13 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
                 <span className="text-[#74C69D]">✓</span> Free to join
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="text-[#74C69D]">✓</span> Neighbors nearby
+                <span className="text-[#74C69D]">✓</span> Around Atlanta
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="text-[#74C69D]">✓</span> Safe messaging
+                <span className="text-[#74C69D]">✓</span> In-app messaging
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="text-[#74C69D]">✓</span> No fees to buy
+                <span className="text-[#74C69D]">✓</span> No fees
               </span>
             </div>
           </div>
@@ -398,11 +392,11 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
                       {previewState === "loading" ? "Loading listings…" : preview[0]?.title ?? "No published listings yet"}
                     </p>
                     <p className="text-xs text-[#5C6E8A] mt-0.5">
-                      {preview[0] ? `${preview[0].neighborhood} · Nearby` : previewState === "error" ? "Listings could not be loaded." : "Published listings will show up here"}
+                      {preview[0] ? preview[0].neighborhood : previewState === "error" ? "Listings could not be loaded." : "Published listings will show up here"}
                     </p>
                   </div>
                   <span className="text-lg font-bold text-[#1B2A4A]">
-                    {preview[0] ? (preview[0].isFree ? "Free" : preview[0].price == null ? "—" : `$${preview[0].price.toLocaleString()}`) : "—"}
+                    {preview[0] ? (preview[0].isFree ? "Free" : preview[0].price == null ? "" : `$${preview[0].price.toLocaleString()}`) : ""}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mb-3">
@@ -411,9 +405,11 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
                       {preview[0].condition}
                     </Badge>
                   )}
-                  <Badge variant="green" size="sm">
-                    Published
-                  </Badge>
+                  {preview[0] && (
+                    <Badge variant="green" size="sm">
+                      Published
+                    </Badge>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 pt-3 border-t border-[#F5F4EF]">
                   <Avatar
@@ -445,7 +441,7 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
                     onClick={() => openSignIn(preview[0] ? "listing" : "explore", preview[0]?.id)}
                     className="ml-auto bg-[#2D6A4F] text-white text-xs font-semibold px-3 py-1.5 rounded-full hover:bg-[#1B4332] transition-colors"
                   >
-                    Message
+                    {preview[0] ? "View" : "Browse"}
                   </button>
                 </div>
               </div>
@@ -455,7 +451,7 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
               #9C3A1B is the same hue carried far enough to clear it at 5.9:1.
             */}
             <div className="absolute -top-3 -right-3 bg-[#FDE8E0] rounded-2xl px-3 py-2 text-xs font-semibold text-[#9C3A1B] shadow-md">
-              Published listing
+              {preview[0] ? "Just listed" : "Your listing here"}
             </div>
           </div>
         </div>
@@ -468,15 +464,15 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
             Everything local. All in one place.
           </h2>
           <p className="text-[#5C6E8A] text-lg max-w-2xl mx-auto">
-            From furniture and electronics to jobs and home services — if it&apos;s
-            happening in your neighborhood, it&apos;s on Neighborly.
+            Furniture and electronics, homes and jobs, home services, events and
+            things to borrow.
           </p>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {categories.map((cat) => (
             <button
               key={cat.label}
-              onClick={() => openSignIn(cat.page)}
+              onClick={() => openSignIn(cat.page, cat.search)}
               className="group p-5 rounded-2xl border border-[#E8E6DF] bg-white hover:border-[#2D6A4F] hover:shadow-md transition-all text-left card-hover"
               style={{ backgroundColor: cat.color + "30" }}
             >
@@ -500,7 +496,7 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
               How it works
             </Badge>
             <h2 className="font-display text-4xl font-semibold text-white mb-3">
-              Simple. Safe. Local.
+              Simple. Clear. Local.
             </h2>
             {/*
               Body text on the navy section. #5C6E8A is the muted slate used
@@ -547,9 +543,8 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
               </h2>
               <p className="text-[#5C6E8A] text-lg leading-relaxed mb-8">
                 Neighborly was built on the belief that local commerce should be
-                safe, transparent, and human. Every feature is designed to
-                protect you while fostering genuine connections in your
-                community.
+                open and human. You can see who you&apos;re dealing with, and
+                what other neighbors said about them.
               </p>
               <Button
                 variant="primary"
@@ -582,12 +577,12 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
         </div>
       </section>
 
-      {/* Popular Near Atlanta */}
+      {/* Recently published */}
       <section className="py-20 max-w-7xl mx-auto px-6">
         <div className="flex items-end justify-between mb-8">
           <div>
             <h2 className="font-display text-3xl font-semibold text-[#1B2A4A]">
-              Popular near Atlanta
+              New around Atlanta
             </h2>
             <p className="text-[#5C6E8A] mt-1">
               Recently published listings
@@ -627,13 +622,13 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
                     {listing.isFree ? (
                       <span className="text-[#2D6A4F]">Free</span>
                     ) : listing.price == null ? (
-                      "—"
+                      "Ask"
                     ) : (
                       `$${listing.price.toLocaleString()}`
                     )}
                   </span>
                   <span className="text-xs text-[#5C6E8A]">
-                    {listing.distance}
+                    {listing.neighborhood}
                   </span>
                 </div>
               </div>
@@ -643,43 +638,26 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
         </div>
       </section>
 
-      {/* Testimonials */}
+      {/* Good to know */}
       <section className="py-20 bg-gradient-to-br from-[#1B4332] to-[#2D6A4F]">
         <div className="max-w-7xl mx-auto px-6">
           <div className="text-center mb-12">
             <h2 className="font-display text-4xl font-semibold text-white mb-3">
-              Preview · Examples
+              Good to know first
             </h2>
-            <p className="text-[#74C69D] text-lg">
-              Sample stories. Not live reviews.
+            <p className="text-[#B7E4C7] text-lg">
+              What Neighborly does not do, so you can decide for yourself.
             </p>
           </div>
           <div className="grid md:grid-cols-3 gap-6">
-            {testimonials.map((t) => (
+            {goodToKnow.map((item) => (
               <div
-                key={t.name}
+                key={item.title}
                 className="bg-white/10 backdrop-blur-sm border border-white/20 p-6 rounded-2xl"
               >
-                <div className="flex mb-2">
-                  {[...Array(t.rating)].map((_, i) => (
-                    <span key={i} className="text-[#F59E0B] text-sm">
-                      ★
-                    </span>
-                  ))}
-                </div>
-                <p className="text-white/90 text-sm leading-relaxed mb-5">
-                  &quot;{t.text}&quot;
-                </p>
-                <div className="flex items-center gap-3 pt-4 border-t border-white/10">
-                  <Avatar src={t.avatar} name={t.name} size="sm" />
-                  <div className="flex-1">
-                    <p className="text-white font-semibold text-sm">{t.name}</p>
-                    <p className="text-[#74C69D] text-xs">{t.neighborhood}</p>
-                  </div>
-                  <Badge variant="green" size="sm">
-                    {t.stat}
-                  </Badge>
-                </div>
+                <div className="text-3xl mb-3" aria-hidden="true">{item.icon}</div>
+                <h3 className="text-white font-semibold mb-2">{item.title}</h3>
+                <p className="text-white/90 text-sm leading-relaxed">{item.text}</p>
               </div>
             ))}
           </div>
@@ -690,13 +668,12 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
       <section className="py-24 max-w-7xl mx-auto px-6 text-center">
         <div className="max-w-2xl mx-auto">
           <h2 className="font-display text-5xl font-semibold text-[#1B2A4A] mb-5">
-            Your neighbors
+            Start with
             <br />
-            are already here.
+            your neighborhood.
           </h2>
           <p className="text-[#5C6E8A] text-xl mb-10">
-            Join neighbors buying, selling, and connecting locally every
-            day.
+            Post something you don&apos;t need, or ask for something you do.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <Button
@@ -712,7 +689,7 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
             </Button>
           </div>
           <p className="text-xs text-[#5C6E8A] mt-6">
-            No credit card required. Free to join and browse.
+            Free to join and browse.
           </p>
         </div>
       </section>
@@ -736,27 +713,38 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
                 </span>
               </div>
               <p className="text-sm text-[#5C6E8A] leading-relaxed max-w-xs">
-                Everything local. Everyone accountable. Atlanta&apos;s trusted
-                community marketplace.
+                Everything local. Everyone accountable. A neighborhood
+                marketplace for Atlanta.
               </p>
             </div>
+            {/*
+              Every entry goes somewhere. Company, help and legal pages are
+              added here when they exist, not before.
+            */}
             {[
               {
-                title: "Company",
-                links: ["About", "Careers", "Blog", "Press"],
-              },
-              {
-                title: "Support",
+                title: "Browse",
                 links: [
-                  "Help Center",
-                  "Safety",
-                  "Contact",
-                  "Community Guidelines",
+                  { label: "Listings", open: () => openSignIn("explore") },
+                  { label: "Requests", open: () => openSignIn("requests") },
+                  { label: "Housing", open: () => openSignIn("housing") },
                 ],
               },
               {
-                title: "Legal",
-                links: ["Privacy Policy", "Terms of Service", "Cookie Policy"],
+                title: "Community",
+                links: [
+                  { label: "Services", open: () => openSignIn("services") },
+                  { label: "Jobs", open: () => openSignIn("jobs") },
+                  { label: "Discussions", open: () => openSignIn("community") },
+                ],
+              },
+              {
+                title: "Account",
+                links: [
+                  { label: "Log in", open: () => openSignIn("home") },
+                  { label: "Create an account", open: () => onNavigate("onboarding") },
+                  { label: "Reset your password", open: () => onNavigate("forgot-password") },
+                ],
               },
             ].map((col) => (
               <div key={col.title}>
@@ -766,16 +754,14 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
                 </h3>
                 <ul className="space-y-2">
                   {col.links.map((link) => (
-                    <li key={link}>
-                      {/*
-                        These footer entries have no destination in this
-                        product. Rendering them as `href="#"` links would
-                        create controls that look actionable and do nothing,
-                        so they are shown as text until the pages exist.
-                      */}
-                      <span className="inline-block py-1 text-sm text-[#5C6E8A]">
-                        {link}
-                      </span>
+                    <li key={link.label}>
+                      <button
+                        type="button"
+                        onClick={link.open}
+                        className="inline-block py-1 text-sm text-[#5C6E8A] hover:text-[#1B2A4A] text-left"
+                      >
+                        {link.label}
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -784,7 +770,7 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
           </div>
           <div className="pt-8 border-t border-[#E8E6DF] flex flex-col md:flex-row items-center justify-between gap-4">
             <p className="text-xs text-[#5C6E8A]">
-              © 2026 Neighborly, Inc. Atlanta, GA. All rights reserved.
+              © 2026 Neighborly. Atlanta, GA.
             </p>
             <div className="flex items-center gap-4 text-xs text-[#5C6E8A]">
               <span>🌎 Atlanta</span>

@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode, type ButtonHTMLAttributes } from "react"
 import { api, ApiError } from "../api/client"
 import { hasDisplayableRating } from "../lib/ratings"
-import { mediaSrc } from "../lib/view"
+import { mediaSrc, priceLabel } from "../lib/view"
 
 // ─── Button ────────────────────────────────────────────────────────────────────
 
@@ -436,7 +436,7 @@ export function Chip({
 }) {
   // min-height keeps the chip a usable tap target; the visual padding stays
   // small so the pill keeps its original proportions.
-  const shell = `inline-flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full text-sm font-medium border transition-all ${
+  const shell = `inline-flex flex-shrink-0 items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full text-sm whitespace-nowrap font-medium border transition-all ${
     active
       ? "bg-[#2D6A4F] text-white border-[#2D6A4F]"
       : "bg-white text-[#1B2A4A] border-[#E8E6DF] hover:border-[#2D6A4F] hover:text-[#2D6A4F]"
@@ -497,7 +497,6 @@ interface ListingCardProps {
     isFree: boolean
     condition: string
     neighborhood: string
-    distance: string
     postedAt: string
     images: string[]
     seller: {
@@ -506,10 +505,8 @@ interface ListingCardProps {
       rating: number
       reviews: number
       verified: boolean
-      idVerified?: boolean
     }
     saved: boolean
-    views?: number
   }
   onClick?: () => void
   onSavedChange?: (saved: boolean) => void
@@ -642,10 +639,8 @@ export function ListingCard({
           >
             {listing.isFree ? (
               <span className="text-[#2D6A4F]">Free</span>
-            ) : listing.price ? (
-              `$${listing.price.toLocaleString()}`
             ) : (
-              "OBO"
+              priceLabel(listing)
             )}
           </span>
         </div>
@@ -662,7 +657,7 @@ export function ListingCard({
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
             <circle cx="12" cy="10" r="3" />
           </svg>
-          {listing.neighborhood} · {listing.distance} · {listing.postedAt}
+          {listing.neighborhood} · {listing.postedAt}
         </div>
 
         {!compact && (
@@ -687,11 +682,6 @@ export function ListingCard({
                 )}
               </div>
             </div>
-            {listing.seller.idVerified && (
-              <Badge variant="green" size="sm">
-                ID Verified
-              </Badge>
-            )}
           </div>
         )}
       </div>

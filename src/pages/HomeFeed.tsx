@@ -3,7 +3,8 @@ import { ListingCard, SectionHeader, Badge, Avatar, StarRating, Icon, Button, Lo
 import { type Listing } from '../data'
 import { api, readStatus } from '../api/client'
 import { hasDisplayableRating } from '../lib/ratings'
-import { listingFromApi, mediaSrc } from '../lib/view'
+import { exploreSearchString } from '../lib/explore-link'
+import { listingFromApi, mediaSrc, priceLabel } from '../lib/view'
 import { communityEventCard, communityPostCard, serviceCard, type CommunityEventCard, type CommunityPostCard, type ServiceCard } from '../lib/verticals'
 
 type Page = 'home' | 'explore' | 'categories' | 'map' | 'listing' | 'create' | 'messages' | 'saved' | 'profile' | 'dashboard' | 'housing' | 'services' | 'jobs' | 'community'
@@ -12,15 +13,16 @@ interface HomeFeedProps {
   onNavigate: (p: Page, id?: string) => void
 }
 
-const quickCategories: Array<{ emoji: string; label: string; page?: Page }> = [
-  { emoji: '🛋️', label: 'Furniture' },
-  { emoji: '📱', label: 'Electronics' },
-  { emoji: '🚗', label: 'Vehicles' },
-  { emoji: '🎁', label: 'Free' },
-  { emoji: '🏠', label: 'Housing', page: 'housing' },
-  { emoji: '🔧', label: 'Services', page: 'services' },
-  { emoji: '💼', label: 'Jobs', page: 'jobs' },
-  { emoji: '🌳', label: 'Community', page: 'community' },
+/** `interests` are the onboarding answers that move a shortcut to the front. */
+const quickCategories: Array<{ emoji: string; label: string; page?: Page; interests: string[] }> = [
+  { emoji: '🛋️', label: 'Furniture', interests: ['buy-sell'] },
+  { emoji: '📱', label: 'Electronics', interests: ['buy-sell'] },
+  { emoji: '🚗', label: 'Vehicles', interests: ['vehicles'] },
+  { emoji: '🎁', label: 'Free', interests: ['free'] },
+  { emoji: '🏠', label: 'Housing', page: 'housing', interests: ['housing'] },
+  { emoji: '🔧', label: 'Services', page: 'services', interests: ['services'] },
+  { emoji: '💼', label: 'Jobs', page: 'jobs', interests: ['jobs'] },
+  { emoji: '🌳', label: 'Community', page: 'community', interests: ['community', 'events'] },
 ]
 
 interface NeighborCard {
@@ -51,6 +53,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
   const [listingsError, setListingsError] = useState('')
   const [firstName, setFirstName] = useState('')
   const [neighborhood, setNeighborhood] = useState('')
+  const [interests, setInterests] = useState<string[]>([])
   const [services, setServices] = useState<ServiceCard[]>([])
   const [events, setEvents] = useState<CommunityEventCard[]>([])
   const [posts, setPosts] = useState<CommunityPostCard[]>([])
@@ -140,6 +143,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
       .then((me) => {
         if (!active) return
         setFirstName(me.profile?.firstName?.trim() || '')
+        setInterests(me.preference?.interests ?? [])
         setNeighborhood(
           [me.profile?.neighborhood, me.profile?.city].filter(Boolean).join(' · '),
         )
@@ -184,6 +188,11 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
 
   const scopedListings =
     activeCategory === 'Free' ? listings.filter((listing) => listing.isFree) : listings
+  const chosen = (cat: { interests: string[] }) => cat.interests.some((id) => interests.includes(id))
+  const orderedCategories = [
+    ...quickCategories.filter(chosen),
+    ...quickCategories.filter((cat) => !chosen(cat)),
+  ]
   const freeListings = listings.filter((listing) => listing.isFree)
 
   return (
@@ -237,7 +246,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
               className="w-full h-13 pl-12 pr-4 bg-white border border-[#E8E6DF] rounded-2xl text-sm text-left text-[#1B2A4A] placeholder:text-[#5C6E8A] focus:outline-none cursor-pointer shadow-sm hover:border-[#2D6A4F]/30 transition-colors"
             >
               <span className="text-[#5C6E8A]">
-                Search for anything nearby — furniture, services, housing...
+                Search listings: furniture, electronics, tools...
               </span>
             </button>
           </div>
@@ -249,7 +258,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
             role="group"
             aria-label="Quick categories"
           >
-            {quickCategories.map(cat => (
+            {orderedCategories.map(cat => (
               <button
                 key={cat.label}
                 type="button"
@@ -276,7 +285,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
           </div>
         </div>
 
-        {/* Alert: Free items nearby */}
+        {/* Free items */}
         <button
           type="button"
           onClick={() => setActiveCategory(activeCategory === 'Free' ? null : 'Free')}
@@ -288,8 +297,8 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
               {listingsLoading
                 ? 'Checking free items'
                 : freeListings.length
-                  ? `${freeListings.length} free item${freeListings.length === 1 ? '' : 's'}`
-                  : 'No free items posted yet'}
+                  ? `${freeListings.length} free item${freeListings.length === 1 ? '' : 's'} in the latest listings`
+                  : 'No free items in the latest listings'}
             </p>
             <p className="text-xs text-[#2D6A4F]">
               {freeListings.length ? 'Give, get, reduce waste' : 'Free listings will show up here when neighbors post them'}
@@ -298,11 +307,11 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
           <Icon name="chevronRight" size={16} className="text-[#2D6A4F] flex-shrink-0" />
         </button>
 
-        {/* Nearby listings */}
+        {/* Latest listings */}
         <section className="mb-10">
           <SectionHeader
-            title="Nearby listings"
-            subtitle={activeCategory ? `Filtered to ${activeCategory}` : "Latest published listings"}
+            title="Latest listings"
+            subtitle={activeCategory ? `Filtered to ${activeCategory}` : "Newest first, from across Atlanta"}
             action={() => onNavigate('explore')}
             actionLabel="See all"
           />
@@ -316,7 +325,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
             </div>
           ) : scopedListings.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E8E6DF] p-8 text-center text-sm text-[#5C6E8A]">
-              No listings nearby yet.
+              No listings here yet.
             </div>
           ) : (
             <div className="listing-grid">
@@ -327,26 +336,26 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
           )}
         </section>
 
-        {/* Two-column layout: Recommended + Free */}
+        {/* Two-column layout: More + Free */}
         <div className="grid md:grid-cols-2 gap-6 mb-10">
-          {/* Recommended for you */}
+          {/* The next few after the grid above */}
           <div>
-            <SectionHeader title="Recommended for you" subtitle="More published listings" action={() => onNavigate('explore')} actionLabel="More" />
+            <SectionHeader title="More listings" subtitle="Posted a little earlier" action={() => onNavigate('explore')} actionLabel="More" />
             {listingsLoading ? (
               <LoadState loading loadingLabel="Loading listings…" />
-            ) : scopedListings.slice(0, 3).length === 0 ? (
-              <div className="bg-white rounded-2xl border border-[#E8E6DF] p-8 text-center text-sm text-[#5C6E8A]">No recommendations yet.</div>
+            ) : scopedListings.slice(8, 11).length === 0 ? (
+              <div className="bg-white rounded-2xl border border-[#E8E6DF] p-8 text-center text-sm text-[#5C6E8A]">No more listings right now.</div>
             ) : (
             <div className="space-y-3">
-              {scopedListings.slice(0, 3).map(listing => (
+              {scopedListings.slice(8, 11).map(listing => (
                 <div key={listing.id} onClick={() => onNavigate('listing', listing.id)} className="flex gap-3 bg-white rounded-2xl border border-[#E8E6DF] p-3 cursor-pointer hover:border-[#2D6A4F]/30 transition-all card-hover">
                   <ListingThumb listing={listing} />
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1">{listing.title}</p>
-                    <p className="text-xs text-[#5C6E8A] mt-0.5">{listing.neighborhood} · {listing.distance}</p>
+                    <p className="text-xs text-[#5C6E8A] mt-0.5">{listing.neighborhood} · {listing.postedAt}</p>
                     <div className="flex items-center justify-between mt-2">
                       <span className="font-bold text-sm text-[#1B2A4A]">
-                        {listing.isFree ? <span className="text-[#2D6A4F]">Free</span> : `$${listing.price?.toLocaleString()}`}
+                        {listing.isFree ? <span className="text-[#2D6A4F]">Free</span> : priceLabel(listing)}
                       </span>
                       {listing.condition && <Badge variant="navy" size="sm">{listing.condition}</Badge>}
                     </div>
@@ -359,7 +368,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
 
           {/* Free items */}
           <div>
-            <SectionHeader title="Free items" subtitle="Give, get, reduce waste" action={() => onNavigate('explore')} actionLabel="More" />
+            <SectionHeader title="Free items" subtitle="Give, get, reduce waste" action={() => onNavigate('explore', exploreSearchString({ free: true }))} actionLabel="More" />
             {listingsLoading ? (
               <LoadState loading loadingLabel="Loading listings…" />
             ) : freeListings.length === 0 ? (
@@ -371,8 +380,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
                   <ListingThumb listing={listing} free />
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-2">{listing.title}</p>
-                    <p className="text-xs text-[#5C6E8A] mt-0.5">{listing.neighborhood} · {listing.distance}</p>
-                    <p className="text-xs text-[#B94C2A] font-medium mt-1">{listing.postedAt}</p>
+                    <p className="text-xs text-[#5C6E8A] mt-0.5">{listing.neighborhood} · {listing.postedAt}</p>
                   </div>
                 </div>
               ))}
@@ -383,7 +391,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
 
         {/* Local Services */}
         <section className="mb-10">
-          <SectionHeader title="Local services" subtitle="Trusted providers in your area" action={() => onNavigate('services')} actionLabel="Browse all" />
+          <SectionHeader title="Local services" subtitle="What neighbors offer" action={() => onNavigate('services')} actionLabel="Browse all" />
           {verticalsLoading ? (
             <LoadState loading loadingLabel="Loading services…" />
           ) : verticalsError ? (
@@ -420,7 +428,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
 
         {/* Community Events */}
         <section className="mb-10">
-          <SectionHeader title="Community events" subtitle="What's happening this weekend" action={() => onNavigate('community')} actionLabel="See all" />
+          <SectionHeader title="Community events" subtitle="Posted by your neighbors" action={() => onNavigate('community')} actionLabel="See all" />
           {verticalsLoading ? (
             <LoadState loading loadingLabel="Loading events…" />
           ) : verticalsError ? null : events.length === 0 ? (
@@ -430,7 +438,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
             className="flex gap-4 scroll-x-focusable scrollbar-hide pb-2"
             tabIndex={0}
             role="group"
-            aria-label="Recommended listings"
+            aria-label="Community events"
           >
             {events.map(event => {
               const photo = mediaSrc(event.image, 'w=400&h=200&fit=crop&auto=format')
@@ -499,7 +507,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
 
         {/* People who opted into the public leaderboard */}
         <section className="mb-10">
-          <SectionHeader title="Neighbors to follow" subtitle="Members who opted into the public leaderboard" />
+          <SectionHeader title="Active neighbors" subtitle="Members who opted into the public leaderboard" />
           {neighbors === null && !neighborsError ? (
             <LoadState loading loadingLabel="Loading neighbors…" />
           ) : neighborsError ? (
@@ -513,7 +521,7 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
             className="flex gap-4 scroll-x-focusable scrollbar-hide pb-2"
             tabIndex={0}
             role="group"
-            aria-label="Neighbors to follow"
+            aria-label="Active neighbors"
           >
             {neighbors.map(person => (
               <div key={person.userId} className="flex-shrink-0 w-48 bg-white rounded-2xl border border-[#E8E6DF] p-4 text-center">
@@ -528,9 +536,6 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
                     {person.completedExchanges} completed exchange{person.completedExchanges === 1 ? '' : 's'}
                   </p>
                 </button>
-                <Button variant="soft" size="xs" fullWidth disabled className="mt-3">
-                  Follow · Coming soon
-                </Button>
               </div>
             ))}
           </div>
@@ -566,8 +571,8 @@ export default function HomeFeed({ onNavigate }: HomeFeedProps) {
           <div className="absolute inset-0 bg-gradient-to-r from-[#1B2A4A]/80 to-transparent flex items-center p-8">
             <div>
               <p className="text-[#74C69D] text-sm font-semibold mb-1">Explore the map</p>
-              <h2 className="font-display text-2xl md:text-3xl font-semibold text-white mb-2">See everything nearby</h2>
-              <p className="text-white/70 text-sm mb-4 max-w-xs">Open the painted neighborhood map. Pins follow neighborhood names, not live coordinates.</p>
+              <h2 className="font-display text-2xl md:text-3xl font-semibold text-white mb-2">Listings by neighborhood</h2>
+              <p className="text-white/70 text-sm mb-4 max-w-xs">An illustrated map. Pins sit near the neighborhood each seller named.</p>
               <Button variant="soft" size="sm">Open Map →</Button>
             </div>
           </div>

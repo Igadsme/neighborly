@@ -29,6 +29,7 @@ async function signUp(page: Page, first: string, last: string) {
   await page.getByPlaceholder('Your name').fill(`${first} ${last}`)
   await page.getByRole('button', { name: /^Continue/ }).click()
   await expect(page.getByRole('heading', { name: 'Where do you live?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Grant Park' }).click()
   await page.getByRole('button', { name: /^Continue/ }).click()
   await page.getByRole('button', { name: /^Continue/ }).click()
   await page.getByRole('button', { name: /^Finish setup/ }).click()
@@ -78,6 +79,8 @@ test('two neighbors go from sign-up to reviews', async ({ browser }) => {
     await page.getByLabel('Search requests').fill(title)
     await page.getByRole('button', { name: 'Search', exact: true }).click()
     await expect(page.getByRole('heading', { name: title })).toBeVisible()
+    // The request is also in the unfiltered list, so wait for the search itself.
+    await expect(page.getByRole('button', { name: 'View request' })).toHaveCount(1)
     await page.getByRole('button', { name: 'View request' }).click()
     await expect(page).toHaveURL(new RegExp(`${requestPath}$`))
     await expect(page.getByRole('heading', { name: title })).toBeVisible()
@@ -94,11 +97,34 @@ test('two neighbors go from sign-up to reviews', async ({ browser }) => {
     await expect(ben.page.getByText('Only the person who posted this request can edit it.')).toBeVisible()
   })
 
-  await test.step('Alice accepts and opens the conversation', async () => {
+  await test.step('Alice counters from her dashboard', async () => {
     const { page } = alice
-    await page.reload()
+    await page.goto('/dashboard')
+    await expect(page.getByRole('button', { name: 'Accept $60' })).toBeVisible()
+    await page.getByRole('button', { name: 'Counter', exact: true }).click()
+    await page.getByLabel('Your amount ($)').fill('45')
+    await page.getByLabel('Message', { exact: true }).fill('Would you take a little less?')
+    await page.getByRole('button', { name: 'Send counteroffer' }).click()
+    await expect(page.getByText('Nothing to answer')).toBeVisible()
+  })
+
+  await test.step('Ben sees her amount and proposes one in between', async () => {
+    const { page } = ben
+    await page.goto(requestPath)
+    await expect(page.getByRole('list', { name: 'Counteroffers' })).toContainText('Alice countered $45')
+    await expect(page.getByRole('button', { name: 'Accept $45' })).toBeVisible()
+    await page.getByRole('button', { name: 'Counter', exact: true }).click()
+    await page.getByLabel('Your amount ($)').fill('50')
+    await page.getByLabel('Message', { exact: true }).fill('Meet in the middle?')
+    await page.getByRole('button', { name: 'Send counteroffer' }).click()
+    await expect(page.getByText('Counteroffer sent.')).toBeVisible()
+  })
+
+  await test.step('Alice accepts his latest amount and opens the conversation', async () => {
+    const { page } = alice
+    await page.goto(requestPath)
     await expect(page.getByText('I have one and can bring it over.')).toBeVisible()
-    await page.getByRole('button', { name: 'Accept' }).click()
+    await page.getByRole('button', { name: 'Accept $50' }).click()
     await page.getByRole('button', { name: 'Open conversation' }).click()
     await expect(page.getByRole('region', { name: 'Conversation with Ben' })).toBeVisible()
     await expect(page.getByText(`For: ${title}`)).toBeVisible()

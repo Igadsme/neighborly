@@ -26,11 +26,12 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
   const [transactions, setTransactions] = useState<ApiTransaction[]>([])
   const [selected, setSelected] = useState('')
   const [messages, setMessages] = useState<ApiMessage[]>([])
-  const [filter, setFilter] = useState<'all' | 'active' | 'archived' | 'transactions'>('all')
+  const [filter, setFilter] = useState<'all' | 'unread' | 'transactions'>('all')
+  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [newMessage, setNewMessage] = useState('')
-  const [showScamWarning, setShowScamWarning] = useState(false)
+  const [notice, setNotice] = useState('')
   const [sendError, setSendError] = useState('')
   const [acting, setActing] = useState(false)
   const MESSAGE_PAGE = 50
@@ -202,30 +203,27 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
     transactions.filter((tx) => tx.conversationId).map((tx) => [tx.conversationId as string, tx]),
   )
 
+  const otherOf = (conv: ApiConversation) =>
+    conv.participants.find((participant) => participant.userId !== userId) ?? conv.participants[0]
+
   const filteredConversations = conversations.filter((conv) => {
-    if (filter === 'archived') return false
-    if (filter === 'transactions') return txByConversation.has(conv.id)
-    return true
+    if (filter === 'unread' && !(selected !== conv.id && unreadConversations([conv], userId) > 0)) return false
+    if (filter === 'transactions' && !txByConversation.has(conv.id)) return false
+    const needle = search.trim().toLowerCase()
+    if (!needle) return true
+    const title = txByConversation.get(conv.id)?.offer?.request.title ?? ''
+    return `${personName(otherOf(conv)?.user)} ${title} ${conv.messages[0]?.body ?? ''}`.toLowerCase().includes(needle)
   })
 
   const activeConversation = conversations.find((conv) => conv.id === selected)
   const transaction = selected ? txByConversation.get(selected) : undefined
   const offer = transaction?.offer
   const filledStep = transactionStepIndex(transaction?.status)
-  const transactionSteps = ['Offer sent', 'Offer accepted', 'Meetup scheduled', 'Item exchanged', 'Review requested']
-
-  const otherOf = (conv: ApiConversation) =>
-    conv.participants.find((participant) => participant.userId !== userId) ?? conv.participants[0]
+  const transactionSteps = ['Offer sent', 'Offer accepted', 'Meetup scheduled', 'Exchange started', 'Completed']
 
   const sendMessage = async () => {
     const text = newMessage.trim()
     if (!text || !selected) return
-    const suspicious = ['venmo', 'zelle', 'paypal'].some((word) => text.toLowerCase().includes(word))
-    if (suspicious) {
-      setShowScamWarning(true)
-      setSendError('')
-      return
-    }
     setActing(true)
     setSendError('')
     try {
@@ -242,6 +240,10 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
     }
   }
 
+  // A reminder, not a block: neighbors pay each other directly, so how they do
+  // it is theirs to discuss.
+  const mentionsPayment = /venmo|zelle|paypal|cash ?app|gift ?card|wire/i.test(newMessage)
+
   const reportConversation = async () => {
     if (!activeConversation) return
     const other = otherOf(activeConversation)
@@ -252,13 +254,14 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
     }
     const incoming = [...messages].reverse().find((message) => message.senderId === otherId)
     setSendError('')
+    setNotice('')
     try {
       if (incoming) {
         await api.safety.report({ targetType: 'MESSAGE', targetId: incoming.id, reason: 'HARASSMENT' })
       } else {
         await api.safety.report({ targetType: 'USER', targetId: otherId, reason: 'HARASSMENT' })
       }
-      setSendError('Report submitted.')
+      setNotice('Report submitted.')
     } catch (cause: unknown) {
       setSendError(readStatus(cause, 'Unable to submit this report.'))
     }
@@ -267,6 +270,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
   const openConversation = (id: string) => {
     setSelected(id)
     setSendError('')
+    setNotice('')
     // The list is hidden on a narrow screen once a conversation opens, so
     // focus moves into the conversation instead of being lost with it.
     window.requestAnimationFrame(() => paneRef.current?.focus())
@@ -314,14 +318,18 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
             <input
               id="message-search"
               type="text"
-              placeholder="Search messages..."
+              placeholder="Search by name or message..."
+              value={search}
+              onChange={event => setSearch(event.target.value)}
               className="w-full h-9 pl-9 pr-3 bg-[#F5F4EF] rounded-xl text-sm text-[#1B2A4A] placeholder:text-[#5C6E8A] focus:outline-none"
             />
           </div>
           <div className="flex gap-1 mt-3">
-            {(['all', 'active', 'archived', 'transactions'] as const).map(f => (
+            {(['all', 'unread', 'transactions'] as const).map(f => (
               <button
                 key={f}
+                type="button"
+                aria-pressed={filter === f}
                 onClick={() => setFilter(f)}
                 className={`flex-1 py-1.5 rounded-lg text-xs font-medium capitalize transition-colors ${filter === f ? 'bg-[#2D6A4F] text-white' : 'text-[#5C6E8A] hover:text-[#1B2A4A]'}`}
               >
@@ -344,6 +352,8 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               actionLabel="Back to dashboard"
               icon={<Icon name="message" size={24} />}
             />
+          ) : filteredConversations.length === 0 ? (
+            <p className="p-8 text-center text-sm text-[#5C6E8A]">No conversations match.</p>
           ) : (
             filteredConversations.map(conv => {
               const other = otherOf(conv)
@@ -405,20 +415,18 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
             <Avatar name={personName(otherOf(activeConversation)?.user)} size="md" />
             <div className="flex-1 min-w-0">
               <p className="font-semibold text-sm text-[#1B2A4A] truncate">{personName(otherOf(activeConversation)?.user)}</p>
-              <div className="flex items-center gap-2 text-xs text-[#5C6E8A]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#74C69D]" />
-                Active{otherOf(activeConversation)?.user?.profile?.neighborhood ? ` · ${otherOf(activeConversation)?.user?.profile?.neighborhood}` : ''}
-              </div>
+              {otherOf(activeConversation)?.user?.profile?.neighborhood && (
+                <p className="text-xs text-[#5C6E8A]">{otherOf(activeConversation)?.user?.profile?.neighborhood}</p>
+              )}
             </div>
-            <div className="hidden md:flex items-center gap-2 px-3 py-2 bg-[#F5F4EF] rounded-xl">
-              <div className="w-8 h-8 rounded-lg overflow-hidden bg-[#E8E6DF]" />
-              <div>
-                <p className="text-xs font-semibold text-[#1B2A4A] line-clamp-1 max-w-[120px]">{offer?.request.title ?? 'Conversation'}</p>
-                {offer?.amountCents != null && (
+            {offer && (
+              <div className="hidden md:block px-3 py-2 bg-[#F5F4EF] rounded-xl">
+                <p className="text-xs font-semibold text-[#1B2A4A] line-clamp-1 max-w-[160px]">{offer.request.title}</p>
+                {offer.amountCents != null && (
                   <p className="text-xs text-[#2D6A4F] font-semibold">${dollars(offer.amountCents)}</p>
                 )}
               </div>
-            </div>
+            )}
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -428,16 +436,11 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               >
                 <Icon name="shield" size={16} />
               </button>
-              <button
-                type="button"
-                aria-label="Conversation filters"
-                className="w-8 h-8 rounded-full hover:bg-[#F5F4EF] flex items-center justify-center text-[#5C6E8A] transition-colors"
-              >
-                <Icon name="sliders" size={16} />
-              </button>
             </div>
           </div>
 
+          {/* Only a live or finished exchange has progress to show. */}
+          {filledStep > 0 && (
           <div className="bg-[#F0FBF3] border-b border-[#74C69D]/20 px-4 py-3">
             <p className="text-xs font-semibold text-[#2D6A4F] mb-2 uppercase tracking-wide">Transaction progress</p>
             <div className="flex items-center justify-between">
@@ -458,6 +461,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               ))}
             </div>
           </div>
+          )}
 
           {transaction && (
             <ExchangePanel
@@ -469,12 +473,6 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
           )}
 
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F5F4EF]">
-            <div className="flex items-center gap-3 py-2">
-              <div className="flex-1 h-px bg-[#E8E6DF]" />
-              <span className="text-xs text-[#5C6E8A] font-medium">Today</span>
-              <div className="flex-1 h-px bg-[#E8E6DF]" />
-            </div>
-
             {hasMoreMessages && (
               <div className="flex justify-center pb-3">
                 <button
@@ -503,7 +501,8 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
                       {/* Read receipt, shown only on messages the viewer sent. */}
                       {mine && msg.readAt && (
                         <span className="ml-1 text-[#2D6A4F]" title="Read">
-                          ✓✓
+                          <span aria-hidden="true">✓✓</span>
+                          <span className="sr-only">Read</span>
                         </span>
                       )}
                     </span>
@@ -531,20 +530,22 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
             )}
           </div>
 
-          {showScamWarning && (
-            <div className="mx-4 mb-2 p-3 bg-[#FEF3C7] border border-[#F59E0B]/30 rounded-xl animate-fade-in">
+          {mentionsPayment && (
+            <div className="mx-4 mb-2 p-3 bg-[#FEF3C7] border border-[#F59E0B]/30 rounded-xl animate-fade-in" role="note">
               <div className="flex items-start gap-2">
-                <span className="text-yellow-600 mt-0.5">⚠️</span>
+                <span className="text-yellow-600 mt-0.5" aria-hidden="true">⚠️</span>
                 <div className="flex-1">
-                  <p className="text-xs font-semibold text-[#92400E]">Payment safety reminder</p>
-                  <p className="text-xs text-[#78350F] mt-0.5">Never send money via Venmo, Zelle, or gift cards to someone you haven&apos;t met. Neighborly never asks for payment outside the app.</p>
+                  <p className="text-xs font-semibold text-[#92400E]">Before you pay</p>
+                  <p className="text-xs text-[#78350F] mt-0.5">Meet and check the item first. App payments, transfers and gift cards usually can&apos;t be reversed, and Neighborly can&apos;t refund them.</p>
                 </div>
-                <button onClick={() => setShowScamWarning(false)} className="text-[#92400E] hover:opacity-70"><Icon name="x" size={12} /></button>
               </div>
             </div>
           )}
-          {!showScamWarning && sendError && (
+          {sendError && (
             <div className={`mx-4 mb-2 ${alertClass}`} role="alert">{sendError}</div>
+          )}
+          {notice && (
+            <div className="mx-4 mb-2 rounded-xl border border-[#B9D8C7] bg-[#EEF6F1] px-4 py-3 text-sm text-[#1E4A36]" role="status">{notice}</div>
           )}
 
           <div className="p-4 bg-white border-t border-[#E8E6DF]">
@@ -552,9 +553,9 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               className="flex gap-2 mb-3 scroll-x-focusable scrollbar-hide pb-1"
               tabIndex={0}
               role="group"
-              aria-label="Conversations"
+              aria-label="Quick replies"
             >
-              {['Is this still available?', 'Can I see it in person?', 'Would you accept $X?', 'When can I pick up?'].map(r => (
+              {['Is this still available?', 'Can I see it in person?', 'When can we meet?', 'Where works for you?'].map(r => (
                 <button
                   key={r}
                   onClick={() => setNewMessage(r)}
@@ -565,13 +566,6 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               ))}
             </div>
             <div className="flex items-end gap-2">
-              <button
-                type="button"
-                aria-label="Attach a photo"
-                className="w-9 h-9 flex-shrink-0 rounded-full bg-[#F5F4EF] flex items-center justify-center text-[#5C6E8A] hover:bg-[#EEF0F5] transition-colors"
-              >
-                <Icon name="camera" size={16} />
-              </button>
               <div className="flex-1 relative">
                 <textarea
                   aria-label="Message"
@@ -594,7 +588,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               </button>
             </div>
             <p className="text-[10px] text-[#5C6E8A] text-center mt-2">
-              🔒 Messages are secure. Never share personal contact info or pay outside Neighborly.
+              You pay each other directly. Neighborly never holds or refunds money.
             </p>
           </div>
         </div>

@@ -113,6 +113,7 @@ export interface OfferReceivedPayload {
 export interface OfferUpdatedPayload {
   offerId: string
   requestId: string
+  requestTitle?: string
   requesterId: string
   offererId: string
   status: string

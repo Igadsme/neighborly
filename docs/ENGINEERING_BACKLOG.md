@@ -270,7 +270,7 @@ A suite that could not run is not a closed item and is not a pass.
 - Acceptance criteria:
   - After a listing id exists, the create flow can upload a JPEG, PNG, WebP, or GIF through `POST /listings/:id/images`.
   - The wizard tells the member when photos wait until the draft exists, if that is still the sequence.
-  - The AI Review step stays decorative. Do not call a model.
+  - The AI Review step was removed in milestone 15. Do not call a model.
 
 ### BL-018 Dev database ports bind to loopback
 
@@ -570,7 +570,7 @@ A suite that could not run is not a closed item and is not a pass.
 ### BL-039 AI features
 
 - Priority: P3
-- Evidence: confirmed. Create Listing "AI Review" is local copy. No model client.
+- Evidence: confirmed. No model client, and since milestone 15 no copy that claims one.
 - Cause: `missing credentials or owner decision`
 - Owner: June
 - Depends on: an owner request. v1 excludes AI.

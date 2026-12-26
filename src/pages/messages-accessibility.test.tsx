@@ -79,8 +79,10 @@ describe("Messages accessibility", () => {
       button => button.getAttribute("aria-label"),
     )
     expect(labels).toContain("Back to conversations")
-    expect(labels).toContain("Conversation filters")
-    expect(labels).toContain("Attach a photo")
+    expect(labels).toContain("Report this conversation")
+    // Neither of these did anything.
+    expect(labels).not.toContain("Conversation filters")
+    expect(labels).not.toContain("Attach a photo")
     expect(labels).toContain("Send message")
 
     // A placeholder is not a label. Scoped to the composer, because the list

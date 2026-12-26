@@ -538,4 +538,19 @@ describe('Listing lifecycle and discovery against real PostgreSQL', () => {
     expect((await prisma.listing.findUniqueOrThrow({ where: { id: listing.id } })).status).toBe('DELETED')
     await expect(service.publish(seller, listing.id)).rejects.toThrow('Listing not found')
   })
+
+  it('filters by condition and delivery, with and without a radius', async () => {
+    const marker = `Filterable ${randomUUID()}`
+    const wanted = await makeListing({ title: marker, condition: 'like_new', deliveryAvailable: true })
+    await makeListing({ title: marker, condition: 'fair', deliveryAvailable: true })
+    await makeListing({ title: marker, condition: 'like_new', deliveryAvailable: false })
+
+    const filters = { query: marker, condition: 'like_new', deliveryAvailable: true } as const
+    const around = { latitude: 33.75, longitude: -84.35, radiusMiles: 5 }
+    for (const query of [filters, { ...filters, ...around }]) {
+      const page = await service.list(query as never)
+      expect(page.total).toBe(1)
+      expect(page.items.map(row => row.id)).toEqual([wanted.id])
+    }
+  })
 })
