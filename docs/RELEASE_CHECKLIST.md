@@ -90,6 +90,7 @@ These are outside the June docs PR. A checked line is in the tree at `1f38563` w
 - Landing marketing cards (`listings` fixtures). The Categories featured strip reads `GET /listings` (`status=PUBLISHED`, `limit=6`) and is not a fixture strip. Map, Profile, and Listing Detail primary content for UUID ids read the API. Non-UUID listing ids still use fixtures. Negotiate, reserve, report, and share on Listing Detail stay local. Message send on a UUID listing persists through `POST /conversations`; fixture listings still use the local modal. The featured-strip wiring is not a release, and Docker/e2e in Section E were not run
 - A notification list and notification mark-read. The nav message badge is no longer `unreadMessages={2}`; it counts unread threads from `GET /conversations`. That is not a notification feed, and it is not a release.
 - A production object-storage bucket. Listing image upload is mounted when `S3_*` is complete
+- If the bucket already holds photos from before metadata was removed on upload, run `node dist/ops/clean-stored-photos.js --execute` once (see `MILESTONE_17_SECURITY_ACCESSIBILITY.md`)
 - Price history writes and real price-drop alerts
 - Radius / PostGIS search (columns are decimals)
 - Payments, refunds, disputes beyond the status enum

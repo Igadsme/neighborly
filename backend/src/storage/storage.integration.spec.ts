@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { PutObjectCommand } from '@aws-sdk/client-s3'
+import { cleanStoredPhotos } from '../ops/clean-stored-photos'
 import { detectImageType, StorageService } from './storage.service'
 import {
   gifBytes,
@@ -10,7 +12,8 @@ import {
   readStoredObject,
   storageServiceForTest,
   testStorageConfig,
-  webpBytes
+  webpBytes,
+  withHiddenData
 } from './testing/storage-fixtures'
 
 /**
@@ -54,6 +57,48 @@ describe('Listing image storage against real MinIO', () => {
       expect(stored.contentType).toBe(expected)
       expect((await readStoredObject(stored.objectKey)).equals(bytes)).toBe(true)
     }
+  })
+
+  it('never stores the GPS position a phone puts in a photo, for listings or evidence', async () => {
+    const photo = withHiddenData(jpegBytes(), 'image/jpeg')
+    for (const stored of [
+      await storage.putListingImage(listingId, photo),
+      await storage.putEvidence(listingId, photo)
+    ]) {
+      const read = await readStoredObject(stored.objectKey)
+      expect(read.equals(jpegBytes())).toBe(true)
+      expect(stored.size).toBe(read.length)
+    }
+  })
+
+  it('refuses a file that starts like a photo but is not one', async () => {
+    await expect(storage.putListingImage(listingId, polyglotBytes())).rejects.toThrow('damaged')
+  })
+
+  it('cleans photos stored before uploads were cleaned, only when told to', async () => {
+    const put = (Key: string, Body: Buffer) =>
+      rawS3Client().send(
+        new PutObjectCommand({ Bucket: testStorageConfig().bucket, Key, Body, ContentType: 'image/jpeg' })
+      )
+    const old = withHiddenData(jpegBytes(), 'image/jpeg')
+    const listingKey = `listings/${listingId}/${randomUUID()}.jpg`
+    const evidenceKey = `evidence/${listingId}/${randomUUID()}.jpg`
+    const brokenKey = `listings/${listingId}/${randomUUID()}.jpg`
+    await put(listingKey, old)
+    await put(evidenceKey, old)
+    await put(brokenKey, pdfBytes())
+
+    const counted = await cleanStoredPhotos(storage, false)
+    expect(counted).toMatchObject({ withMetadata: 2, cleaned: 0, unreadable: [brokenKey] })
+    expect((await readStoredObject(listingKey)).equals(old)).toBe(true)
+
+    expect(await cleanStoredPhotos(storage, true)).toMatchObject({ cleaned: 2 })
+    expect((await readStoredObject(listingKey)).equals(jpegBytes())).toBe(true)
+    expect((await readStoredObject(evidenceKey)).equals(jpegBytes())).toBe(true)
+    expect((await readStoredObject(brokenKey)).equals(pdfBytes())).toBe(true)
+
+    expect(await cleanStoredPhotos(storage, true)).toMatchObject({ withMetadata: 0, cleaned: 0 })
+    await storage.removeMany([listingKey, evidenceKey, brokenKey])
   })
 
   it('detects GIF but refuses it unless the allow-list includes it', async () => {

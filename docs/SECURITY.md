@@ -33,7 +33,7 @@ Neighborly must treat trust, identity, and payments as first-class concerns. The
 
 - Validate all request DTOs using Zod or class-validator at API boundaries
 - Prevent SQL injection by using Prisma exclusively for data access
-- Validate file upload sizes and mime types before S3 upload
+- Validate file upload sizes and mime types before S3 upload. Photos are stripped of GPS and other metadata before they are stored (`backend/src/storage/photo-metadata.ts`)
 - Strip and normalize free-form user text before persistence and indexing
 - Reject malformed coordinates, timestamps, and IDs
 
