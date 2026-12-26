@@ -210,9 +210,12 @@ export interface BorrowDisputePayload {
 
 export interface TransactionStatusChangedPayload {
   transactionId: string
+  conversationId: string | null
   from: string
   to: string
   participantIds: string[]
+  /** One side confirmed completion and the other still has to. */
+  awaitingConfirmation?: boolean
 }
 
 /**

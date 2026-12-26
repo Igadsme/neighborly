@@ -443,3 +443,66 @@ jobs:
           name: devops-logs
           path: /tmp/neighborly-docker.log
           if-no-files-found: ignore
+
+  # Two real people in two real browsers, from sign-up to review, with nothing
+  # stubbed. The `e2e` job above drives the API only, so it cannot notice a
+  # screen that never calls it. This job is the one that can.
+  browser-journey:
+    name: Two-user browser journey
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://neighborly:neighborly@127.0.0.1:5432/neighborly
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_SECRET: qa-only-access-secret-with-more-than-32-characters
+      JWT_REFRESH_SECRET: qa-only-refresh-secret-with-more-than-32-characters
+      CORS_ORIGIN: http://127.0.0.1:4173
+      PUBLIC_WEB_ORIGIN: http://127.0.0.1:4173
+      # Every account here signs up from one address, and the default allows
+      # five in fifteen minutes. The security job tests the real limits.
+      RATE_LIMIT_AUTH_REGISTER: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            backend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: backend
+      - run: docker compose up -d --wait postgres redis
+      - run: pnpm exec prisma generate && pnpm exec prisma migrate deploy && pnpm prisma:seed
+        working-directory: backend
+      - run: pnpm build
+        working-directory: backend
+      # The web app and the API share one origin, as they do in production.
+      # `vite preview` forwards /api and /socket.io to port 3001.
+      - run: pnpm build
+        env:
+          VITE_API_URL: http://127.0.0.1:4173/api/v1
+      - run: nohup pnpm start > /tmp/neighborly-api.log 2>&1 &
+        working-directory: backend
+        env:
+          PORT: 3001
+      - run: nohup pnpm preview > /tmp/neighborly-web.log 2>&1 &
+        env:
+          PORT: 4173
+      - run: for i in {1..45}; do curl -fsS http://127.0.0.1:4173/api/v1/ready && exit 0; sleep 1; done; cat /tmp/neighborly-api.log /tmp/neighborly-web.log; exit 1
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-journey-artifacts
+          path: |
+            /tmp/neighborly-api.log
+            /tmp/neighborly-web.log
+            playwright-report-e2e/
+            test-results/e2e/
+          if-no-files-found: ignore

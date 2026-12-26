@@ -76,6 +76,27 @@ describe('Request privacy projections against real PostgreSQL', () => {
     expect(strangerView).not.toHaveProperty('requesterId')
   })
 
+  it('lets a signed-in neighbor open a request, with nothing the public cannot see', async () => {
+    await createOfferFixture(prisma)
+
+    // Regression: signed-in readers were all sent to the owner-only lookup,
+    // so a neighbor got 404 on a request an anonymous visitor could read.
+    const neighborView = await service.getForViewer(INTEGRATION_IDS.outsider, INTEGRATION_IDS.request)
+    expect(neighborView).toEqual(await service.get(INTEGRATION_IDS.request))
+    expect(neighborView).not.toHaveProperty('offers')
+    expect(neighborView).not.toHaveProperty('coordinatesShared')
+
+    const ownerView = await service.getForViewer(INTEGRATION_IDS.requester, INTEGRATION_IDS.request)
+    expect(ownerView.coordinatesShared).toBe(true)
+  })
+
+  it('keeps a draft hidden from everyone but its owner', async () => {
+    await createOfferFixture(prisma)
+    const draft = await service.saveDraft(INTEGRATION_IDS.requester, { title: 'Private draft' } as never)
+    await expect(service.getForViewer(INTEGRATION_IDS.outsider, draft.id)).rejects.toThrow('Request not found')
+    expect((await service.getForViewer(INTEGRATION_IDS.requester, draft.id)).title).toBe('Private draft')
+  })
+
   it('does not leak coordinates through nested offer payloads', async () => {
     await createOfferFixture(prisma)
 

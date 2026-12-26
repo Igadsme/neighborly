@@ -221,22 +221,3 @@ export function transactionStepIndex(status: string | undefined) {
       return 0
   }
 }
-
-export function leadingAmountCents(text: string) {
-  const match = text.trim().match(/^\$\s*(\d+(?:\.\d{1,2})?)\b/)
-  if (!match) return undefined
-  const dollars = Number(match[1])
-  if (!Number.isFinite(dollars) || dollars < 0) return undefined
-  return Math.round(dollars * 100)
-}
-
-export function indexOffers(details: ApiRequestDetail[]) {
-  const byOfferId = new Map<
-    string,
-    { request: ApiRequestDetail; offer: ApiOfferDetail }
-  >()
-  for (const request of details) {
-    for (const offer of request.offers) byOfferId.set(offer.id, { request, offer })
-  }
-  return byOfferId
-}

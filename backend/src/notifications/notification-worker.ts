@@ -23,6 +23,27 @@ export interface NotificationIntent {
   dedupe: string[]
 }
 
+/** Plain wording for an exchange update, so nobody reads an enum name. */
+function exchangeTitle(to: string, awaitingConfirmation: boolean): string {
+  if (awaitingConfirmation) return 'Your neighbor marked the exchange complete. Confirm it to finish.'
+  switch (to) {
+    case 'SCHEDULED':
+      return 'A meetup was scheduled for your exchange'
+    case 'IN_PROGRESS':
+      return 'Your exchange has started'
+    case 'COMPLETED':
+      return 'Your exchange is complete. Leave a review.'
+    case 'CANCELLED':
+      return 'Your exchange was cancelled'
+    case 'DISPUTED':
+      return 'A problem was reported with your exchange'
+    case 'REFUNDED':
+      return 'Staff closed your exchange as refunded'
+    default:
+      return 'Your exchange was updated'
+  }
+}
+
 /** Which preference column governs which notification category. */
 const PREFERENCE_BY_TYPE: Record<string, keyof PreferenceFlags> = {
   message: 'messages',
@@ -191,7 +212,9 @@ export class NotificationWorker implements OnModuleDestroy {
             type: 'offer_accepted',
             title: 'Your offer was accepted',
             body: 'The conversation and transaction are ready.',
-            link: `/transactions/${payload.transactionId}`,
+            link: payload.conversationId
+              ? `/messages/${payload.conversationId}`
+              : `/transactions/${payload.transactionId}`,
             dedupe: [eventId]
           }
         ].filter(intent => intent.userId)
@@ -248,8 +271,12 @@ export class NotificationWorker implements OnModuleDestroy {
           .map(userId => ({
             userId,
             type: 'transaction_updated',
-            title: `Exchange moved to ${String(payload.to)}`,
-            link: `/transactions/${payload.transactionId}`,
+            title: exchangeTitle(String(payload.to), payload.awaitingConfirmation === true),
+            // The exchange controls live in the conversation. The meeting
+            // place is left out on purpose: events carry no locations.
+            link: payload.conversationId
+              ? `/messages/${payload.conversationId}`
+              : `/transactions/${payload.transactionId}`,
             dedupe: [eventId, userId]
           }))
 

@@ -129,6 +129,19 @@ describe('MessagingGateway auth', () => {
     expect(socket.data.userId).toBeUndefined()
   })
 
+  it('lets a member join their room while the connection is still being rechecked', async () => {
+    const socket = fakeSocket({ auth: { token: tokenFor(userId) } })
+    await runMiddleware(socket)
+
+    // The client sends `user.join` the moment it connects, which is before
+    // the recheck in handleConnection has heard back from the database.
+    const recheck = gateway.handleConnection(socket as unknown as Socket)
+    await expect(gateway.joinUserRoom(socket as unknown as Socket)).resolves.toEqual({ ok: true })
+    await recheck
+
+    expect(socket.join).toHaveBeenCalledWith(`user:${userId}`)
+  })
+
   it('joins a conversation only for the authenticated participant', async () => {
     prisma.conversationParticipant.findUnique.mockResolvedValue({ conversationId: 'conv-1', userId })
     const socket = fakeSocket({ userId })

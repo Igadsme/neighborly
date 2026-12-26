@@ -42,7 +42,8 @@ describe('NotificationWorker.intentsFor', () => {
     })
     expect(rows).toHaveLength(1)
     expect(rows[0].userId).toBe(otherId)
-    expect(rows[0].link).toContain('t1')
+    // The conversation is where the exchange controls are.
+    expect(rows[0].link).toBe('/messages/c1')
   })
 
   it('notifies the offerer about a rejection', () => {
@@ -110,6 +111,43 @@ describe('NotificationWorker.intentsFor', () => {
     expect(worker.intentsFor({ type: 'nope', payload: {} as never, actorId })).toHaveLength(0)
   })
 })
+
+describe('NotificationWorker exchange intents', () => {
+  const worker = new NotificationWorker({} as never, {} as never)
+  const exchange = (to: string, extra: Record<string, unknown> = {}) =>
+    worker.intentsFor({
+      type: 'transaction.status_changed',
+      payload: {
+        transactionId: 'tx-1',
+        conversationId: 'conv-1',
+        from: 'ACCEPTED',
+        to,
+        participantIds: ['actor', 'other'],
+        ...extra
+      } as never,
+      actorId: 'actor',
+      dedupeKey: `evt:${to}`
+    })
+
+  it.each(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'DISPUTED', 'REFUNDED'])(
+    'tells only the other person about %s, in plain words, and opens the conversation',
+    to => {
+      const rows = exchange(to)
+      expect(rows.map(row => row.userId)).toEqual(['other'])
+      expect(rows[0].title).not.toContain(to)
+      expect(rows[0].link).toBe('/messages/conv-1')
+    }
+  )
+
+  it('asks the other person to confirm after a one-sided completion', () => {
+    expect(exchange('COMPLETED', { awaitingConfirmation: true })[0].title).toMatch(/confirm it to finish/i)
+  })
+
+  it('falls back to the exchange link when there is no conversation', () => {
+    expect(exchange('SCHEDULED', { conversationId: null })[0].link).toBe('/transactions/tx-1')
+  })
+})
+
 describe('NotificationWorker borrow intents', () => {
   const worker = new NotificationWorker({} as never, {} as never)
   const lender = '11111111-1111-4111-8111-111111111111'

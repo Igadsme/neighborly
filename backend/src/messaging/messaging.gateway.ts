@@ -121,18 +121,28 @@ export class MessagingGateway implements OnGatewayInit, OnGatewayConnection {
     this.server?.to(`user:${userId}`).emit('notification.created', notification)
   }
 
+  /**
+   * Runs in the handshake middleware and again on connection. By the second
+   * run the client is connected and may already be asking for its room, so the
+   * identity the first run proved stays in place until this one has an answer.
+   * Clearing it up front refused that join, and the member then got no live
+   * messages or notifications until they reconnected.
+   */
   private async attachUser(socket: HandshakeSocket) {
     socket.data = socket.data ?? {}
-    socket.data.userId = undefined
+    try {
+      const token = tokenFrom(socket)
+      if (!token) throw new Error('Unauthorized')
 
-    const token = tokenFrom(socket)
-    if (!token) throw new Error('Unauthorized')
-
-    const claims = readAccessToken(this.jwt, token)
-    const account = await this.prisma.user.findUnique({ where: { id: claims.sub }, select: accountSelect })
-    if (!isActiveAccount(account)) throw new Error('Unauthorized')
-    socket.data.userId = claims.sub
-    socket.data.tokenExp = claims.exp
+      const claims = readAccessToken(this.jwt, token)
+      const account = await this.prisma.user.findUnique({ where: { id: claims.sub }, select: accountSelect })
+      if (!isActiveAccount(account)) throw new Error('Unauthorized')
+      socket.data.userId = claims.sub
+      socket.data.tokenExp = claims.exp
+    } catch (error) {
+      socket.data.userId = undefined
+      throw error
+    }
   }
 }
 

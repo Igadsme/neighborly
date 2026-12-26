@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:frontend": "playwright test",
+    "test:e2e": "playwright test --config playwright.e2e.config.ts",
     "test:security": "node backend/test/security-smoke.mjs",
     "test:devops": "bash scripts/devops-smoke.sh",
     "lint": "eslint \"src/**/*.{ts,tsx}\" vite.config.ts vitest.config.ts",

@@ -132,10 +132,12 @@ type Page =
  */
 function EditRequestRoute({
   requestId,
+  viewerId,
   categories,
   onNavigate,
 }: {
   requestId: string | null
+  viewerId: string | null
   categories: Array<{ id: string; name: string }>
   onNavigate: (page: string, id?: string) => void
 }) {
@@ -164,10 +166,26 @@ function EditRequestRoute({
       </main>
     )
   }
-  if (!request) {
+  if (!request || !viewerId) {
     return (
       <main className="mx-auto w-full max-w-2xl px-6 py-16">
         <Alert tone="info">Loading request…</Alert>
+      </main>
+    )
+  }
+  // Any neighbor can read a request, so ownership has to be checked here
+  // before showing a form whose save the API would refuse.
+  if (request.requester?.id !== viewerId) {
+    return (
+      <main className="mx-auto w-full max-w-2xl px-6 py-16 space-y-4">
+        <Alert tone="error">Only the person who posted this request can edit it.</Alert>
+        <button
+          type="button"
+          className={secondaryButton()}
+          onClick={() => onNavigate("request-detail", request.id)}
+        >
+          View request
+        </button>
       </main>
     )
   }
@@ -533,7 +551,12 @@ export default function App() {
         )}
 
         {page === "request-edit" && isSignedIn && (
-          <EditRequestRoute requestId={requestId} categories={categories} onNavigate={navigate} />
+          <EditRequestRoute
+            requestId={requestId}
+            viewerId={viewerId}
+            categories={categories}
+            onNavigate={navigate}
+          />
         )}
 
         {page === "request-detail" && isSignedIn && (
@@ -742,10 +765,6 @@ export default function App() {
           page !== "verify-email" &&
           page !== "not-found" &&
           page !== "my-listings" &&
-          page !== "my-requests" &&
-          page !== "requests" &&
-          page !== "request-create" &&
-          page !== "request-detail" &&
           page !== "notifications" &&
           page !== "notification-preferences" &&
           page !== "saved-searches" &&

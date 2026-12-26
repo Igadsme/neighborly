@@ -6,7 +6,6 @@ import { activityItems, unreadConversations, type ActivityItem } from '../lib/ac
 import {
   dollars,
   firstName,
-  indexOffers,
   listingFromApi,
   matchesOfferChip,
   requestDetailsFromOffers,
@@ -43,7 +42,6 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const [transactions, setTransactions] = useState<ApiTransaction[]>([])
   const [conversations, setConversations] = useState<ApiConversation[]>([])
   const [myListings, setMyListings] = useState<Listing[]>([])
-  const [offerIndex, setOfferIndex] = useState<ReturnType<typeof indexOffers>>(new Map())
   const [offersLoading, setOffersLoading] = useState(true)
   const [offersError, setOffersError] = useState('')
   const [cardErrors, setCardErrors] = useState<Record<string, string>>({})
@@ -85,7 +83,6 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       setTrust(profile && typeof profile.reviewCount === 'number' ? profile : null)
       setListingStatus(Object.fromEntries(listingRows.map((row) => [row.id, row.status ?? 'PUBLISHED'])))
       setMyListings(listingRows.map((row) => listingFromApi(row)))
-      setOfferIndex(indexOffers(details))
       setOfferRows(offerRowsForUser(details, me.id))
     })()
       .catch((cause: unknown) => {
@@ -107,20 +104,14 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
 
   const reviewPrompts: ReviewPrompt[] = transactions
     .filter((tx) => tx.status === 'COMPLETED' && tx.participants.some((p) => p.userId === userId))
-    .filter((tx) => !skippedReviews.includes(tx.id))
+    .filter((tx) => !tx.reviewedByMe && !skippedReviews.includes(tx.id))
     .map((tx) => {
       const other = tx.participants.find((p) => p.userId !== userId)
-      const linked = tx.offerId ? offerIndex.get(tx.offerId) : undefined
-      const person = linked && other
-        ? other.userId === linked.offer.offerer.id
-          ? linked.offer.offerer
-          : linked.request.requester
-        : null
       return {
         transactionId: tx.id,
         subjectId: other?.userId ?? '',
-        subjectName: person?.profile?.firstName ?? null,
-        title: linked?.request.title ?? 'Completed exchange',
+        subjectName: other?.user?.profile?.firstName ?? null,
+        title: tx.offer?.request.title ?? 'Completed exchange',
         status: tx.status,
       }
     })
@@ -534,6 +525,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                   <p className="text-xs text-[#5C6E8A] mt-0.5">{item.time}</p>
                 </div>
                 {item.type === 'message' && <button onClick={() => onNavigate('messages')} className="text-xs text-[#4A7FB5] font-medium flex-shrink-0">Reply →</button>}
+                {item.conversationId && <button onClick={() => onNavigate('messages', item.conversationId)} className="text-xs text-[#2D6A4F] font-medium flex-shrink-0">Open exchange →</button>}
                 {item.type === 'offer' && <button onClick={() => setActiveTab('Offers')} className="text-xs text-[#2D6A4F] font-medium flex-shrink-0">View offer →</button>}
               </div>
             ))}
@@ -573,6 +565,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                     <button
                       key={value}
                       type="button"
+                      aria-label={`${value} star${value === 1 ? '' : 's'}`}
+                      aria-pressed={rating === value}
                       onClick={() => setRating(value)}
                       className={`text-2xl ${rating >= value ? 'text-[#F59E0B]' : 'text-[#E8E6DF]'}`}
                     >
@@ -584,6 +578,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                   <div className={`${alertClass} mb-3`} role="alert">{reviewError}</div>
                 )}
                 <textarea
+                  aria-label="Your review"
                   value={reviewBody}
                   onChange={(event) => setReviewBody(event.target.value)}
                   placeholder="How did the exchange go?"

@@ -140,7 +140,7 @@ export class MessagingService {
     for (const other of others) await assertNotBlocked(this.prisma, userId, other.userId)
     const clean = sanitizeText(body, 4000)
     if (!clean) throw new BadRequestException('Message body is required')
-    const message = await this.prisma.$transaction(async tx => {
+    const { message, counts } = await this.prisma.$transaction(async tx => {
       const created = await tx.message.create({ data: { conversationId, senderId: userId, body: clean } })
       await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } })
       // Increment for the other participants only. Doing it here, in the same
@@ -150,17 +150,18 @@ export class MessagingService {
         where: { conversationId, NOT: { userId } },
         data: { unreadCount: { increment: 1 } }
       })
-      return created
+      // Read here, while the rows are still locked. Read after the commit, the
+      // recipient marking the conversation read in between would turn this
+      // into "0 unread", and their open screen would never fetch the message.
+      const counts = await tx.conversationParticipant.findMany({
+        where: { conversationId },
+        select: { userId: true, unreadCount: true }
+      })
+      return { message: created, counts }
     })
     this.realtime.publishMessage(conversationId, message)
     // Realtime unread push so a second device updates without polling.
-    await this.realtime.publishUnreadCounts(
-      conversationId,
-      (await this.prisma.conversationParticipant.findMany({
-        where: { conversationId },
-        select: { userId: true, unreadCount: true }
-      })).map(row => ({ userId: row.userId, unreadCount: row.unreadCount }))
-    )
+    this.realtime.publishUnreadCounts(conversationId, counts)
     return message
   }
 

@@ -139,7 +139,7 @@ Map pins are not a new route and not a radius query. `GET /listings` still omits
 | --- | --- | --- | --- |
 | `GET` | `/requests` | No | `PUBLISHED` and `deletedAt: null`. Includes category, a public requester card, and `offers: { id, status }[]`. Newest first. Not limited to the caller. |
 | `GET` | `/requests/offers` | Yes | Offers the caller can act on. Query `scope`: `received` (default; `request.requesterId` is the caller), `sent` (`offererId` is the caller), or `all` (either). The request must be published and not deleted. Each row includes the offer, a public offerer card, listing items (`id`, `title`, `priceCents`, `status`), and the parent request with a public requester card. |
-| `GET` | `/requests/:id` | No | One published request. Same public requester card. Offers include `amountCents`, `message`, `status`, `items` (listing id, title, price, status), and the offerer's public card. 404 `"Request not found"`. |
+| `GET` | `/requests/:id` | No | One published request, readable by anyone. The signed-in owner also gets their own drafts and closed requests; nobody else does (404). Same public requester card. Offers include `amountCents`, `message`, `status`, `items` (listing id, title, price, status), and the offerer's public card. 404 `"Request not found"`. |
 | `POST` | `/requests` | Yes | Creates `PUBLISHED`. Ignores any attempt to save `DRAFT` because status is hardcoded. |
 | `POST` | `/requests/:id/offers` | Yes | Offer on a published request. Offerer cannot be the requester (400). Optional `listingIds` must all be the offerer's published listings (403 otherwise). |
 | `POST` | `/requests/offers/:id/counter` | Yes | Requester or offerer only, and only while status is `PENDING` or `COUNTERED`. Sets the offer to `COUNTERED` and inserts a counter row. The handler returns the Prisma transaction array `[offer, counterOffer]`. |
@@ -237,14 +237,14 @@ Guarded. Caller must be a `TransactionParticipant`, except staff resolving a dis
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| `GET` | `/transactions` | Includes participants, milestones (asc), appointments. Does not include reviews. Each participant may include `completionConfirmedAt` (null until that person confirms completion). |
-| `PATCH` | `/transactions/:id/status` | Body is unchanged: `{ "status": "<TransactionStatus>" }`. Illegal edges are 400 `Invalid transaction transition: FROM -> TO`. A legal edge other than the two below updates the row and inserts `TransactionMilestone`. |
+| `GET` | `/transactions` | Includes participants with their public card, milestones (asc), appointments, `offer` (`id`, `amountCents`, `message`, `status`, `offererId`, `request` with `id` and `title`), and `reviewedByMe`. It does not include review text. Each participant may include `completionConfirmedAt` (null until that person confirms completion). |
+| `PATCH` | `/transactions/:id/status` | Body: `{ "status": "<TransactionStatus>" }`. With `SCHEDULED`, optional `startsAt` (future ISO 8601) and `locationNote` (max 300) create the `Appointment`. With `DISPUTED`, optional `note` (max 1500) goes to the staff report queue. Details sent with any other status are 400. Each change notifies the other participant. Illegal edges are 400 `Invalid transaction transition: FROM -> TO`. A legal edge other than the two below updates the row and inserts `TransactionMilestone`. |
 
 **Completion is two-sided (BL-003).** `IN_PROGRESS` → `COMPLETED` does not finish on one call. The first participant's `PATCH` with `{ "status": "COMPLETED" }` returns **200** with `status` still `IN_PROGRESS`, `awaitingConfirmation: true`, and `completionConfirmedBy` (user ids who have confirmed). The other participant sends the same body. When every participant has confirmed, the response `status` is `COMPLETED` and one milestone is written. A single participant cannot complete the exchange. `POST /reviews` still requires `status === COMPLETED`, so a one-sided confirm cannot create a review (400 `You can review once the exchange is complete`).
 
 **Disputes are staff-only.** A participant cannot move `DISPUTED` to `COMPLETED`, `REFUNDED`, or `CANCELLED` (403 `Only staff can take that action`). Staff — any `StaffRoleAssignment`, the same gate as borrow dispute review — may send that `PATCH` even when they are not a participant. The body stays `{ "status": "REFUNDED" }` (or `COMPLETED` or `CANCELLED`).
 
-Frontend follow-up: do not treat HTTP 200 from `api.transactions.transition(id, "COMPLETED")` as finished. Branch on `status === "COMPLETED"` versus `awaitingConfirmation === true`. Do not offer dispute resolution to participants. Review prompts already key off `COMPLETED` from `GET /transactions`; keep that.
+Frontend follow-up: do not treat HTTP 200 from `api.transactions.transition(id, "COMPLETED")` as finished. Branch on `status === "COMPLETED"` versus `awaitingConfirmation === true`. Do not offer dispute resolution to participants. `ExchangePanel` in Messages does this, and prompts for a review when `COMPLETED` and `reviewedByMe` is false.
 
 Allowed edges (`backend/src/transactions/transaction-state.ts`):
 
@@ -482,7 +482,7 @@ These routes are the remainder of the v1 contract. They are not implemented. Pat
 
 ### Transactions, reviews, safety
 
-- `POST /transactions/:id/appointments` — `startsAt`, `locationNote`. The Dashboard meetup cards bind here later.
+- Rescheduling: a meetup is set once, with `PATCH /transactions/:id/status`. There is no route to change it.
 - One review per author per transaction (constraint still target). `POST /reviews` and `GET /users/:id/reviews` are implemented. Dashboard does not yet hide a prompt when that list already contains the author's review.
 - A notification list and notification mark-read. Conversation read state is already `PATCH /conversations/:id/read`. The nav message badge reads `GET /conversations` and does not add `GET /notifications`. Reports, blocks, and moderation actions are implemented under Safety.
 

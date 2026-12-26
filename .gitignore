@@ -76,3 +76,7 @@ artifacts/milestone12-check/*.png
 #     node scripts/milestone10-auth-check.mjs
 artifacts/final-audit-*/._*
 artifacts/final-audit-*/*.png
+
+# Browser journey output. CI uploads it when a run needs looking into.
+playwright-report-e2e/
+test-results/

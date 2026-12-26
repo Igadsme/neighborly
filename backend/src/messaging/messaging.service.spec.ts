@@ -4,6 +4,9 @@ import { PrismaService } from '../prisma/prisma.service'
 import { MessagingGateway } from './messaging.gateway'
 import { MessagingService } from './messaging.service'
 
+/** Unread counters as they stand inside the message's own transaction. */
+const countsInTransaction = [{ userId: 'user-1', unreadCount: 0 }, { userId: 'user-2', unreadCount: 1 }]
+
 describe('MessagingService sendMessage', () => {
   const userId = 'user-1'
   const conversationId = 'conversation-1'
@@ -43,12 +46,12 @@ describe('MessagingService sendMessage', () => {
     prisma.$transaction.mockImplementation(async (work: (tx: {
       message: { create: () => Promise<typeof message> }
       conversation: { update: () => Promise<unknown> }
-      conversationParticipant: { updateMany: () => Promise<unknown> }
-    }) => Promise<typeof message>) => work({
+      conversationParticipant: { updateMany: () => Promise<unknown>; findMany: () => Promise<unknown> }
+    }) => Promise<unknown>) => work({
       message: { create: async () => message },
       conversation: { update: async () => ({ id: conversationId }) },
       // Unread counters move in the same transaction as the message.
-      conversationParticipant: { updateMany: async () => ({ count: 1 }) }
+      conversationParticipant: { updateMany: async () => ({ count: 1 }), findMany: async () => countsInTransaction }
     }))
   })
 
@@ -59,6 +62,17 @@ describe('MessagingService sendMessage', () => {
 
     expect(realtime.publishMessage).toHaveBeenCalledTimes(1)
     expect(realtime.publishMessage).toHaveBeenCalledWith(conversationId, message)
+  })
+
+  it('announces the unread count from the transaction, not one read afterwards', async () => {
+    prisma.conversationParticipant.findUnique.mockResolvedValue({ userId, conversationId })
+    // What a later read returns when the recipient marked the conversation
+    // read in between. Sending that zero hid the new message from them.
+    prisma.conversationParticipant.findMany.mockResolvedValue([{ userId: 'user-2', unreadCount: 0 }])
+
+    await service.sendMessage(userId, conversationId, 'hello')
+
+    expect(realtime.publishUnreadCounts).toHaveBeenCalledWith(conversationId, countsInTransaction)
   })
 
   it('does not publish when either person has blocked the other', async () => {
@@ -142,7 +156,7 @@ describe('MessagingService createConversation', () => {
     prisma.$transaction.mockImplementation(async (work: (tx: {
       conversation: { findFirst: typeof prisma.conversation.findFirst; create: typeof prisma.conversation.create; update: typeof conversationUpdate }
       message: { create: (args: { data: { body: string; conversationId: string; senderId: string } }) => Promise<unknown> }
-      conversationParticipant: { updateMany: () => Promise<{ count: number }> }
+      conversationParticipant: { updateMany: () => Promise<{ count: number }>; findMany: () => Promise<unknown> }
     }) => Promise<unknown>) => work({
       conversation: {
         findFirst: prisma.conversation.findFirst,
@@ -158,7 +172,7 @@ describe('MessagingService createConversation', () => {
         })
       },
       // Unread counters are maintained in the same transaction as the message.
-      conversationParticipant: { updateMany: async () => ({ count: 1 }) }
+      conversationParticipant: { updateMany: async () => ({ count: 1 }), findMany: async () => countsInTransaction }
     }))
   })
 

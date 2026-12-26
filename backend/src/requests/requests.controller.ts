@@ -61,11 +61,14 @@ export class RequestsController {
     return this.lifecycle.listMine(req.user.id, query)
   }
 
-  /** Drafts are invisible here unless the caller owns them. */
+  /**
+   * Public read for everyone, plus the owner's own drafts. A signed-in
+   * neighbor gets the same projection as a signed-out visitor.
+   */
   @Get(':id')
   @UseGuards(OptionalAuthGuard)
   async get(@Req() req: { user?: { id: string } }, @Param('id', ParseUUIDPipe) id: string) {
-    return req.user ? this.lifecycle.getForOwner(req.user.id, id) : this.lifecycle.get(id)
+    return req.user ? this.lifecycle.getForViewer(req.user.id, id) : this.lifecycle.get(id)
   }
 
   @Get(':id/offers')
