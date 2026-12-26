@@ -151,7 +151,8 @@ describe('Request to notification, end to end', () => {
     const providerFeed = await notifications.list(provider)
     const accepted = providerFeed.items.find(row => row.type === 'offer_accepted')
     expect(accepted).toBeDefined()
-    expect(accepted!.link).toContain(transaction.id)
+    // The exchange controls live in the conversation, so that is where it goes.
+    expect(accepted!.link).toBe(`/messages/${conversation.id}`)
 
     // 7. Reading clears the badge.
     await messaging.markRead(requester, conversation.id)

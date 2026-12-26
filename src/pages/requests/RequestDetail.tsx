@@ -4,6 +4,7 @@ import type {
   ApiRequestDetail,
   ApiRequestSummary,
   ApiScopedOffer,
+  ApiTransaction,
   RequestMatch,
   RequestStatusEvent,
 } from "../../api/types"
@@ -40,6 +41,7 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
   const [offerAmount, setOfferAmount] = useState("")
   const [offerError, setOfferError] = useState<string | null>(null)
   const [compare, setCompare] = useState<string[]>([])
+  const [conversations, setConversations] = useState<Map<string, string>>(new Map())
 
   const load = useCallback(async () => {
     setError(null)
@@ -50,12 +52,20 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
         // Both reads are authorized endpoints; a 403 simply means the caller
         // is neither the requester nor an offerer, which is not an error
         // worth shouting about on this screen.
-        const [received, history] = await Promise.all([
+        const [received, history, exchanges] = await Promise.all([
           api.requests.offersForRequest(requestId).catch(() => [] as ApiScopedOffer[]),
           api.requests.statusHistory(requestId).catch(() => [] as RequestStatusEvent[]),
+          api.transactions.list().catch(() => [] as ApiTransaction[]),
         ])
         setOffers(received)
         setHistory(history)
+        setConversations(
+          new Map(
+            exchanges.flatMap(row =>
+              row.offerId && row.conversationId ? [[row.offerId, row.conversationId]] : [],
+            ),
+          ),
+        )
       }
     } catch (cause) {
       setError(readStatus(cause, "That request could not be loaded."))
@@ -132,7 +142,7 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
     try {
       if (action === "accept") {
         await api.requests.acceptOffer(requestId, offer.id)
-        setNotice("Offer accepted. A conversation and transaction were created.")
+        setNotice("Offer accepted. Open the conversation to arrange the exchange.")
       } else {
         await api.requests.rejectOffer(requestId, offer.id)
         setNotice("Offer declined.")
@@ -369,6 +379,15 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                   </span>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm text-[#1B2A4A]">{offer.message}</p>
+                {offer.status === "ACCEPTED" && conversations.has(offer.id) && (
+                  <button
+                    type="button"
+                    className="mt-3 rounded-lg bg-[#2D6A4F] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#1B4332]"
+                    onClick={() => onNavigate("messages", conversations.get(offer.id))}
+                  >
+                    Open conversation
+                  </button>
+                )}
                 {owner && (offer.status === "PENDING" || offer.status === "COUNTERED") && (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <label className="flex items-center gap-1.5 text-xs text-[#5A6B85]">

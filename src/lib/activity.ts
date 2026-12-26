@@ -7,6 +7,8 @@ export interface ActivityItem {
   text: string
   time: string
   type: "message" | "offer" | "sold"
+  /** Set on an exchange, whose controls live in its conversation. */
+  conversationId?: string
   at: number
 }
 
@@ -52,13 +54,14 @@ export function activityItems(input: {
   }
 
   for (const tx of input.transactions) {
-    const title = (tx.offerId && input.titles.get(tx.offerId)) || "Exchange"
+    const title = tx.offer?.request.title ?? ((tx.offerId && input.titles.get(tx.offerId)) || "Exchange")
     items.push({
       id: `tx-${tx.id}`,
       icon: "✅",
-      text: `${title} is ${tx.status.toLowerCase()}`,
+      text: `${title} is ${tx.status.toLowerCase().replace("_", " ")}`,
       time: relativeTime(tx.updatedAt),
       type: "sold",
+      ...(tx.conversationId ? { conversationId: tx.conversationId } : {}),
       at: stamp(tx.updatedAt),
     })
   }

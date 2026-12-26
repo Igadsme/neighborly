@@ -87,6 +87,7 @@ interface Viewer {
 }
 
 const NAV_ITEMS: Array<{ label: string; page: Page }> = [
+  { label: "Requests", page: "requests" },
   { label: "Explore", page: "explore" },
   { label: "Map", page: "map" },
   { label: "Housing", page: "housing" },
@@ -512,6 +513,7 @@ export default function Navigation({
         <div className="flex">
           {[
             { label: "Home", page: "home" as Page, icon: "home" },
+            { label: "Requests", page: "requests" as Page, icon: "tag" },
             { label: "Explore", page: "explore" as Page, icon: "compass" },
             {
               label: "Post",

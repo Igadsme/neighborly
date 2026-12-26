@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { subscribeRealtime } from '../lib/realtime'
 import { Avatar, Badge, EmptyState, Icon } from '../components/ui'
 import { api, readError, readStatus } from '../api/client'
-import type { ApiConversation, ApiMessage, ApiOfferDetail, ApiTransaction } from '../api/types'
+import type { ApiConversation, ApiMessage, ApiTransaction } from '../api/types'
+import ExchangePanel from './messages/ExchangePanel'
+import { unreadConversations } from '../lib/activity'
 import {
   dollars,
-  indexOffers,
-  leadingAmountCents,
   offerBadge,
   personName,
   relativeTime,
@@ -24,7 +24,6 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
   const [userId, setUserId] = useState('')
   const [conversations, setConversations] = useState<ApiConversation[]>([])
   const [transactions, setTransactions] = useState<ApiTransaction[]>([])
-  const [links, setLinks] = useState<ReturnType<typeof indexOffers>>(new Map())
   const [selected, setSelected] = useState('')
   const [messages, setMessages] = useState<ApiMessage[]>([])
   const [filter, setFilter] = useState<'all' | 'active' | 'archived' | 'transactions'>('all')
@@ -33,12 +32,15 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
   const [newMessage, setNewMessage] = useState('')
   const [showScamWarning, setShowScamWarning] = useState(false)
   const [sendError, setSendError] = useState('')
-  const [offerError, setOfferError] = useState('')
   const [acting, setActing] = useState(false)
-  const [counterArmed, setCounterArmed] = useState(false)
   const MESSAGE_PAGE = 50
   const [reloadKey, setReloadKey] = useState(0)
-  const composerRef = useRef<HTMLTextAreaElement>(null)
+  const paneRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const userIdRef = useRef('')
+  // The conversation the URL last asked for. It is applied once: a refresh
+  // must not pull someone back to it after they opened a different one.
+  const appliedConversation = useRef<string | null>(null)
   const [hasMoreMessages, setHasMoreMessages] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   // Refetch trigger. A plain counter keeps the existing load effect intact.
@@ -79,33 +81,15 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
     setLoadError('')
     ;(async () => {
       const me = await api.auth.me()
-      const [threads, txs, summaries] = await Promise.all([
+      const [threads, txs] = await Promise.all([
         api.conversations.list(),
         api.transactions.list(),
-        api.requests.list({ limit: 50 }).then(page => page.items),
       ])
-      /*
-       * `requests.list()` does not include `offers`, so it arrives as null.
-       * Reading `.length` on it threw and blanked the whole inbox behind
-       * "Messages could not be loaded" even though every API call had
-       * succeeded. Only requests that actually declare offers are fetched,
-       * and each fetch is settled on its own: a request the member cannot
-       * open simply contributes no offer links instead of failing the screen.
-       */
-      const withOffers = summaries.filter(
-        (request) => Array.isArray(request.offers) && request.offers.length > 0,
-      )
-      const settled = await Promise.allSettled(
-        withOffers.map((request) => api.requests.get(request.id)),
-      )
-      const details = settled
-        .filter((result) => result.status === "fulfilled")
-        .map((result) => result.value)
       if (!active) return
       setUserId(me.id)
+      userIdRef.current = me.id
       setConversations(threads)
       setTransactions(txs)
-      setLinks(indexOffers(details))
     })()
       .catch((cause: unknown) => {
         if (active) setLoadError(readError(cause, 'Messages could not be loaded.'))
@@ -121,43 +105,65 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
   // Realtime is a *signal*, never the source of truth: an incoming message or
   // a reconnect triggers a refetch of persisted state. That is what prevents
   // a duplicate message after a reconnect or an event delivered twice.
+  //
+  // It subscribes once per visit. Resubscribing whenever the list reloaded
+  // closed the shared socket on screens with no other subscriber, and the new
+  // connection asked for another reload, without end.
   useEffect(() => {
-    let active = true
     const subscription = subscribeRealtime({
-      onMessage: payload => {
-        const conversationId = (payload as { conversationId?: string }).conversationId
-        // Ignore traffic for a conversation the viewer is not in; the
-        // server already authorizes delivery, this avoids a needless refetch.
-        if (!active) return
-        if (conversationId && conversationId !== selected) {
-          if (conversations.some(conv => conv.id === conversationId)) bumpReload()
+      onMessage: bumpReload,
+      onUnread: payload => {
+        if (payload.unreadCount > 0) {
+          bumpReload()
           return
         }
-        bumpReload()
+        // Zero is the server confirming that this member read the
+        // conversation. Loading it marks it read, so reloading here would
+        // repeat forever.
+        setConversations(current =>
+          current.map(conv =>
+            conv.id === payload.conversationId
+              ? {
+                  ...conv,
+                  unreadCount: 0,
+                  participants: conv.participants.map(person =>
+                    person.userId === userIdRef.current
+                      ? { ...person, lastReadAt: new Date().toISOString() }
+                      : person,
+                  ),
+                }
+              : conv,
+          ),
+        )
       },
-      onUnread: payload => {
-        if (!active) return
-        if (payload.conversationId === selected) bumpReload()
+      // The other person scheduled, started, confirmed or ended an exchange.
+      onNotification: payload => {
+        if ((payload as { type?: string }).type === 'transaction_updated') bumpReload()
       },
-      onReconnect: () => {
-        if (active) bumpReload()
-      }
+      onReconnect: bumpReload,
     })
-    return () => {
-      active = false
-      subscription.disconnect()
-    }
-  }, [selected, conversations, bumpReload])
+    return () => subscription.disconnect()
+  }, [bumpReload])
 
   useEffect(() => {
     if (!conversations.length) {
       setSelected('')
       return
     }
+    const requested = conversationId ?? ''
+    const isNew = appliedConversation.current !== requested
+    if (isNew && conversations.some((item) => item.id === requested)) {
+      appliedConversation.current = requested
+      setSelected(requested)
+      return
+    }
+    // Opens the newest conversation on arrival only, so a refresh does not
+    // reopen one after "Back to conversations".
+    const arriving = appliedConversation.current === null
+    if (arriving) appliedConversation.current = requested
     setSelected((current) => {
-      if (conversationId && conversations.some((item) => item.id === conversationId)) return conversationId
       if (current && conversations.some((item) => item.id === current)) return current
-      return conversations[0].id
+      return arriving ? conversations[0].id : ''
     })
   }, [conversations, conversationId])
 
@@ -200,9 +206,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
 
   const activeConversation = conversations.find((conv) => conv.id === selected)
   const transaction = selected ? txByConversation.get(selected) : undefined
-  const linked = transaction?.offerId ? links.get(transaction.offerId) : undefined
-  const offer: ApiOfferDetail | undefined = linked?.offer
-  const negotiable = offer?.status === 'PENDING' || offer?.status === 'COUNTERED'
+  const offer = transaction?.offer
   const filledStep = transactionStepIndex(transaction?.status)
   const transactionSteps = ['Offer sent', 'Offer accepted', 'Meetup scheduled', 'Item exchanged', 'Review requested']
 
@@ -218,34 +222,14 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
       setSendError('')
       return
     }
-    if (counterArmed && offer) {
-      if (text.length < 2) {
-        setOfferError('Add a short message to counter.')
-        return
-      }
-      const amountCents = leadingAmountCents(text)
-      setActing(true)
-      setOfferError('')
-      try {
-        await api.requests.counterOffer(offer.id, {
-          message: text,
-          ...(amountCents !== undefined ? { amountCents } : {}),
-        })
-        setNewMessage('')
-        setCounterArmed(false)
-        setReloadKey((key) => key + 1)
-      } catch (cause: unknown) {
-        setOfferError(readError(cause, 'Unable to send this counter.'))
-      } finally {
-        setActing(false)
-      }
-      return
-    }
     setActing(true)
     setSendError('')
     try {
       const created = await api.conversations.send(selected, text)
-      setMessages((current) => [...current, created])
+      // A refresh that landed first already shows it.
+      setMessages((current) =>
+        current.some((row) => row.id === created.id) ? current : [...current, created],
+      )
       setNewMessage('')
     } catch (cause: unknown) {
       setSendError(readError(cause, 'Unable to send this message.'))
@@ -276,25 +260,20 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
     }
   }
 
-  const decideOffer = async (action: 'accept' | 'reject') => {
-    if (!offer || !linked) return
-    setActing(true)
-    setOfferError('')
-    try {
-      if (action === 'accept') await api.requests.acceptOffer(linked.request.id, offer.id)
-      else await api.requests.rejectOffer(linked.request.id, offer.id)
-      setReloadKey((key) => key + 1)
-    } catch (cause: unknown) {
-      setOfferError(readError(cause, action === 'accept' ? 'Unable to accept this offer.' : 'Unable to decline this offer.'))
-    } finally {
-      setActing(false)
-    }
+  const openConversation = (id: string) => {
+    setSelected(id)
+    setSendError('')
+    // The list is hidden on a narrow screen once a conversation opens, so
+    // focus moves into the conversation instead of being lost with it.
+    window.requestAnimationFrame(() => paneRef.current?.focus())
   }
 
-  const armCounter = () => {
-    setCounterArmed(true)
-    setOfferError('')
-    composerRef.current?.focus()
+  const closeConversation = () => {
+    const closing = selected
+    setSelected('')
+    window.requestAnimationFrame(() =>
+      listRef.current?.querySelector<HTMLButtonElement>(`[data-conversation="${closing}"]`)?.focus(),
+    )
   }
 
   return (
@@ -348,8 +327,8 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto">
-          {loading ? (
+        <div ref={listRef} className="flex-1 overflow-y-auto">
+          {loading && conversations.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E8E6DF] p-8 m-4 text-center text-sm text-[#5C6E8A]">Loading messages…</div>
           ) : loadError ? (
             <div className="bg-[#FFF5F2] border border-[#E8694A]/20 rounded-2xl p-5 m-4 text-sm text-[#C4512D]">{loadError}</div>
@@ -366,35 +345,33 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               const other = otherOf(conv)
               const name = personName(other?.user)
               const latest = conv.messages[0]
-              const title = txByConversation.get(conv.id)?.offerId
-                ? links.get(txByConversation.get(conv.id)!.offerId!)?.request.title
-                : undefined
-              const unread = Boolean(
-                latest &&
-                latest.senderId !== userId &&
-                (!other?.lastReadAt || new Date(other.lastReadAt) < new Date(latest.createdAt)),
-              )
+              const title = txByConversation.get(conv.id)?.offer?.request.title
+              // The open conversation has just been marked read.
+              const unread = selected !== conv.id && unreadConversations([conv], userId) > 0
               return (
-                <div
+                <button
                   key={conv.id}
-                  onClick={() => { setSelected(conv.id); setOfferError(''); setSendError(''); setCounterArmed(false) }}
-                  className={`flex items-start gap-3 p-4 cursor-pointer border-b border-[#F5F4EF] hover:bg-[#F5F4EF] transition-colors ${selected === conv.id ? 'bg-[#F0FBF3]' : ''}`}
+                  type="button"
+                  data-conversation={conv.id}
+                  aria-current={selected === conv.id ? 'true' : undefined}
+                  onClick={() => openConversation(conv.id)}
+                  className={`w-full text-left flex items-start gap-3 p-4 cursor-pointer border-b border-[#F5F4EF] hover:bg-[#F5F4EF] transition-colors ${selected === conv.id ? 'bg-[#F0FBF3]' : ''}`}
                 >
-                  <div className="relative flex-shrink-0">
+                  <span className="relative flex-shrink-0">
                     <Avatar name={name} size="md" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-0.5">
-                      <p className="font-semibold text-sm text-[#1B2A4A]">{name}</p>
+                  </span>
+                  <span className="block flex-1 min-w-0">
+                    <span className="flex items-center justify-between mb-0.5">
+                      <span className="block font-semibold text-sm text-[#1B2A4A]">{name}</span>
                       <span className="text-xs text-[#5C6E8A] flex-shrink-0">{relativeTime(latest?.createdAt ?? conv.updatedAt)}</span>
-                    </div>
-                    <p className="text-xs text-[#5C6E8A] mb-1 truncate">Re: {title ?? 'Conversation'}</p>
-                    <p className={`text-xs truncate ${unread ? 'font-semibold text-[#1B2A4A]' : 'text-[#5C6E8A]'}`}>{latest?.body ?? 'No messages yet'}</p>
-                  </div>
+                    </span>
+                    <span className="block text-xs text-[#5C6E8A] mb-1 truncate">Re: {title ?? 'Conversation'}</span>
+                    <span className={`block text-xs truncate ${unread ? 'font-semibold text-[#1B2A4A]' : 'text-[#5C6E8A]'}`}>{latest?.body ?? 'No messages yet'}</span>
+                  </span>
                   {unread && (
-                    <span className="w-5 h-5 bg-[#E8694A] text-white text-[10px] font-bold rounded-full flex items-center justify-center flex-shrink-0">1</span>
+                    <span className="min-w-5 h-5 px-1 bg-[#E8694A] text-white text-[10px] font-bold rounded-full flex items-center justify-center flex-shrink-0"><span className="sr-only">Unread messages: </span>{Math.max(1, conv.unreadCount ?? 1)}</span>
                   )}
-                </div>
+                </button>
               )
             })
           )}
@@ -406,12 +383,18 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
         // contents. Without it a flex item keeps min-width:auto, so a wide
         // message row pushed the whole screen past a 390px viewport and every
         // later page inherited the resulting horizontal scrollbar.
-        <div className={`flex-1 min-w-0 flex flex-col ${selected ? 'flex' : 'hidden md:flex'}`}>
+        <div
+          ref={paneRef}
+          tabIndex={-1}
+          role="region"
+          aria-label={`Conversation with ${personName(otherOf(activeConversation)?.user)}`}
+          className={`flex-1 min-w-0 flex flex-col focus:outline-none ${selected ? 'flex' : 'hidden md:flex'}`}
+        >
           <div className="flex items-center gap-3 p-4 bg-white border-b border-[#E8E6DF] min-w-0">
             <button
               aria-label="Back to conversations"
               className="md:hidden flex items-center justify-center min-h-11 min-w-11 -ml-2 text-[#5C6E8A] mr-1"
-              onClick={() => setSelected('')}
+              onClick={closeConversation}
             >
               <Icon name="chevronRight" size={18} className="rotate-180" />
             </button>
@@ -426,7 +409,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
             <div className="hidden md:flex items-center gap-2 px-3 py-2 bg-[#F5F4EF] rounded-xl">
               <div className="w-8 h-8 rounded-lg overflow-hidden bg-[#E8E6DF]" />
               <div>
-                <p className="text-xs font-semibold text-[#1B2A4A] line-clamp-1 max-w-[120px]">{linked?.request.title ?? 'Conversation'}</p>
+                <p className="text-xs font-semibold text-[#1B2A4A] line-clamp-1 max-w-[120px]">{offer?.request.title ?? 'Conversation'}</p>
                 {offer?.amountCents != null && (
                   <p className="text-xs text-[#2D6A4F] font-semibold">${dollars(offer.amountCents)}</p>
                 )}
@@ -471,6 +454,15 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               ))}
             </div>
           </div>
+
+          {transaction && (
+            <ExchangePanel
+              key={transaction.id}
+              transaction={transaction}
+              userId={userId}
+              onChanged={bumpReload}
+            />
+          )}
 
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F5F4EF]">
             <div className="flex items-center gap-3 py-2">
@@ -521,24 +513,15 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
                 <div className="bg-white rounded-2xl border border-[#E8E6DF] p-4 max-w-xs w-full shadow-sm">
                   <div className="flex items-center gap-2 mb-3">
                     <Icon name="dollar" size={14} className="text-[#B94C2A]" />
-                    <span className="text-xs font-semibold text-[#1B2A4A] uppercase tracking-wide">Offer received</span>
+                    <span className="text-xs font-semibold text-[#1B2A4A] uppercase tracking-wide">{offer.offererId === userId ? 'Your offer' : 'Offer received'}</span>
                   </div>
                   {offer.amountCents == null ? (
                     <p className="text-sm text-[#5C6E8A] mb-1">{offer.message}</p>
                   ) : (
                     <p className="text-xl font-bold text-[#1B2A4A] mb-1">${dollars(offer.amountCents)}</p>
                   )}
-                  <p className="text-xs text-[#5C6E8A] mb-3">For: {linked?.request.title}</p>
-                  {negotiable ? (
-                    <div className="flex gap-2">
-                      <button disabled={acting} onClick={() => void decideOffer('accept')} className="flex-1 py-2 bg-[#2D6A4F] text-white text-xs font-semibold rounded-xl hover:bg-[#1B4332] transition-colors disabled:opacity-40">Accept</button>
-                      <button disabled={acting} onClick={armCounter} className="flex-1 py-2 border border-[#E8E6DF] text-[#5C6E8A] text-xs font-semibold rounded-xl hover:bg-[#F5F4EF] transition-colors disabled:opacity-40">Counter</button>
-                      <button disabled={acting} onClick={() => void decideOffer('reject')} className="flex-1 py-2 border border-[#E8E6DF] text-[#B94C2A] text-xs font-semibold rounded-xl hover:bg-[#FDE8E0] transition-colors disabled:opacity-40">Decline</button>
-                    </div>
-                  ) : (
-                    <Badge variant={offerBadge(offer.status).variant}>{offerBadge(offer.status).label}</Badge>
-                  )}
-                  {offerError && <div className={`${alertClass} mt-3`} role="alert">{offerError}</div>}
+                  <p className="text-xs text-[#5C6E8A] mb-3">For: {offer.request.title}</p>
+                  <Badge variant={offerBadge(offer.status).variant}>{offerBadge(offer.status).label}</Badge>
                 </div>
               </div>
             )}
@@ -587,7 +570,6 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
               </button>
               <div className="flex-1 relative">
                 <textarea
-                  ref={composerRef}
                   aria-label="Message"
                   value={newMessage}
                   onChange={e => { setNewMessage(e.target.value); setSendError('') }}

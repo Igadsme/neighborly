@@ -39,6 +39,11 @@ const offer = {
 }
 
 describe('Requester offers HTTP', () => {
+  // Live requests, plus accepted offers, whose request is already fulfilled.
+  const visible = [
+    { request: { deletedAt: null } },
+    { OR: [{ status: 'ACCEPTED' }, { request: { status: 'PUBLISHED' } }] }
+  ]
   let where: unknown
   let include: { offerer?: unknown; request?: { select?: { requester?: unknown } } } | undefined
   const prisma = {
@@ -87,9 +92,7 @@ describe('Requester offers HTTP', () => {
     })
     expect(response.status).toBe(200)
     const body = (await response.json()) as Array<{ offerer?: { email?: string }; request?: { requester?: { email?: string } } }>
-    expect(where).toEqual({
-      request: { status: 'PUBLISHED', deletedAt: null, requesterId: 'user-1' }
-    })
+    expect(where).toEqual({ AND: [{ request: { requesterId: 'user-1' } }, ...visible] })
     expect(include?.offerer).toEqual({ select: publicUserSelect })
     expect(include?.request?.select?.requester).toEqual({ select: publicUserSelect })
     expect(body[0].offerer).toEqual({
@@ -113,10 +116,7 @@ describe('Requester offers HTTP', () => {
       headers: { authorization: `Bearer ${token}` }
     })
     expect(response.status).toBe(200)
-    expect(where).toEqual({
-      offererId: 'user-1',
-      request: { status: 'PUBLISHED', deletedAt: null }
-    })
+    expect(where).toEqual({ AND: [{ offererId: 'user-1' }, ...visible] })
   })
 
   it('GET /api/v1/requests/offers without a token is 401', async () => {

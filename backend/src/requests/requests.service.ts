@@ -122,16 +122,21 @@ export class RequestsService {
     scope: 'received' | 'sent' | 'all' = 'received',
     query: { status?: OfferStatus; limit?: number; offset?: number } = {}
   ) {
-    const publishedRequest = { status: 'PUBLISHED' as const, deletedAt: null }
-    const where =
+    const mine: Prisma.RequestOfferWhereInput =
       scope === 'sent'
-        ? { offererId: userId, request: publishedRequest }
+        ? { offererId: userId }
         : scope === 'all'
-          ? {
-              request: publishedRequest,
-              OR: [{ offererId: userId }, { request: { requesterId: userId } }]
-            }
-          : { request: { ...publishedRequest, requesterId: userId } }
+          ? { OR: [{ offererId: userId }, { request: { requesterId: userId } }] }
+          : { request: { requesterId: userId } }
+    // Accepting an offer fulfils its request, so an accepted offer has to stay
+    // listed after the request leaves PUBLISHED. Offers that lost do not.
+    const where: Prisma.RequestOfferWhereInput = {
+      AND: [
+        mine,
+        { request: { deletedAt: null } },
+        { OR: [{ status: OfferStatus.ACCEPTED }, { request: { status: 'PUBLISHED' } }] }
+      ]
+    }
 
     return this.prisma.requestOffer.findMany({
       where: { ...where, ...(query.status ? { status: query.status } : {}) },

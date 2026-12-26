@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { TransactionStatus } from '@prisma/client'
 import { ReviewsService } from '../passport/reviews.service'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { TransactionsService } from './transactions.service'
 
@@ -20,7 +21,11 @@ describe('TransactionsService illegal transitions', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      providers: [TransactionsService, { provide: PrismaService, useValue: prisma }]
+      providers: [
+        TransactionsService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: OutboxWriter, useValue: { record: jest.fn() } }
+      ]
     }).compile()
     service = moduleRef.get(TransactionsService)
   })
@@ -78,6 +83,7 @@ describe('TransactionsService two-sided completion and staff disputes', () => {
     transactionMilestone: { create: jest.fn() },
     staffRoleAssignment: { findFirst: jest.fn() },
     review: { create: jest.fn() },
+    $queryRaw: jest.fn(),
     $transaction: jest.fn()
   }
   let service: TransactionsService
@@ -86,7 +92,11 @@ describe('TransactionsService two-sided completion and staff disputes', () => {
   beforeAll(async () => {
     prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma))
     const moduleRef = await Test.createTestingModule({
-      providers: [TransactionsService, { provide: PrismaService, useValue: prisma }]
+      providers: [
+        TransactionsService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: OutboxWriter, useValue: { record: jest.fn() } }
+      ]
     }).compile()
     service = moduleRef.get(TransactionsService)
     reviews = new ReviewsService(prisma as never, {} as never)

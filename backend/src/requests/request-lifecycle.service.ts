@@ -148,6 +148,18 @@ export class RequestLifecycleService {
     return this.decorate(row, userId)
   }
 
+  /**
+   * Signed-in read. The owner gets the owner projection, including drafts;
+   * everyone else gets exactly what an anonymous visitor would.
+   */
+  async getForViewer(viewerId: string, id: string) {
+    const owned = await this.prisma.needRequest.findFirst({
+      where: { id, requesterId: viewerId, deletedAt: null },
+      select: { id: true }
+    })
+    return owned ? this.getForOwner(viewerId, id) : this.get(id, viewerId)
+  }
+
   async listMine(userId: string, query: { status?: RequestStatus; limit?: number; offset?: number }) {
     return this.prisma.needRequest.findMany({
       where: {

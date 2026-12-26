@@ -852,7 +852,23 @@ export interface ApiTransaction {
   status: string
   createdAt: string
   updatedAt: string
-  participants: Array<{ userId: string; role: string }>
+  participants: Array<{
+    userId: string
+    role: string
+    /** Set once this person has confirmed the exchange is complete. */
+    completionConfirmedAt?: string | null
+    user?: PublicUserCard | null
+  }>
+  /** The accepted offer this exchange came from. */
+  offer?: {
+    id: string
+    amountCents?: number | null
+    message: string
+    status: string
+    offererId: string
+    request: { id: string; title: string }
+  } | null
+  reviewedByMe?: boolean
   milestones?: Array<{ toStatus: string; fromStatus?: string | null }>
   appointments?: Array<{
     id: string
@@ -863,6 +879,8 @@ export interface ApiTransaction {
 
 export interface ApiConversation {
   id: string
+  /** The caller's unread messages in this conversation. */
+  unreadCount?: number
   createdAt: string
   updatedAt: string
   participants: Array<{

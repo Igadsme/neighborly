@@ -1027,10 +1027,18 @@ export const api = {
   },
   transactions: {
     list: () => request<ApiTransaction[]>("/transactions"),
-    transition: (transactionId: string, status: string) =>
-      request<unknown>(`/transactions/${transactionId}/status`, {
+    /**
+     * A 200 for "COMPLETED" can still mean the other person has to confirm:
+     * check `awaitingConfirmation` before calling the exchange finished.
+     */
+    transition: (
+      transactionId: string,
+      status: string,
+      details: { startsAt?: string; locationNote?: string; note?: string } = {},
+    ) =>
+      request<{ status: string; awaitingConfirmation?: boolean }>(`/transactions/${transactionId}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, ...details }),
       }),
   },
   reviews: {

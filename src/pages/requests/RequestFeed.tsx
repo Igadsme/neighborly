@@ -68,10 +68,28 @@ export default function RequestFeed({ onNavigate }: RequestFeedProps) {
 
   return (
     <section className="mx-auto w-full max-w-5xl px-6 py-12 space-y-6">
-      <ScreenTitle
-        title="I need"
-        subtitle="Neighbors post what they are looking for and nearby providers make an offer."
-      />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <ScreenTitle
+          title="I need"
+          subtitle="Neighbors post what they are looking for and nearby providers make an offer."
+        />
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="min-h-11 rounded-xl border border-[#D8DED8] bg-white px-4 py-2 text-sm font-semibold text-[#1B2A4A] hover:bg-[#F4F6F2]"
+            onClick={() => onNavigate("my-requests")}
+          >
+            My requests
+          </button>
+          <button
+            type="button"
+            className="min-h-11 rounded-xl bg-[#2D6A4F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#245640]"
+            onClick={() => onNavigate("request-create")}
+          >
+            Post a request
+          </button>
+        </div>
+      </div>
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-56 flex-1">

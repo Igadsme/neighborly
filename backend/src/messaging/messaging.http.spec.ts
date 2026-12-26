@@ -13,6 +13,9 @@ const sellerId = '22222222-2222-4222-8222-222222222222'
 const listingId = '33333333-3333-4333-8333-333333333333'
 const conversationId = '44444444-4444-4444-8444-444444444444'
 
+/** Unread counters as they stand inside the message's own transaction. */
+const countsInTransaction = [{ userId: 'user-1', unreadCount: 0 }, { userId: 'user-2', unreadCount: 1 }]
+
 describe('Conversations HTTP', () => {
   const realtime = { publishMessage: jest.fn(), publishUnreadCounts: jest.fn() }
   const prisma = {
@@ -65,7 +68,7 @@ describe('Conversations HTTP', () => {
     prisma.$transaction.mockImplementation(async (work: (tx: {
       conversation: { findFirst: typeof prisma.conversation.findFirst; create: typeof prisma.conversation.create; update: () => Promise<unknown> }
       message: { create: (args: { data: { body: string; conversationId: string; senderId: string } }) => Promise<unknown> }
-      conversationParticipant: { updateMany: () => Promise<{ count: number }> }
+      conversationParticipant: { updateMany: () => Promise<{ count: number }>; findMany: () => Promise<unknown> }
     }) => Promise<unknown>) => work({
       conversation: {
         findFirst: prisma.conversation.findFirst,
@@ -81,7 +84,7 @@ describe('Conversations HTTP', () => {
           createdAt: '2026-09-23T18:00:00.000Z'
         })
       },
-      conversationParticipant: { updateMany: async () => ({ count: 1 }) }
+      conversationParticipant: { updateMany: async () => ({ count: 1 }), findMany: async () => countsInTransaction }
     }))
   })
 
