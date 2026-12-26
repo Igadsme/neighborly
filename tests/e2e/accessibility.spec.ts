@@ -56,6 +56,12 @@ test.beforeAll(async ({ request }) => {
   const listing = await owner.post('/listings', {
     categoryId, title: `Oak chair ${stamp}`, description: 'A solid chair with one small scratch.', priceCents: 4000, condition: 'good', neighborhood: 'Grant Park', city: 'Atlanta',
   })
+  // Many pins near one spot, which used to cover each other on the map.
+  for (let extra = 1; extra <= 8; extra++) {
+    await other.post('/listings', {
+      categoryId, title: `Shelf ${extra} ${stamp}`, description: 'One of several matching shelves.', priceCents: 1_450_000, condition: 'good', neighborhood: 'Buckhead', city: 'Atlanta',
+    })
+  }
   await other.post(`/listings/${listing.id}/offers`, { amountCents: 3500, message: 'Would you take 35?' })
   await owner.post(`/listings/${listing.id}/favorite`)
   await owner.post('/listings/saved-searches', { query: 'chair' })

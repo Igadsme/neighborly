@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, readStatus } from '../api/client'
 import type { ApiListing } from '../api/types'
 import { Badge, Icon, LoadState } from '../components/ui'
-import { isPaintedNeighborhood, PAINTED_NEIGHBORHOODS, pinPosition } from '../lib/map-pins'
+import { type Box, isPaintedNeighborhood, PAINTED_NEIGHBORHOODS, pinPosition, spreadPins } from '../lib/map-pins'
 import { listingFromApi, mediaSrc, priceLabel } from '../lib/view'
 
 type Page = 'listing' | 'explore'
@@ -105,6 +105,35 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
     return sorted
   }, [pins, priceFilter, searchArea, searchText, sort])
 
+  const mapRef = useRef<HTMLDivElement>(null)
+  const controlsRef = useRef<HTMLDivElement>(null)
+  const layoutRef = useRef<HTMLDivElement>(null)
+  const [surface, setSurface] = useState({ width: 800, height: 600, blocked: [] as Box[] })
+
+  // The search bar and the layout switch lie on top of the map.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const area = map.getBoundingClientRect()
+      if (!area.width || !area.height) return
+      const blocked = [controlsRef.current, layoutRef.current].flatMap((element) => {
+        if (!element) return []
+        const box = element.getBoundingClientRect()
+        return [{ left: box.left - area.left, right: box.right - area.left, top: box.top - area.top, bottom: box.bottom - area.top }]
+      })
+      // Where the "more in the list" note goes.
+      blocked.push({ left: area.width - 170, right: area.width, top: area.height - 48, bottom: area.height })
+      setSurface({ width: area.width, height: area.height, blocked })
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(map)
+    return () => observer.disconnect()
+  }, [])
+
+  const shown = useMemo(() => spreadPins(visible, surface, surface.blocked), [visible, surface])
+  const crowdedOut = visible.length - shown.length
+
   const selectedListing = visible.find((pin) => pin.id === selectedPin) ?? null
 
   async function saveSelected() {
@@ -123,10 +152,10 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
       <h1 className="sr-only">Listings on the map</h1>
 
       {/* Map panel */}
-      <div className={`relative flex-1 min-h-0 ${view === 'list' ? 'hidden' : 'block'}`}>
+      <div ref={mapRef} className={`relative flex-1 min-h-0 ${view === 'list' ? 'hidden' : 'block'}`}>
 
         {/* Map controls overlay */}
-        <div className="absolute top-4 left-4 right-4 z-30 flex flex-col gap-2">
+        <div ref={controlsRef} className="absolute top-4 left-4 right-4 z-30 flex flex-col gap-2">
           {/* Search bar */}
           <div className="flex gap-2">
             <div className="flex-1 relative">
@@ -169,6 +198,12 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
             ))}
           </div>
         </div>
+
+        {crowdedOut > 0 && (
+          <p className="absolute bottom-4 right-4 z-20 rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#1B2A4A] shadow-md">
+            {crowdedOut} more in the list
+          </p>
+        )}
 
         {/* Map surface */}
         <div className="absolute inset-0 overflow-hidden">
@@ -228,7 +263,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
             ))}
 
             {/* Listing pins */}
-            {visible.map(pin => {
+            {shown.map(pin => {
               const isSelected = selectedPin === pin.id
               return (
                 <button
@@ -258,7 +293,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
       </div>
 
       {/* Outside both panes, so it is still there when either one is hidden. */}
-      <div className="absolute bottom-20 md:bottom-4 left-4 z-30">
+      <div ref={layoutRef} className="absolute bottom-20 md:bottom-4 left-4 z-30">
         <div role="group" aria-label="Map layout" className="bg-white/90 backdrop-blur-sm border border-[#E8E6DF] rounded-xl shadow-md p-1 flex">
           {(['split', 'map', 'list'] as const).map(v => (
             <button

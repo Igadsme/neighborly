@@ -37,6 +37,7 @@ The endpoint test reads the list of routes from the running app: 261 today. A ro
 - `/passport/privacy` opened a blank page.
 - Cards on the home, explore, landing and dashboard pages, and the pins on the map, could only be opened with a mouse.
 - Nine dialogs did not keep keyboard focus inside or give it back, and six of those were not announced as dialogs or closed by Escape.
+- Map pins in a busy neighborhood covered each other and slid under the search bar. They now move apart. Those with no room nearby are counted in a "more in the list" note.
 - White text on the coral button was too faint to pass (3.2 to 1). The button now uses the darker coral it already had on hover (4.6 to 1).
 
 ## Load test

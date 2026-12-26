@@ -64,3 +64,50 @@ export function pinPosition(listing: {
     y: clamp(base.y + dy, 8, 92),
   }
 }
+
+export interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** Room for the widest usual price, with a gap to the next pin. */
+const PIN = { width: 80, height: 42 }
+/** How far a pin may move from its neighborhood before the map would mislead. */
+const REACH = { x: 0.16, y: 0.2 }
+
+const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+/**
+ * Moves pins apart so that each one can be seen and pressed. Earlier pins keep
+ * their place. A pin with no free spot near its neighborhood is left out, and
+ * the caller says how many there are. `blocked` is what already covers the map.
+ */
+export function spreadPins<T extends { x: number; y: number }>(
+  pins: T[],
+  size: { width: number; height: number },
+  blocked: Box[],
+): T[] {
+  const taken = [...blocked]
+  // A pin's point is the middle of its bottom edge.
+  const boxAt = (x: number, y: number): Box => ({ left: x - PIN.width / 2, right: x + PIN.width / 2, top: y - PIN.height, bottom: y })
+  const fits = (box: Box) =>
+    box.left >= 0 && box.top >= 0 && box.right <= size.width && box.bottom <= size.height && !taken.some(other => overlaps(box, other))
+
+  const steps: Array<{ dx: number; dy: number }> = []
+  for (let dx = -size.width * REACH.x; dx <= size.width * REACH.x; dx += PIN.width / 4) {
+    for (let dy = -size.height * REACH.y; dy <= size.height * REACH.y; dy += PIN.height / 3) steps.push({ dx, dy })
+  }
+  steps.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy))
+  steps.unshift({ dx: 0, dy: 0 })
+
+  return pins.flatMap(pin => {
+    const x = (pin.x / 100) * size.width
+    const y = (pin.y / 100) * size.height
+    const step = steps.find(({ dx, dy }) => fits(boxAt(x + dx, y + dy)))
+    if (!step) return []
+    taken.push(boxAt(x + step.dx, y + step.dy))
+    return [{ ...pin, x: ((x + step.dx) / size.width) * 100, y: ((y + step.dy) / size.height) * 100 }]
+  })
+}
