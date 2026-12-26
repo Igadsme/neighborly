@@ -6,6 +6,8 @@ import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../
 import { centerFor, coarsen } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
+import { DOMAIN_EVENTS } from '../events/domain-events'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { ApplyJobDto, CreateJobDto, ListJobsQuery, UpdateJobDto } from './dto'
 
@@ -46,7 +48,10 @@ function presentJob<T extends { employmentType: string; logoKey: string | null }
 
 @Injectable()
 export class JobsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxWriter
+  ) {}
 
   async list(query: ListJobsQuery) {
     const origin = assertGeoQuery(query)
@@ -151,7 +156,7 @@ export class JobsService {
   async apply(userId: string, jobId: string, input: ApplyJobDto) {
     const job = await this.prisma.jobListing.findFirst({
       where: { id: jobId, status: 'PUBLISHED', deletedAt: null, owner: activeAccountWhere },
-      select: { ownerId: true }
+      select: { ownerId: true, title: true }
     })
     if (!job) throw new NotFoundException('Job not found')
     if (job.ownerId === userId) throw new BadRequestException('You cannot apply to your own job')
@@ -161,10 +166,16 @@ export class JobsService {
       select: applicationSelect
     })
     if (existing) return existing
-    return this.prisma.jobApplication.create({
+    const application = await this.prisma.jobApplication.create({
       data: { jobId, applicantId: userId, message: cleanText(input.message) },
       select: applicationSelect
     })
+    await this.outbox.record(
+      DOMAIN_EVENTS.jobApplied,
+      { jobId, jobTitle: job.title, recipientId: job.ownerId },
+      { actorId: userId, dedupe: [application.id] }
+    )
+    return application
   }
 
   async listMyApplications(userId: string) {

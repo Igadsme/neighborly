@@ -83,6 +83,9 @@ const PREFERENCE_BY_TYPE: Record<string, keyof PreferenceFlags> = {
   request_updated: 'requestUpdates',
   request_fulfilled: 'requestUpdates',
   transaction_updated: 'requestUpdates',
+  job_applied: 'requestUpdates',
+  quote_requested: 'requestUpdates',
+  quote_answered: 'requestUpdates',
   // Borrowing reuses the request-update preference: a borrower who does not
   // want to hear about their requests does not want to hear about a loan
   // either, and inventing a new category would silently opt them in.
@@ -298,6 +301,41 @@ export class NotificationWorker implements OnModuleDestroy {
         return [listingOfferIntent(row.type, payload, eventId)].filter(
           intent => intent.userId && intent.userId !== actorId
         )
+
+      case DOMAIN_EVENTS.jobApplied:
+        return [
+          {
+            userId: String(payload.recipientId ?? ''),
+            type: 'job_applied',
+            title: `Someone applied to "${payload.jobTitle ?? 'your job'}"`,
+            link: '/jobs/applicants',
+            dedupe: [eventId]
+          }
+        ].filter(intent => intent.userId && intent.userId !== actorId)
+
+      case DOMAIN_EVENTS.serviceQuoteRequested:
+        return [
+          {
+            userId: String(payload.recipientId ?? ''),
+            type: 'quote_requested',
+            title: `New quote request for "${payload.serviceTitle ?? 'your service'}"`,
+            link: '/services/quotes',
+            dedupe: [eventId]
+          }
+        ].filter(intent => intent.userId && intent.userId !== actorId)
+
+      case DOMAIN_EVENTS.serviceQuoteAnswered:
+        return [
+          {
+            userId: String(payload.recipientId ?? ''),
+            type: 'quote_answered',
+            title: `Your quote request for "${payload.serviceTitle ?? 'a service'}" was ${
+              payload.status === 'ACCEPTED' ? 'accepted' : 'declined'
+            }`,
+            link: '/services/quotes',
+            dedupe: [eventId]
+          }
+        ].filter(intent => intent.userId && intent.userId !== actorId)
 
       case DOMAIN_EVENTS.transactionStatusChanged:
         return (payload.participantIds as string[] | undefined ?? [])

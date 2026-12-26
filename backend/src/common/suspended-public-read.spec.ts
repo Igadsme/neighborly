@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing'
 import { OutboxWriter } from '../events/outbox-writer'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { CommunityService } from '../community/community.service'
 import { HousingService } from '../housing/housing.service'
@@ -63,10 +64,10 @@ describe('suspended accounts are omitted from public reads', () => {
       providers: [HousingService, { provide: PrismaService, useValue: { housingListing: { findMany: housingFindMany, findFirst: housingFindFirst } } }]
     }).compile()
     const jobs = await Test.createTestingModule({
-      providers: [JobsService, { provide: PrismaService, useValue: { jobListing: { findMany: jobsFindMany, findFirst: jobsFindFirst } } }]
+      providers: [JobsService, { provide: OutboxWriter, useValue: {} }, { provide: PrismaService, useValue: { jobListing: { findMany: jobsFindMany, findFirst: jobsFindFirst } } }]
     }).compile()
     const services = await Test.createTestingModule({
-      providers: [ServicesService, { provide: PrismaService, useValue: { serviceListing: { findMany: servicesFindMany, findFirst: servicesFindFirst } } }]
+      providers: [ServicesService, { provide: OutboxWriter, useValue: {} }, { provide: PrismaService, useValue: { serviceListing: { findMany: servicesFindMany, findFirst: servicesFindFirst } } }]
     }).compile()
 
     await housing.get(HousingService).list({ limit: 24, offset: 0, sort: 'newest' })

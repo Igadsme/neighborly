@@ -35,6 +35,9 @@ export function routeFor(link: string): [page: string, id?: string] {
   const dispute = id(/^\/borrow\/disputes\/([^/?]+)/)
   if (dispute) return ["borrow-dispute", dispute]
 
+  if (/^\/jobs\/applicants/.test(link)) return ["job-applicants"]
+  if (/^\/services\/quotes/.test(link)) return ["service-quotes"]
+
   // Missions: `/missions/contributions` is a fixed screen, `/missions/<id>`
   // is a mission, and `/missions/<id>/manage` is the organizer dashboard for
   // that mission.

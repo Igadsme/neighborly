@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ForbiddenException } from '@nestjs/common'
 import { JobsService } from './jobs.service'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { createTestPrisma } from '../common/testing/integration-fixtures'
 
@@ -15,7 +16,7 @@ describe('Jobs against real PostgreSQL', () => {
   beforeAll(async () => {
     prisma = createTestPrisma()
     await prisma.$connect()
-    service = new JobsService(prisma)
+    service = new JobsService(prisma, new OutboxWriter(prisma))
     owner = await makeUser('job-owner')
     other = await makeUser('job-other')
   })
@@ -67,6 +68,9 @@ describe('Jobs against real PostgreSQL', () => {
     expect(mine.applications).toHaveLength(1)
     expect(JSON.stringify(mine)).toContain('I live two blocks away.')
     expect(JSON.stringify(mine)).not.toContain('@example.com')
+    const event = await prisma.domainEventOutbox.findFirst({ where: { type: 'job.applied', actorId: other } })
+    expect(event?.payload).toMatchObject({ recipientId: owner, jobTitle: 'Barista' })
+    expect(JSON.stringify(event?.payload)).not.toContain('two blocks away')
     expect((await service.listForEmployer(other)).some(row => row.id === job.id)).toBe(false)
   })
 

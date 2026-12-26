@@ -122,8 +122,5 @@ describe("inert controls", () => {
     const video = await screen.findByRole("button", { name: /video/i })
     expect((video as HTMLButtonElement).disabled).toBe(true)
     expect(video.textContent).toMatch(/coming soon/i)
-    const offer = screen.getAllByRole("button", { name: /make an offer/i })[0]
-    expect((offer as HTMLButtonElement).disabled).toBe(true)
-    expect(offer.textContent).toMatch(/coming soon/i)
   })
 })

@@ -65,16 +65,35 @@ export default function Explore({ onNavigate }: ExploreProps) {
       .catch(() => setCategoryOptions([]))
   }, [])
 
-  // Radius filtering needs an origin. It is only sent once the member has
-  // granted permission or typed a location; without one the query is global.
+  // Radius filtering needs an origin: the center of the member's own
+  // neighborhood, or their device's location when the profile names none.
+  // Without either the query is global.
   useEffect(() => {
-    if (!navigator.geolocation) return
-    navigator.geolocation.getCurrentPosition(
-      position =>
-        setLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
-      () => undefined,
-      { timeout: 5000 }
-    )
+    let active = true
+    Promise.all([api.auth.me(), api.neighborhoods.list()])
+      .then(([me, centers]) => {
+        const home = me.profile?.neighborhood?.trim().toLowerCase()
+        return centers.find(center => center.name.toLowerCase() === home)
+      })
+      .catch(() => undefined)
+      .then(center => {
+        if (!active) return
+        if (center) {
+          setLocation({ latitude: center.latitude, longitude: center.longitude })
+          return
+        }
+        navigator.geolocation?.getCurrentPosition(
+          position => {
+            if (!active) return
+            setLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude })
+          },
+          () => undefined,
+          { timeout: 5000 }
+        )
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   const selectedCategoryId = categoryOptions.find(option => option.name === category)?.id

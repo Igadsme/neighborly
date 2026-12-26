@@ -108,6 +108,7 @@ export interface CommunityEventCard {
   time: string
   attending: number
   neighborhood: string
+  description: string
   image: string
 }
 
@@ -243,6 +244,7 @@ export function communityEventCard(row: ApiCommunityEvent): CommunityEventCard {
     time: row.timeLabel,
     attending: row.attending,
     neighborhood: row.neighborhood,
+    description: row.description ?? "",
     image: row.image || "",
   }
 }

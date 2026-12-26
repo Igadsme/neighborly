@@ -41,6 +41,7 @@ const publicListingSelect = {
   priceCents: true,
   condition: true,
   status: true,
+  borrowable: true,
   neighborhood: true,
   city: true,
   radiusMiles: true,

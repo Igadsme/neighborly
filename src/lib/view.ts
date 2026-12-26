@@ -4,6 +4,7 @@ import type {
   ApiOfferDetail,
   ApiRequestDetail,
   ApiScopedOffer,
+  ApiTransaction,
   PublicUserCard,
 } from "../api/types"
 
@@ -115,6 +116,15 @@ export function listingFromApi(listing: ApiListing, saved = false): Listing {
     deliveryAvailable: listing.deliveryAvailable ?? false,
     shippingAvailable: listing.shippingAvailable ?? false,
   }
+}
+
+/** What an exchange is about, whether it began as a request or a listing. */
+export function exchangeTitle(transaction: ApiTransaction | null | undefined) {
+  return transaction?.offer?.request.title ?? transaction?.listingOffer?.listing.title
+}
+
+export function exchangeAmount(transaction: ApiTransaction | null | undefined) {
+  return transaction?.offer?.amountCents ?? transaction?.listingOffer?.amountCents ?? null
 }
 
 export type OfferRow = {

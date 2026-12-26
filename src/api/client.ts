@@ -6,6 +6,12 @@ import type {
   ApiCommunityComment,
   ApiCommunityEvent,
   ApiCommunityPost,
+  ApiEmployerJob,
+  ApiExchangeDispute,
+  ApiListingOffer,
+  ApiMyServiceQuote,
+  ApiProviderService,
+  CommunityEventInput,
   ApiConversation,
   ApiFavorite,
   ApiGiveaway,
@@ -581,6 +587,33 @@ export const api = {
     deleteSavedSearch: (id: string) =>
       request<void>(`/listings/saved-searches/${id}`, { method: "DELETE" }),
   },
+  listingOffers: {
+    mine: () => request<ApiListingOffer[]>("/listing-offers"),
+    forListing: (listingId: string) => request<ApiListingOffer[]>(`/listings/${listingId}/offers`),
+    create: (listingId: string, input: { amountCents?: number; message?: string }) =>
+      request<ApiListingOffer>(`/listings/${listingId}/offers`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    counter: (offerId: string, input: { amountCents: number; message?: string }) =>
+      request<ApiListingOffer>(`/listing-offers/${offerId}/counter`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    /** Sends the price on screen, so a price that just changed is refused. */
+    accept: (offerId: string, amountCents: number | null) =>
+      request<ApiListingOffer>(`/listing-offers/${offerId}/accept`, {
+        method: "POST",
+        body: JSON.stringify(amountCents == null ? {} : { amountCents }),
+      }),
+    /** Withdraws the buyer's own offer, or declines it for the seller. */
+    close: (offerId: string) =>
+      request<ApiListingOffer>(`/listing-offers/${offerId}/close`, { method: "POST" }),
+  },
+  neighborhoods: {
+    list: () =>
+      request<Array<{ name: string; latitude: number; longitude: number }>>("/neighborhoods"),
+  },
   passport: {
     member: (userId: string) => request<Passport>(`/passport/members/${userId}`),
     me: () => request<Passport>("/passport/me"),
@@ -1040,6 +1073,14 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify({ status, ...details }),
       }),
+    /** Moves an agreed meetup. Only a scheduled exchange has one to move. */
+    reschedule: (transactionId: string, input: { startsAt: string; locationNote?: string }) =>
+      request<unknown>(`/transactions/${transactionId}/appointment`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    /** Staff only. */
+    disputes: () => request<ApiExchangeDispute[]>("/transactions/disputes"),
   },
   reviews: {
     create: (input: ReviewInput) =>
@@ -1094,6 +1135,8 @@ export const api = {
     list: (query: JobQuery = {}) => request<ApiJob[]>(`/jobs${queryString(query)}`),
     saved: () => request<ApiJobSave[]>("/jobs/saved"),
     applications: () => request<ApiJobApplication[]>("/jobs/applications"),
+    /** The employer's own postings, each with everyone who applied. */
+    mine: () => request<ApiEmployerJob[]>("/jobs/mine"),
     apply: (id: string, message?: string) =>
       request<unknown>(`/jobs/${id}/apply`, {
         method: "POST",
@@ -1116,6 +1159,17 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       }),
+    /** Quote requests the member sent. */
+    myQuotes: () => request<ApiMyServiceQuote[]>("/services/quotes/mine"),
+    /** The member's own services, each with the quote requests it received. */
+    mine: () => request<ApiProviderService[]>("/services/mine"),
+    acceptQuote: (quoteId: string, priceCents?: number) =>
+      request<ApiServiceQuote>(`/services/quotes/${quoteId}/accept`, {
+        method: "POST",
+        body: JSON.stringify(priceCents === undefined ? {} : { priceCents }),
+      }),
+    declineQuote: (quoteId: string) =>
+      request<ApiServiceQuote>(`/services/quotes/${quoteId}/decline`, { method: "POST" }),
   },
   community: {
     summary: () => request<CommunitySummary>("/community/summary"),
@@ -1139,6 +1193,13 @@ export const api = {
         body: JSON.stringify({ emoji }),
       }),
     events: () => request<ApiCommunityEvent[]>("/community/events"),
+    createEvent: (input: CommunityEventInput) =>
+      request<ApiCommunityEvent>("/community/events", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    /** Ids of the events the member said they are going to. */
+    attending: () => request<string[]>("/community/events/attending"),
     rsvp: (id: string) =>
       request<{ attending: boolean; attendingCount: number }>(
         `/community/events/${id}/rsvp`,

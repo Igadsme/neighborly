@@ -46,6 +46,9 @@ type Page =
   | "passport-edit"
   | "passport-privacy"
   | "staff-queue"
+  | "exchange-disputes"
+  | "job-applicants"
+  | "service-quotes"
   | "borrow"
   | "borrow-item"
   | "borrow-create"
@@ -156,6 +159,8 @@ export default function Navigation({
     ? [
         ...ACCOUNT_ITEMS.slice(0, -1),
         { label: "Report queue", page: "report-queue" as Page },
+        { label: "Moderation queue", page: "staff-queue" as Page },
+        { label: "Disputed exchanges", page: "exchange-disputes" as Page },
         ACCOUNT_ITEMS[ACCOUNT_ITEMS.length - 1],
       ]
     : ACCOUNT_ITEMS

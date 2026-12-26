@@ -66,6 +66,9 @@ const PassportSettings = lazy(() => import("./pages/passport/PassportSettings"))
 const PassportView = lazy(() => import("./pages/passport/PassportView"))
 const StaffQueue = lazy(() => import("./pages/passport/StaffQueue"))
 const ReportQueue = lazy(() => import("./pages/safety/ReportQueue"))
+const ExchangeDisputes = lazy(() => import("./pages/safety/ExchangeDisputes"))
+const Applicants = lazy(() => import("./pages/jobs/Applicants"))
+const Quotes = lazy(() => import("./pages/services/Quotes"))
 const NotificationCenter = lazy(() => import("./pages/notifications/NotificationCenter"))
 const NotificationPreferencesScreen = lazy(
   () => import("./pages/notifications/NotificationPreferencesScreen"),
@@ -111,6 +114,9 @@ type Page =
   | "community-moderation"
   | "report-queue"
   | "staff-queue"
+  | "exchange-disputes"
+  | "job-applicants"
+  | "service-quotes"
   | "borrow"
   | "borrow-item"
   | "borrow-create"
@@ -619,7 +625,13 @@ export default function App() {
 
         {page === "staff-queue" && isSignedIn && <StaffQueue onNavigate={navigate} />}
 
-        {page === "report-queue" && isSignedIn && <ReportQueue />}
+        {page === "report-queue" && isSignedIn && <ReportQueue onNavigate={navigate} />}
+
+        {page === "exchange-disputes" && isSignedIn && <ExchangeDisputes onNavigate={navigate} />}
+
+        {page === "job-applicants" && isSignedIn && <Applicants onNavigate={navigate} />}
+
+        {page === "service-quotes" && isSignedIn && <Quotes onNavigate={navigate} />}
 
         {page === "borrow" && isSignedIn && <BorrowMarketplace onNavigate={navigate} />}
 
@@ -695,7 +707,7 @@ export default function App() {
         )}
 
         {page === "listing" && isSignedIn && (
-          <ListingDetail listingId={listingId} onNavigate={navigate} />
+          <ListingDetail listingId={listingId} viewerId={viewerId} onNavigate={navigate} />
         )}
 
         {page === "create" && isSignedIn && (
@@ -729,7 +741,7 @@ export default function App() {
           <Services onNavigate={navigate} />
         )}
 
-        {page === "jobs" && isSignedIn && <Jobs />}
+        {page === "jobs" && isSignedIn && <Jobs onNavigate={navigate} />}
 
         {page === "community" && isSignedIn && (
           <Community onNavigate={navigate} />

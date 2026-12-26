@@ -7,6 +7,8 @@ import { publicRating, ratingsForOwners, type PublicRating } from '../common/pub
 import { centerFor, coarsen } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
+import { DOMAIN_EVENTS } from '../events/domain-events'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { CreateQuoteDto, CreateServiceDto, ListServicesQuery, UpdateServiceDto } from './dto'
 
@@ -75,7 +77,10 @@ function presentQuoteForProvider(quote: ProviderQuote) {
 
 @Injectable()
 export class ServicesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxWriter
+  ) {}
 
   async list(query: ListServicesQuery) {
     const origin = assertGeoQuery(query)
@@ -174,12 +179,12 @@ export class ServicesService {
   async createQuote(userId: string, serviceId: string, input: CreateQuoteDto) {
     const service = await this.prisma.serviceListing.findFirst({
       where: { id: serviceId, status: 'PUBLISHED', deletedAt: null, owner: activeAccountWhere },
-      select: { ownerId: true }
+      select: { ownerId: true, title: true }
     })
     if (!service) throw new NotFoundException('Service not found')
     if (service.ownerId === userId) throw new BadRequestException('You cannot request a quote on your own service')
     await assertNotBlocked(this.prisma, userId, service.ownerId)
-    return this.prisma.serviceQuote.create({
+    const quote = await this.prisma.serviceQuote.create({
       data: {
         serviceId,
         requesterId: userId,
@@ -201,6 +206,12 @@ export class ServicesService {
         updatedAt: true
       }
     })
+    await this.outbox.record(
+      DOMAIN_EVENTS.serviceQuoteRequested,
+      { quoteId: quote.id, serviceTitle: service.title, recipientId: service.ownerId },
+      { actorId: userId, dedupe: [quote.id] }
+    )
+    return quote
   }
 
   /** The provider's own services, each with the quote requests it received. */
@@ -262,7 +273,7 @@ export class ServicesService {
       where: { id: quoteId },
       select: {
         ...quoteForProviderSelect,
-        service: { select: { ownerId: true, deletedAt: true, status: true } }
+        service: { select: { ownerId: true, title: true, deletedAt: true, status: true } }
       }
     })
     if (!quote || quote.service.deletedAt || quote.service.status !== 'PUBLISHED') throw new NotFoundException('Quote not found')
@@ -275,6 +286,11 @@ export class ServicesService {
       data: { status, priceCents }
     })
     if (claimed.count === 0) throw new ConflictException('This quote request was already answered')
+    await this.outbox.record(
+      DOMAIN_EVENTS.serviceQuoteAnswered,
+      { quoteId, serviceTitle: quote.service.title, recipientId: quote.requester.id, status },
+      { actorId: userId, dedupe: [quoteId] }
+    )
     const updated = await this.prisma.serviceQuote.findUniqueOrThrow({ where: { id: quoteId }, select: quoteForProviderSelect })
     return presentQuoteForProvider(updated)
   }

@@ -80,6 +80,9 @@ const STATIC_PAGES: Record<string, string> = {
   "/moderation": "community-moderation",
   "/reports": "report-queue",
   "/staff": "staff-queue",
+  "/staff/exchanges": "exchange-disputes",
+  "/jobs/applicants": "job-applicants",
+  "/services/quotes": "service-quotes",
   "/borrow": "borrow",
   "/borrow/new": "borrow-create",
   "/borrow/mine": "borrow-lent",
@@ -242,6 +245,12 @@ export function pathFor(page: string, id?: string): string | null {
       return "/passport/privacy"
     case "staff-queue":
       return "/staff"
+    case "exchange-disputes":
+      return "/staff/exchanges"
+    case "job-applicants":
+      return "/jobs/applicants"
+    case "service-quotes":
+      return "/services/quotes"
     case "borrow":
       return "/borrow"
     case "borrow-item":

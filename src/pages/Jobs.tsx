@@ -15,7 +15,7 @@ const fallbackResponsibilities = [
   'Mentor junior team members where applicable',
 ]
 
-export default function Jobs() {
+export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => void }) {
   const [activeType, setActiveType] = useState('All')
   const [activeLevel, setActiveLevel] = useState('Any level')
   const [remoteFilter, setRemoteFilter] = useState<'all' | 'remote' | 'hybrid' | 'onsite'>('all')
@@ -29,6 +29,9 @@ export default function Jobs() {
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
   const [acting, setActing] = useState(false)
+  const [applicationNote, setApplicationNote] = useState('')
+  // Below md there is room for the list or the job, not both.
+  const [detailOpen, setDetailOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -79,7 +82,8 @@ export default function Jobs() {
     setActing(true)
     setActionError('')
     try {
-      await api.jobs.apply(id)
+      await api.jobs.apply(id, applicationNote.trim() || undefined)
+      setApplicationNote('')
       setApplied(prev => prev.includes(id) ? prev : [...prev, id])
     } catch (cause: unknown) {
       setActionError(readStatus(cause, 'Unable to apply to this job.'))
@@ -186,9 +190,17 @@ export default function Jobs() {
 
         <InlineAlert message={error} />
 
+        {onNavigate && (
+          <div className="mb-4 flex justify-end">
+            <Button variant="outline" size="sm" onClick={() => onNavigate('job-applicants')}>
+              Applicants for your jobs
+            </Button>
+          </div>
+        )}
+
         <div className="flex gap-6">
           {/* Job list */}
-          <div className="flex-1 md:w-80 md:flex-shrink-0">
+          <div className={`flex-1 md:block md:w-80 md:flex-shrink-0 ${detailOpen ? 'hidden' : ''}`}>
             <p className="text-sm text-[#5C6E8A] mb-4">
               {loading ? 'Loading jobs…' : error ? 'Jobs could not be loaded.' : <><span className="font-bold text-[#1B2A4A]">{rows.length}</span> jobs in Atlanta</>}
             </p>
@@ -201,7 +213,7 @@ export default function Jobs() {
                   return (
                     <div
                       key={job.id}
-                      onClick={() => setSelected(job.id)}
+                      onClick={() => { setSelected(job.id); setApplicationNote(''); setDetailOpen(true) }}
                       className={`bg-white rounded-2xl border p-4 cursor-pointer transition-all ${selected === job.id ? 'border-[#2D6A4F] shadow-sm' : 'border-[#E8E6DF] hover:border-[#2D6A4F]/40'}`}
                     >
                       {/* Company + logo */}
@@ -211,7 +223,9 @@ export default function Jobs() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="font-semibold text-sm text-[#1B2A4A] leading-tight">{job.title}</h3>
+                            <h3 className="font-semibold text-sm text-[#1B2A4A] leading-tight">
+                              <button type="button" className="text-left">{job.title}</button>
+                            </h3>
                             <button
                               onClick={e => { e.stopPropagation(); void toggleSave(job.id) }}
                               className="flex-shrink-0"
@@ -251,7 +265,10 @@ export default function Jobs() {
 
           {/* Job detail */}
           {selectedJob && (
-            <div className="hidden md:block flex-1">
+            <div className={`flex-1 md:block ${detailOpen ? '' : 'hidden'}`}>
+              <button type="button" className="mb-3 text-sm font-semibold text-[#2D6A4F] md:hidden" onClick={() => setDetailOpen(false)}>
+                ← All jobs
+              </button>
               <div className="bg-white rounded-3xl border border-[#E8E6DF] p-6 sticky top-24">
                 {/* Header */}
                 <div className="flex items-start gap-4 mb-5">
@@ -318,6 +335,23 @@ export default function Jobs() {
                 </div>
 
                 <InlineAlert message={actionError} />
+
+                {!applied.includes(selectedJob.id) && (
+                  <div className="mt-4">
+                    <label htmlFor="application-note" className="mb-1.5 block text-sm font-semibold text-[#1B2A4A]">
+                      Message to the employer (optional)
+                    </label>
+                    <textarea
+                      id="application-note"
+                      rows={3}
+                      maxLength={2000}
+                      value={applicationNote}
+                      onChange={event => setApplicationNote(event.target.value)}
+                      placeholder="Why you are a good fit, and when you can start"
+                      className="w-full resize-none rounded-xl border border-[#E8E6DF] bg-[#F5F4EF] p-3 text-sm text-[#1B2A4A] focus:border-[#2D6A4F] focus:outline-none"
+                    />
+                  </div>
+                )}
 
                 {/* CTA */}
                 <div className="flex gap-3 mt-4">

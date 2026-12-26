@@ -8,6 +8,7 @@ import type {
   VerificationRecord
 } from "../../api/types"
 import ReviewComposer from "../../components/ReviewComposer"
+import AppealForm from "./AppealForm"
 import {
   Alert,
   Field,
@@ -129,6 +130,12 @@ export default function PassportSettings({ onNavigate }: { onNavigate: (page: st
     }
   }
 
+  function appealFiled() {
+    setError(null)
+    setNotice("Your appeal was sent. A moderator will look again.")
+    setTab("appeals")
+  }
+
   const TABS: Array<{ id: Tab; label: string }> = [
     { id: "reviews", label: "Reviews" },
     { id: "privacy", label: "Privacy" },
@@ -213,6 +220,9 @@ export default function PassportSettings({ onNavigate }: { onNavigate: (page: st
                     {/* The reason a review is not visible is always stated,
                         so nobody is left guessing. */}
                     <p className="mt-1 text-xs text-[#5C6E8A]">{review.publicationNote}</p>
+                    {review.status === "HIDDEN" && (
+                      <AppealForm subjectType="REVIEW" subjectId={review.id} onFiled={appealFiled} />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -345,6 +355,9 @@ export default function PassportSettings({ onNavigate }: { onNavigate: (page: st
                   <p className="mt-1 text-xs text-[#5A6B85]">{record.explanation}</p>
                   {record.statement && (
                     <p className="mt-1 text-xs text-[#5C6E8A]">Your note: {record.statement}</p>
+                  )}
+                  {(record.status === "REJECTED" || record.status === "REVOKED") && (
+                    <AppealForm subjectType="VERIFICATION" subjectId={record.id} onFiled={appealFiled} />
                   )}
                 </div>
               ))}

@@ -16,7 +16,7 @@ function reporterName(report: StaffReport) {
  * actions. Hide, suspend, and restore call the same action route and surface
  * its error when the server rejects them.
  */
-export default function ReportQueue() {
+export default function ReportQueue({ onNavigate }: { onNavigate?: (page: string) => void }) {
   const [status, setStatus] = useState<QueueStatus>("OPEN")
   const [reports, setReports] = useState<StaffReport[] | null>(null)
   const [forbidden, setForbidden] = useState(false)
@@ -140,6 +140,15 @@ export default function ReportQueue() {
                 </div>
                 <p className="text-sm text-[#5C6E8A]">Reported by {reporterName(report)}</p>
                 {report.details && <p className="text-sm text-[#1B2A4A]">{report.details}</p>}
+                {onNavigate && report.status === "OPEN" && report.details?.startsWith("Disputed exchange ") && (
+                  <button
+                    type="button"
+                    className="text-sm font-semibold text-[#2D6A4F] underline"
+                    onClick={() => onNavigate("exchange-disputes")}
+                  >
+                    Decide this exchange
+                  </button>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"

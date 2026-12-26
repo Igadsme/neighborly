@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ConflictException, ForbiddenException } from '@nestjs/common'
 import { ServicesService } from './services.service'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { createTestPrisma } from '../common/testing/integration-fixtures'
 
@@ -15,7 +16,7 @@ describe('Services against real PostgreSQL', () => {
   beforeAll(async () => {
     prisma = createTestPrisma()
     await prisma.$connect()
-    service = new ServicesService(prisma)
+    service = new ServicesService(prisma, new OutboxWriter(prisma))
     owner = await makeUser('service-owner')
     other = await makeUser('service-other')
   })
@@ -126,6 +127,15 @@ describe('Services against real PostgreSQL', () => {
       const mine = (await service.listMyQuotes(other)).find(item => item.id === quote.id)
       expect(mine).toMatchObject({ status: 'ACCEPTED', priceCents: 12_500 })
       await expect(service.declineQuote(owner, quote.id)).rejects.toBeInstanceOf(ConflictException)
+      const events = await prisma.domainEventOutbox.findMany({
+        where: { type: { startsWith: 'service_quote.' }, payload: { path: ['quoteId'], equals: quote.id } },
+        orderBy: { createdAt: 'asc' }
+      })
+      expect(events.map(event => event.payload)).toEqual([
+        expect.objectContaining({ recipientId: owner }),
+        expect.objectContaining({ recipientId: other, status: 'ACCEPTED' })
+      ])
+      expect(JSON.stringify(events)).not.toContain('12 Private Lane')
     })
 
     it('lets only the provider decline, and keeps the address private', async () => {

@@ -53,7 +53,7 @@ describe("ExchangePanel", () => {
   it("offers only the steps the server accepts from each status", () => {
     const expected: Record<string, string[]> = {
       ACCEPTED: ["Schedule meetup", "Cancel exchange", "Report a problem"],
-      SCHEDULED: ["Start exchange", "Cancel exchange", "Report a problem"],
+      SCHEDULED: ["Start exchange", "Change time", "Cancel exchange", "Report a problem"],
       IN_PROGRESS: ["Mark complete", "Report a problem"],
       COMPLETED: ["Write review"],
       CANCELLED: [],
@@ -89,6 +89,34 @@ describe("ExchangePanel", () => {
         },
       },
     ])
+  })
+
+  it("moves a scheduled meetup, starting from the current one", async () => {
+    show(exchange("SCHEDULED", { appointments: [{ id: "a1", startsAt: "2099-01-01T10:00:00.000Z", locationNote: "Library" }] }))
+    press("Change time")
+    expect((screen.getByLabelText("Meeting place (optional)") as HTMLInputElement).value).toBe("Library")
+    fireEvent.change(screen.getByLabelText("Date and time"), { target: { value: "2099-02-01T10:00" } })
+    press("Save new time")
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          path: "/transactions/t1/appointment",
+          body: { startsAt: new Date("2099-02-01T10:00").toISOString(), locationNote: "Library" },
+        },
+      ]),
+    )
+  })
+
+  it("shows the item and says a cancelled listing opens again", () => {
+    show(exchange("ACCEPTED", { listingOffer: { id: "o1", amountCents: 4000, listing: { id: "l1", title: "Oak chair" } } }))
+    expect(screen.getByText(/Oak chair · \$40/)).toBeTruthy()
+    press("Cancel exchange")
+    expect(screen.getByText(/listing becomes available again/)).toBeTruthy()
+  })
+
+  it("shows what staff decided", () => {
+    show(exchange("CANCELLED", { milestones: [{ fromStatus: "DISPUTED", toStatus: "CANCELLED", note: "The chair goes back." }] }))
+    expect(screen.getByText(/The chair goes back\./)).toBeTruthy()
   })
 
   it("waits for the other person after one confirms", () => {
