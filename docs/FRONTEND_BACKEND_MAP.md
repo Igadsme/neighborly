@@ -98,7 +98,7 @@ These controls and copy do not have an endpoint. They stay on screen and are not
 - Explore suggestions, filters, sort, and view toggle.
 - Map radius subtitle ("Within 5 miles of Inman Park") and safe-spot pins. Pin selection, the list, category chips, search text, and "Search area" use the published listing payload. Closest sort is distance on the painted map.
 - Listing detail negotiate, reserve, and share. A UUID listing report calls `POST /safety/reports`. Related cards for a UUID listing navigate with the live id. Message send on a UUID listing calls `POST /conversations`. Fixture listings still use the local modal.
-- Messages filters do not include a real `transactions` predicate (`filter === 'transactions'` falls through to all).
+- Messages: the Archived and Active filters, the search box, Attach a photo and Conversation filters do nothing yet.
 - Dashboard Promote. Pause and Mark sold call the listing routes.
 - Profile follow. Report and block on another profile call `/safety`.
 - Community reply, share, lost-and-found contact, and the two create buttons that have no form.
@@ -106,6 +106,6 @@ These controls and copy do not have an endpoint. They stay on screen and are not
 
 ### Request flow already on these screens
 
-Dashboard loads caller-scoped offers with `GET /requests/offers?scope=all`, then accept, reject, conversations, transactions, and review create. Messages still uses request list/get, counter, accept, and reject. Do not put fixture people back on those tabs. The remaining gaps are the TARGET controls above. The Create Listing wizard publishes a listing, not a need. This map is not a release-complete claim.
+Dashboard loads caller-scoped offers with `GET /requests/offers?scope=all`, then accept, reject, conversations, transactions, and review create. Messages reads the offer from `GET /transactions` and carries the exchange through `ExchangePanel`: schedule, start, complete, cancel, report a problem, review. Do not put fixture people back on those tabs. The remaining gaps are the TARGET controls above. The Create Listing wizard publishes a listing, not a need. This map is not a release-complete claim.
 
 Client methods to reuse, not rewrite: `api.requests.create`, `api.requests.list`, `api.requests.counterOffer`, `api.conversations.*` (including `create`), `api.transactions.list`, `api.transactions.transition`, `api.housing.list`, `api.jobs.*`, `api.services.list`, `api.services.requestQuote`, `api.community.*`.

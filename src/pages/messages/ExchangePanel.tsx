@@ -137,7 +137,7 @@ export default function ExchangePanel({
   return (
     <section
       aria-label="Exchange"
-      className="max-h-[50vh] flex-shrink-0 space-y-3 overflow-y-auto border-b border-[#E8E6DF] bg-white px-4 py-3"
+      className="max-h-[40vh] flex-shrink-0 space-y-3 overflow-y-auto border-b border-[#E8E6DF] bg-white px-4 py-3"
     >
       <div role="status" className="text-sm text-[#1B2A4A]">
         {summary[status] ?? "This exchange is being set up."}

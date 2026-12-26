@@ -66,7 +66,10 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
         const seen = new Set(current.map(row => row.id))
         return [...older.filter(row => !seen.has(row.id)), ...current]
       })
-      const page = await api.conversations.hasMoreMessages(selected, oldest?.id)
+      // Asked about the oldest row now on screen, not the one before this page.
+      const page = older[0]
+        ? await api.conversations.hasMoreMessages(selected, older[0].id)
+        : { hasMore: false }
       setHasMoreMessages(page.hasMore)
     } catch (cause) {
       setSendError(readError(cause, 'Earlier messages could not be loaded.'))
@@ -176,18 +179,19 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
     let active = true
     api.conversations
       .messages(selected, { limit: MESSAGE_PAGE })
-      .then((rows) => {
-        if (active) setMessages(rows)
+      .then(async (rows) => {
+        if (!active) return
+        setMessages(rows)
+        // Without an id the API answers whether there are any messages at
+        // all, which offered "Load earlier messages" on a complete thread.
+        const page = rows[0]
+          ? await api.conversations.hasMoreMessages(selected, rows[0].id).catch(() => null)
+          : { hasMore: false }
+        if (active && page) setHasMoreMessages(page.hasMore)
       })
       .catch((cause: unknown) => {
         if (active) setSendError(readError(cause, 'Messages could not be loaded.'))
       })
-    api.conversations
-      .hasMoreMessages(selected)
-      .then((page) => {
-        if (active) setHasMoreMessages(page.hasMore)
-      })
-      .catch(() => undefined)
     api.conversations.markRead(selected).catch(() => undefined)
     return () => {
       active = false
@@ -277,7 +281,7 @@ export default function Messages({ conversationId, onNavigate }: MessagesProps) 
   }
 
   return (
-    <div className="h-[calc(100vh-64px)] flex bg-[#FAFAF7]">
+    <div className="h-[calc(100vh-64px)] flex pb-14 md:pb-0 bg-[#FAFAF7]">
       {/*
         One heading for the whole screen, outside both panes. The two panes
         swap on a narrow screen - the list is hidden while a conversation is

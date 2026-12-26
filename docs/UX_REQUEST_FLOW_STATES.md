@@ -283,6 +283,8 @@ Transaction strip labels stay: Offer sent, Offer accepted, Meetup scheduled, Ite
 | `IN_PROGRESS` | 3 |
 | `COMPLETED` | 4 |
 
+The exchange controls sit directly under the strip (`src/pages/messages/ExchangePanel.tsx`) and show only the steps the API accepts from the current status. One person's completion shows as waiting for the other.
+
 If no transaction row exists, keep the strip at index 0 (current offer received) and do not animate it locally on Accept.
 
 Empty inbox (`GET /conversations` returns `[]`): hide the thread pane the way the page hides it when `selected` is empty on small screens, and show `EmptyState` in the list pane:
@@ -311,7 +313,7 @@ Host: Dashboard Overview, section "Reviews to complete" / "Leave reviews for rec
 
 ### 3.1 Post-completion prompt
 
-When: `GET /transactions` includes a row the caller participates in, `status === "COMPLETED"`, and the target review read says this author has not reviewed it. `GET /transactions` does not include reviews today. `GET /users/:id/reviews` exists, and Profile uses it. Dashboard does not call it yet, so keep showing a prompt for every completed transaction the caller is on. Do not hide the prompt from Profile review text.
+When: `GET /transactions` includes a row the caller participates in, `status === "COMPLETED"`, and its `reviewedByMe` is false. Messages shows the same prompt under the transaction strip.
 
 Card (already in Dashboard):
 

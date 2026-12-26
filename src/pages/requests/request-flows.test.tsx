@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import RequestDetail from "./RequestDetail"
 import RequestFeed from "./RequestFeed"
 import RequestForm from "./RequestForm"
 import MyRequests from "./MyRequests"
@@ -253,5 +254,37 @@ describe("MyRequests", () => {
     route(/\/requests\/mine/, () => [])
     render(<MyRequests onNavigate={() => undefined} />)
     expect(await screen.findByText(/nothing here yet/i)).toBeTruthy()
+  })
+})
+
+describe("RequestDetail for a neighbor", () => {
+  const offer = {
+    id: "o1",
+    requestId,
+    offererId: "user-2",
+    amountCents: 6000,
+    message: "You can have mine",
+    status: "ACCEPTED",
+    createdAt: "2026-10-02T00:00:00.000Z",
+  }
+
+  it("shows an offer form and no owner controls", async () => {
+    route(/\/offers/, () => [])
+    route(/status-history|\/transactions/, () => [])
+    route(/\/requests\//, () => requestRow(requestId, "Oak desk"))
+    render(<RequestDetail requestId={requestId} viewerId="user-2" onNavigate={() => undefined} />)
+    expect(await screen.findByRole("button", { name: "Send offer" })).toBeTruthy()
+    expect(screen.queryByRole("heading", { name: "Manage" })).toBeNull()
+  })
+
+  it("links an accepted offer to its conversation", async () => {
+    const onNavigate = vi.fn()
+    route(/\/offers/, () => [offer])
+    route(/status-history/, () => [])
+    route(/\/transactions/, () => [{ id: "t1", offerId: "o1", conversationId: "c1", participants: [] }])
+    route(/\/requests\//, () => requestRow(requestId, "Oak desk", { status: "FULFILLED" }))
+    render(<RequestDetail requestId={requestId} viewerId="user-2" onNavigate={onNavigate} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Open conversation" }))
+    expect(onNavigate).toHaveBeenCalledWith("messages", "c1")
   })
 })

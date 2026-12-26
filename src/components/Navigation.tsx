@@ -248,7 +248,7 @@ export default function Navigation({
               than wrapping, so the text links are hidden in that range and
               the bottom navigation carries those destinations instead.
             */}
-            <nav aria-label="Main" className="hidden lg:flex items-center gap-1 ml-2">
+            <nav aria-label="Main" className="hidden lg:flex items-center xl:gap-1 ml-2">
               {NAV_ITEMS.map(({ label, page }) => (
                 <button
                   key={page}
@@ -257,7 +257,7 @@ export default function Navigation({
                   // screen reader; the background alone is visual only.
                   aria-current={isActive(page) ? "page" : undefined}
                   onClick={() => onNavigate(page)}
-                  className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  className={`px-2 xl:px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                     isActive(page)
                       ? "bg-[#F0FBF3] text-[#2D6A4F]"
                       : "text-[#5C6E8A] hover:text-[#1B2A4A] hover:bg-[#F5F4EF]"
@@ -317,10 +317,11 @@ export default function Navigation({
               <button
                 type="button"
                 onClick={() => onNavigate("create")}
-                className="flex items-center gap-2 bg-[#2D6A4F] text-white px-4 py-2 rounded-full text-sm font-semibold hover:bg-[#1B4332] transition-colors active:scale-95 shadow-sm"
+                className="flex items-center gap-2 bg-[#2D6A4F] text-white px-4 lg:h-9 lg:px-3 xl:px-4 py-2 rounded-full text-sm font-semibold hover:bg-[#1B4332] transition-colors active:scale-95 shadow-sm"
               >
                 <Icon name="plus" size={14} />
-                Post Listing
+                {/* Narrow desktops have no room for the words beside the links. */}
+                <span className="whitespace-nowrap lg:sr-only xl:not-sr-only">Post Listing</span>
               </button>
 
               {/* Profile */}

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
 import { resetRememberedAccountToken } from "./lib/paths"
@@ -130,5 +130,39 @@ describe("URL routing", () => {
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull()
     expect(screen.queryByText("No open reports.")).toBeNull()
     expect(screen.queryByRole("button", { name: "Open" })).toBeNull()
+  })
+
+  it("opens the request feed from the main navigation", async () => {
+    window.localStorage.setItem("neighborly.access_token", "test-token")
+    window.history.replaceState({}, "", "/home")
+    render(<App />)
+    const nav = await screen.findByRole("navigation", { name: "Main" })
+    fireEvent.click(within(nav).getByRole("button", { name: "Requests" }))
+    await waitFor(() => expect(window.location.pathname).toBe("/requests"))
+    expect(await screen.findByLabelText("Search requests")).toBeTruthy()
+  })
+
+  it("asks a signed-out visitor to sign in instead of showing a blank request page", async () => {
+    window.history.replaceState({}, "", "/requests")
+    render(<App />)
+    expect(await screen.findByRole("button", { name: /sign in/i })).toBeTruthy()
+  })
+
+  it("does not offer the edit form to someone who did not post the request", async () => {
+    const id = "11111111-1111-4111-8111-111111111111"
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes("/users/me")) return json({ id: "user-2", email: "ben@example.com" })
+      if (url.includes(`/requests/${id}`)) {
+        return json({ id, title: "Oak desk", status: "PUBLISHED", offers: [], requester: { id: "user-1" } })
+      }
+      if (url.includes("/notifications")) return json({ items: [], total: 0, unread: 0, limit: 8, offset: 0 })
+      return json([])
+    })
+    window.localStorage.setItem("neighborly.access_token", "test-token")
+    window.history.replaceState({}, "", `/requests/${id}/edit`)
+    render(<App />)
+    expect(await screen.findByText("Only the person who posted this request can edit it.")).toBeTruthy()
+    expect(screen.queryByLabelText("Title")).toBeNull()
   })
 })
