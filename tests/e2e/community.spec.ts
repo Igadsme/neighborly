@@ -19,7 +19,7 @@ test('neighbors post, reply, meet, and give things away', async ({ browser, requ
     await gia.page.getByRole('main').getByRole('button', { name: 'Post', exact: true }).click()
     await gia.page.getByPlaceholder('Give your post a title...').fill(title)
     await gia.page.getByPlaceholder('What do you want to share with your neighborhood?').fill('Where do you buy yours?')
-    await gia.page.getByRole('button', { name: 'Post to neighborhood' }).click()
+    await gia.page.getByRole('button', { name: 'Post', exact: true }).last().click()
     await expect(gia.page.getByRole('heading', { name: title })).toBeVisible()
 
     await noel.page.reload()

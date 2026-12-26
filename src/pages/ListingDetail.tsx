@@ -16,7 +16,12 @@ interface ListingDetailProps {
   onNavigate: (p: Page, id?: string) => void
 }
 
-const safeSpots = ['Publix on Moreland Ave', 'Chase Bank ATM (Ponce)', 'Starbucks — Edgewood', 'APD Precinct 6 Lobby']
+const safetyTips = [
+  'Meet somewhere public and busy',
+  'Check the item before you pay',
+  "Tell someone where you're going",
+  'Leave if something feels off',
+]
 
 function saleOf(row: ApiListing) {
   return { status: row.status ?? 'PUBLISHED', priceCents: row.priceCents ?? null, borrowable: row.borrowable ?? false }
@@ -206,6 +211,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
     )
   }
 
+  // Nobody can message, make an offer to or report themselves.
   const isSeller = Boolean(viewerId) && viewerId === listing.seller.id
   const available = sale?.status === 'PUBLISHED' && !sale.borrowable
   const closedLabel =
@@ -300,11 +306,11 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                 </div>
                 {/* Image counter */}
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 text-white text-xs font-medium px-3 py-1 rounded-full backdrop-blur-sm">
-                  {listing.images.length ? activeImage + 1 : 0} / {listing.images.length}
+                  {listing.images.length ? `${activeImage + 1} / ${listing.images.length}` : 'No photos'}
                 </div>
                 {/* Condition badge */}
                 <div className="absolute top-4 left-4">
-                  <Badge variant="blue">{listing.condition}</Badge>
+                  {listing.condition && <Badge variant="blue">{listing.condition}</Badge>}
                 </div>
               </div>
 
@@ -321,14 +327,6 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                     )}
                   </button>
                 ))}
-                <button
-                  type="button"
-                  disabled
-                  className="w-20 h-20 rounded-xl border-2 border-dashed border-[#E8E6DF] flex flex-col items-center justify-center text-[#5C6E8A] cursor-not-allowed"
-                >
-                  <Icon name="camera" size={16} />
-                  <span className="text-[9px] mt-1 text-center leading-tight">Video · Coming soon</span>
-                </button>
               </div>
             </div>
 
@@ -337,8 +335,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
               <div className="flex items-start justify-between gap-4 mb-3">
                 <h1 className="font-display text-2xl md:text-3xl font-semibold text-[#1B2A4A] leading-tight">{listing.title}</h1>
                 <div className="text-right flex-shrink-0">
-                  <p className="text-3xl font-bold text-[#1B2A4A]">{listing.isFree ? 'Free' : listing.price != null ? `$${listing.price.toLocaleString()}` : 'OBO'}</p>
-                  <p className="text-xs text-[#5C6E8A]">or best offer</p>
+                  <p className="text-3xl font-bold text-[#1B2A4A]">{listing.isFree ? 'Free' : listing.price != null ? `$${listing.price.toLocaleString()}` : 'Ask seller'}</p>
                 </div>
               </div>
 
@@ -351,10 +348,8 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
               </div>
 
               <div className="flex flex-wrap items-center gap-4 text-sm text-[#5C6E8A]">
-                <span className="flex items-center gap-1"><Icon name="mapPin" size={13} className="text-[#B94C2A]" />{[listing.neighborhood, listing.city].filter(Boolean).join(', ')} · {listing.distance}</span>
+                <span className="flex items-center gap-1"><Icon name="mapPin" size={13} className="text-[#B94C2A]" />{[...new Set([listing.neighborhood, listing.city])].filter(Boolean).join(', ')}</span>
                 <span className="flex items-center gap-1"><Icon name="calendar" size={13} />Posted {listing.postedAt}</span>
-                <span className="flex items-center gap-1"><Icon name="eye" size={13} />— views</span>
-                <span className="flex items-center gap-1"><Icon name="heart" size={13} />— saves</span>
               </div>
             </div>
 
@@ -367,15 +362,6 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                 onNavigate={onNavigate}
               />
             )}
-
-            {/* AI Summary */}
-            <div className="bg-gradient-to-r from-[#F0FBF3] to-[#F0F7FF] border border-[#74C69D]/30 rounded-2xl p-4 mb-6">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-lg">✨</span>
-                <span className="text-xs font-semibold text-[#2D6A4F] uppercase tracking-wide">Neighborly AI Summary</span>
-              </div>
-              <p className="text-sm text-[#1B2A4A] leading-relaxed">{listing.description}</p>
-            </div>
 
             {/* Description */}
             <div className="mb-6">
@@ -404,7 +390,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                   <div className="w-9 h-9 rounded-full bg-[#D8F3DC] flex items-center justify-center"><Icon name="mapPin" size={15} className="text-[#2D6A4F]" /></div>
                   <div>
                     <p className="font-medium text-sm text-[#1B2A4A]">{listing.pickupAvailable ? 'Pickup available' : 'Pickup — not available'}</p>
-                    <p className="text-xs text-[#5C6E8A]">{listing.neighborhood || 'Nearby'} — seller can help load</p>
+                    <p className="text-xs text-[#5C6E8A]">{listing.neighborhood || 'Arrange the place with the seller'}</p>
                   </div>
                   {listing.pickupAvailable && <Icon name="check" size={14} className="ml-auto text-[#2D6A4F]" />}
                 </div>
@@ -425,21 +411,28 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                 <h2 className="font-semibold text-[#1B2A4A]">Safety tips</h2>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {safeSpots.map(spot => (
-                  <div key={spot} className="flex items-center gap-2 text-xs text-[#1B2A4A] bg-white rounded-lg p-2">
-                    <span className="text-[#2D6A4F]">📍</span>
-                    {spot}
+                {safetyTips.map(tip => (
+                  <div key={tip} className="flex items-center gap-2 text-xs text-[#1B2A4A] bg-white rounded-lg p-2">
+                    <span className="text-[#2D6A4F]" aria-hidden="true">✓</span>
+                    {tip}
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-[#5C6E8A] mt-3">⚠️ Never pay via gift cards, wire transfer, or apps like Zelle/Venmo to strangers. Always meet in person for large items.</p>
+              <p className="text-xs text-[#5C6E8A] mt-3">⚠️ You pay the seller directly. Neighborly doesn&apos;t hold or refund money, so don&apos;t send any before you&apos;ve met.</p>
             </div>
 
             {/* Reviews */}
             <div className="mb-6">
               <h2 className="font-display text-lg font-semibold text-[#1B2A4A] mb-4">Seller reviews</h2>
               <div className="space-y-4">
-                <p className="text-sm text-[#5C6E8A]">Seller reviews appear after completed exchanges.</p>
+                <p className="text-sm text-[#5C6E8A]">
+                  Reviews from completed exchanges are on {listing.seller.name.split(' ')[0]}&apos;s profile.{' '}
+                  {isUuid(listing.seller.id) && (
+                    <button type="button" onClick={() => onNavigate('profile', listing.seller.id)} className="font-medium text-[#2D6A4F] hover:underline">
+                      See profile
+                    </button>
+                  )}
+                </p>
               </div>
             </div>
 
@@ -465,13 +458,13 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
               {/* Price card */}
               <div className="bg-white rounded-3xl border border-[#E8E6DF] shadow-md p-6">
                 <div className="flex items-baseline justify-between mb-1">
-                  <span className="text-3xl font-bold text-[#1B2A4A]">{listing.isFree ? 'Free' : listing.price != null ? `$${listing.price.toLocaleString()}` : 'OBO'}</span>
+                  <span className="text-3xl font-bold text-[#1B2A4A]">{listing.isFree ? 'Free' : listing.price != null ? `$${listing.price.toLocaleString()}` : 'Ask seller'}</span>
                   <button onClick={() => void toggleSaved()} className={`flex items-center gap-1.5 text-sm font-medium transition-colors ${saved ? 'text-[#B94C2A]' : 'text-[#5C6E8A] hover:text-[#B94C2A]'}`}>
                     <Icon name="heart" size={15} className={saved ? 'fill-[#E8694A] stroke-[#E8694A]' : ''} />
                     {saved ? 'Saved' : 'Save'}
                   </button>
                 </div>
-                <p className="text-xs text-[#5C6E8A] mb-5">or best offer · {listing.neighborhood} · {listing.distance}</p>
+                <p className="text-xs text-[#5C6E8A] mb-5">{listing.neighborhood}</p>
                 {saveError && <p className="text-xs text-[#C4512D] mb-3">{saveError}</p>}
 
                 <div className="space-y-3">
@@ -497,16 +490,16 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
 
                 <div className="mt-5 pt-5 border-t border-[#F5F4EF] space-y-2">
                   <div className="flex items-center gap-2 text-xs text-[#5C6E8A]">
-                    <Icon name="shield" size={12} className="text-[#2D6A4F]" />
-                    Neighborly buyer protection
+                    <Icon name="dollar" size={12} className="text-[#2D6A4F]" />
+                    You pay the seller directly
                   </div>
                   <div className="flex items-center gap-2 text-xs text-[#5C6E8A]">
                     <Icon name="mapPin" size={12} className="text-[#2D6A4F]" />
-                    Safe meetup spots suggested
+                    You choose where to meet
                   </div>
                   <div className="flex items-center gap-2 text-xs text-[#5C6E8A]">
                     <Icon name="message" size={12} className="text-[#2D6A4F]" />
-                    Secure in-app messaging only
+                    Message without sharing your phone number
                   </div>
                 </div>
               </div>
@@ -526,39 +519,20 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 mb-4">
-                  <div className="bg-[#F5F4EF] rounded-xl p-2 text-center">
-                    <p className="font-bold text-[#1B2A4A] text-sm">—</p>
-                    <p className="text-[9px] text-[#5C6E8A]">Sales</p>
-                  </div>
-                  <div className="bg-[#F5F4EF] rounded-xl p-2 text-center">
-                    <p className="font-bold text-[#1B2A4A] text-sm">—</p>
-                    <p className="text-[9px] text-[#5C6E8A]">Response</p>
-                  </div>
-                  <div className="bg-[#F5F4EF] rounded-xl p-2 text-center">
-                    <p className="font-bold text-[#2D6A4F] text-sm">—</p>
-                    <p className="text-[9px] text-[#5C6E8A]">Rating</p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5 mb-4">
-                  {listing.seller.verified && <Badge variant="green" size="sm">✓ Email verified</Badge>}
-                  {listing.seller.idVerified && <Badge variant="green" size="sm">🪪 ID verified</Badge>}
-                </div>
-
                 <button onClick={() => onNavigate('profile', isUuid(listing.seller.id) ? listing.seller.id : undefined)} className="w-full py-2 text-sm font-medium text-[#2D6A4F] border border-[#2D6A4F]/30 rounded-xl hover:bg-[#F0FBF3] transition-colors">
                   View full profile
                 </button>
               </div>
 
               {/* Report */}
-              <button
-                onClick={() => void reportListing()}
-                className="w-full text-xs font-medium text-center py-2 transition-colors text-[#5C6E8A] hover:text-[#5C6E8A]"
-              >
-                Report this listing
-              </button>
-              {actionNote && <p className="text-xs text-[#A63D27] text-center" role="alert">{actionNote}</p>}
+              {!isSeller && (
+                <button
+                  onClick={() => void reportListing()}
+                  className="w-full text-xs font-medium text-center py-2 transition-colors text-[#5C6E8A] hover:text-[#5C6E8A]"
+                >
+                  Report this listing
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -616,7 +590,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
               </div>
               <div>
                 <p className="text-xs font-semibold text-[#1B2A4A] line-clamp-1">{listing.title}</p>
-                <p className="text-xs text-[#5C6E8A]">{listing.isFree ? 'Free' : listing.price != null ? `$${listing.price.toLocaleString()}` : 'OBO'}</p>
+                <p className="text-xs text-[#5C6E8A]">{listing.isFree ? 'Free' : listing.price != null ? `$${listing.price.toLocaleString()}` : 'Ask seller'}</p>
               </div>
             </div>
             {messageSent ? (
@@ -629,7 +603,7 @@ export default function ListingDetail({ listingId, viewerId, onNavigate }: Listi
               <>
                 {/* Quick replies */}
                 <div className="flex flex-wrap gap-2 mb-3">
-                  {['Is this still available?', 'Would you take $600?', 'Can I pick up this weekend?'].map(r => (
+                  {['Is this still available?', 'Is the price flexible?', 'Can I pick up this weekend?'].map(r => (
                     <button key={r} onClick={() => setMessage(r)} className="text-xs px-3 py-1.5 bg-[#F0FBF3] text-[#2D6A4F] border border-[#74C69D]/30 rounded-full hover:bg-[#D8F3DC] transition-colors font-medium">
                       {r}
                     </button>

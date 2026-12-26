@@ -223,7 +223,7 @@ describe("NotificationPreferencesScreen", () => {
     route(/\/notifications\/preferences/, () => preferences)
     render(<NotificationPreferencesScreen onNavigate={() => undefined} />)
 
-    const checkbox = await screen.findByLabelText("New messages")
+    const checkbox = await screen.findByLabelText("Messages")
     expect((checkbox as HTMLInputElement).checked).toBe(true)
     fireEvent.click(checkbox)
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }))
@@ -235,23 +235,16 @@ describe("NotificationPreferencesScreen", () => {
     })
   })
 
-  it("lists every preference the backend actually consults", async () => {
+  it("offers only the switches the backend consults", async () => {
     route(/\/notifications\/preferences/, () => preferences)
     render(<NotificationPreferencesScreen onNavigate={() => undefined} />)
 
-    for (const label of [
-      "New messages",
-      "Offer activity",
-      "Changes to your requests",
-      "New relevant matches",
-      "Saved-search alerts",
-      "New listings",
-      "Price drops",
-      "Events",
-      "Community activity"
-    ]) {
+    for (const label of ["Messages", "Offers", "Requests and exchanges", "Matches", "Saved searches"]) {
       expect(await screen.findByLabelText(label)).toBeTruthy()
     }
+    // Nothing sends these, so a switch for them would control nothing.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(5)
+    expect(screen.queryByText(/price drops|new listings|events|community/i)).toBeNull()
   })
 
   it("reports a save failure rather than claiming success", async () => {
@@ -259,7 +252,7 @@ describe("NotificationPreferencesScreen", () => {
       init?.method === "PATCH" ? json({ message: "Nope" }, 500) : preferences
     )
     render(<NotificationPreferencesScreen onNavigate={() => undefined} />)
-    await screen.findByLabelText("New messages")
+    await screen.findByLabelText("Messages")
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }))
     expect(await screen.findByRole("alert")).toBeTruthy()
     expect(screen.queryByText("Preferences saved.")).toBeNull()

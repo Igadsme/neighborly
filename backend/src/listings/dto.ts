@@ -15,6 +15,7 @@ import {
   Min,
   MinLength
 } from 'class-validator'
+import { queryBoolean } from '../common/query-boolean'
 
 export const listingSorts = ['newest', 'oldest', 'price_asc', 'price_desc', 'relevance', 'distance'] as const
 export const listingStatuses = ['DRAFT', 'PUBLISHED', 'RESERVED', 'SOLD', 'ARCHIVED', 'DELETED'] as const
@@ -32,11 +33,13 @@ const CONDITION_ALIASES: Record<string, (typeof listingConditions)[number]> = {
   'like new': 'like_new',
   'like-new': 'like_new',
   likenew: 'like_new',
+  like_new: 'like_new',
   good: 'good',
   fair: 'fair',
   'for parts': 'for_parts',
   'for-parts': 'for_parts',
-  forparts: 'for_parts'
+  forparts: 'for_parts',
+  for_parts: 'for_parts'
 }
 
 export function normalizeCondition(value: string): (typeof listingConditions)[number] | undefined {
@@ -216,6 +219,17 @@ export class ListListingsQuery {
   @Min(0)
   @Max(100_000_000)
   maxPriceCents?: number
+
+  @IsOptional()
+  @Transform(({ value }) => normalizeCondition(String(value)) ?? value)
+  @IsIn(listingConditions)
+  condition?: (typeof listingConditions)[number]
+
+  /** Only listings whose seller offers delivery. */
+  @IsOptional()
+  @queryBoolean()
+  @IsBoolean()
+  deliveryAvailable?: boolean
 
   @IsOptional()
   @IsString()

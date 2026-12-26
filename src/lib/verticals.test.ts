@@ -38,7 +38,6 @@ describe("vertical field mapping", () => {
     expect(card.seller.name).toBe("Ada L")
     expect(card.seller.rating).toBeNull()
     expect(card.seller.reviews).toBeNull()
-    expect(card.distance).toBe("Nearby")
     expect(card.images).toEqual(["photo-1560448204-e02f11c3d0e2"])
     expect(JSON.stringify(card)).not.toContain("latitude")
   })

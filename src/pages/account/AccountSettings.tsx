@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import { api, readError, readStatus } from "../../api/client"
-import type { AccountStatus, ActiveSession, CurrentUser } from "../../api/types"
+import type { AccountStatus, ActiveSession } from "../../api/types"
 import {
   Alert,
   describeDevice,
@@ -13,12 +13,18 @@ import {
   ScreenTitle,
   secondaryButton,
 } from "../../components/account-ui"
+import { neighborhoodOptions } from "../../lib/neighborhoods"
+import {
+  ALL_NOTIFICATIONS_ON,
+  NOTIFICATION_CHOICES,
+  type NotificationChoices,
+} from "../../lib/notification-choices"
 
-type Tab = "profile" | "privacy" | "security" | "sessions" | "email" | "danger"
+type Tab = "profile" | "notifications" | "security" | "sessions" | "email" | "danger"
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "profile", label: "Edit profile" },
-  { id: "privacy", label: "Privacy" },
+  { id: "notifications", label: "Notifications" },
   { id: "email", label: "Change email" },
   { id: "security", label: "Change password" },
   { id: "sessions", label: "Sessions" },
@@ -75,7 +81,7 @@ export default function AccountSettings({ onSignedOut }: AccountSettingsProps) {
       {status && tab === "profile" && (
         <ProfileTab status={status} onSaved={load} />
       )}
-      {status && tab === "privacy" && <PrivacyTab onSaved={load} />}
+      {status && tab === "notifications" && <NotificationsTab onSaved={load} />}
       {status && tab === "email" && (
         <EmailTab status={status} onChanged={load} />
       )}
@@ -185,17 +191,18 @@ function ProfileTab({
         />
       </Field>
       <Field id="neighborhood" label="Neighborhood">
-        <input
+        <select
           id="neighborhood"
           value={neighborhood}
           onChange={(event) => setNeighborhood(event.target.value)}
           className={inputClass(null)}
-        />
+        >
+          <option value="">Not set</option>
+          {neighborhoodOptions(neighborhood).map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
       </Field>
-      <p className="text-xs text-[#5A6B85]">
-        Profile photos are not available yet: the API rejects file uploads. Your avatar stays
-        as it is.
-      </p>
       {error && <Alert tone="error">{error}</Alert>}
       {saved && <Alert tone="success">Profile saved.</Alert>}
       <button type="submit" className={primaryButton()} disabled={saving}>
@@ -205,45 +212,32 @@ function ProfileTab({
   )
 }
 
-// --------------------------------------------------------------------- privacy
+// --------------------------------------------------------------- notifications
 
-function PrivacyTab({ onSaved }: { onSaved: () => Promise<void> }) {
-  const [prefs, setPrefs] = useState({
-    newListings: true,
-    priceDrops: true,
-    messages: true,
-    events: false,
-    community: false,
-  })
+function NotificationsTab({ onSaved }: { onSaved: () => Promise<void> }) {
+  const [prefs, setPrefs] = useState<NotificationChoices>(ALL_NOTIFICATIONS_ON)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    api.auth
-      .me()
-      .then((me: CurrentUser) => {
-        const notifications = (me as CurrentUser & {
-          notificationPreference?: Partial<typeof prefs>
-        }).notificationPreference
-        if (notifications) setPrefs(current => ({ ...current, ...notifications }))
-      })
+    api.notifications
+      .preferences()
+      .then(stored =>
+        setPrefs(
+          Object.fromEntries(
+            NOTIFICATION_CHOICES.map(({ key }) => [key, stored[key]]),
+          ) as NotificationChoices,
+        ),
+      )
       .catch(() => undefined)
   }, [])
-
-  const rows: Array<[keyof typeof prefs, string]> = [
-    ["newListings", "New listings in my interests"],
-    ["priceDrops", "Price drop alerts"],
-    ["messages", "Messages"],
-    ["events", "Community events"],
-    ["community", "Community activity"],
-  ]
 
   async function save() {
     setSaving(true)
     setError(null)
     try {
-      await api.users.updatePrivacy(prefs)
+      await api.notifications.updatePreferences(prefs)
       setSaved(true)
       await onSaved()
     } catch (cause) {
@@ -256,7 +250,7 @@ function PrivacyTab({ onSaved }: { onSaved: () => Promise<void> }) {
   return (
     <div className="space-y-5">
       <ul className="space-y-3">
-        {rows.map(([key, label]) => (
+        {NOTIFICATION_CHOICES.map(({ key, label }) => (
           <li key={key} className="flex items-center justify-between rounded-xl border border-[#D8DED8] bg-white px-4 py-3">
             <label htmlFor={`pref-${key}`} className="text-sm text-[#1B2A4A]">
               {label}

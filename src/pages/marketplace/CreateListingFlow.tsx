@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { api, readStatus } from "../../api/client"
-import type { ApiListing, HousingCreateInput } from "../../api/types"
+import type { HousingCreateInput, JobCreateInput } from "../../api/types"
 import {
   Alert,
   Field,
@@ -10,6 +10,10 @@ import {
   secondaryButton,
 } from "../../components/account-ui"
 import ImageManager from "../../components/listing/ImageManager"
+import NeighborhoodSelect, { useNeighborhoodChoice } from "../../components/NeighborhoodSelect"
+import { HOME_CITY, HOME_STATE } from "../../lib/neighborhoods"
+import { SERVICE_CATEGORIES } from "../../lib/verticals"
+import { CONDITIONS } from "../../lib/view"
 
 /**
  * Which backend contract a category belongs to.
@@ -30,7 +34,7 @@ const DOMAIN_BY_CATEGORY: Record<string, Domain> = {
 
 export const DOMAIN_OPTIONS: Array<{ id: Domain; label: string; description: string }> = [
   { id: "marketplace", label: "General marketplace", description: "Sell an item you no longer need." },
-  { id: "housing", label: "Housing", description: "Rent, lease, or list a property." },
+  { id: "housing", label: "Housing", description: "Rent out or sell a home." },
   { id: "jobs", label: "Jobs", description: "Post a role for local candidates." },
   { id: "services", label: "Services", description: "Offer a local service." },
 ]
@@ -43,11 +47,18 @@ interface CategoryOption {
 
 interface CreateListingFlowProps {
   categories: CategoryOption[]
-  onDone: (listing: ApiListing) => void
+  /** Each domain has its own screen, so the caller needs to know which one. */
+  onDone: (created: { id: string; title: string }, domain: Domain) => void
   onNavigate: (page: string, id?: string) => void
   /** Preserved when the user navigates back from another step. */
   initialCategoryId?: string
+  /** Opens on one of the domains, as linked from "Post a listing". */
+  initialDomain?: string | null
 }
+
+const JOB_TYPES = ["Full-time", "Part-time", "Freelance", "Internship"] as const
+const JOB_LEVELS = ["Entry", "Mid", "Senior", "Executive"]
+const WORKPLACES = ["On-site", "Hybrid", "Remote"] as const
 
 /**
  * One entry point that routes to the right contract per category, so a
@@ -58,20 +69,28 @@ export default function CreateListingFlow({
   onDone,
   onNavigate,
   initialCategoryId,
+  initialDomain,
 }: CreateListingFlowProps) {
-  const [domain, setDomain] = useState<Domain>("marketplace")
+  const [domain, setDomain] = useState<Domain>(
+    DOMAIN_OPTIONS.find(option => option.id === initialDomain)?.id ?? "marketplace",
+  )
   const [categoryId, setCategoryId] = useState(initialCategoryId ?? categories[0]?.id ?? "")
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
   const [price, setPrice] = useState("")
-  const [condition, setCondition] = useState("Good")
-  const [neighborhood, setNeighborhood] = useState("")
+  const [condition, setCondition] = useState("good")
+  const [neighborhood, setNeighborhood] = useNeighborhoodChoice()
   const [housingType, setHousingType] = useState<HousingCreateInput["type"]>("Apartment")
   const [beds, setBeds] = useState("1")
-  const [neighborhoodRequired, setNeighborhoodRequired] = useState("Inman Park")
+  const [baths, setBaths] = useState("1")
+  const [homeFor, setHomeFor] = useState<"rent" | "sale">("rent")
+  const [jobType, setJobType] = useState<JobCreateInput["type"]>("Full-time")
+  const [jobLevel, setJobLevel] = useState("Entry")
+  const [workplace, setWorkplace] = useState<JobCreateInput["remote"]>("On-site")
+  const [salary, setSalary] = useState("")
   const [company, setCompany] = useState("")
   const [businessName, setBusinessName] = useState("")
-  const [serviceCategory, setServiceCategory] = useState("Cleaning")
+  const [serviceCategory, setServiceCategory] = useState<string>(SERVICE_CATEGORIES[0])
   const [availability, setAvailability] = useState("Weekdays")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -100,7 +119,7 @@ export default function CreateListingFlow({
       ...(parsed !== undefined && Number.isFinite(parsed) && parsed >= 0
         ? { priceCents: Math.round(parsed * 100) }
         : {}),
-      ...(neighborhood.trim() ? { neighborhood: neighborhood.trim() } : {}),
+      ...(neighborhood ? { neighborhood, city: HOME_CITY } : {}),
     }
     if (draftId) return api.listings.update(draftId, body)
     return api.listings.saveDraft(body)
@@ -131,26 +150,36 @@ export default function CreateListingFlow({
       setError("Price must be a positive number.")
       return
     }
+    if (domain === "housing" && !neighborhood) {
+      setError("Choose the neighborhood the home is in.")
+      return
+    }
+    // The API needs an amount for these two, and a blank must not become $0.
+    if ((domain === "housing" || domain === "services") && parsedPrice === undefined) {
+      setError(domain === "housing" ? "Add a price." : "Add a starting price.")
+      return
+    }
+    if (domain === "jobs" && !salary.trim()) {
+      setError("Say what the job pays.")
+      return
+    }
     setSubmitting(true)
     try {
       if (domain === "housing") {
-        // Housing requires a neighborhood, so it is enforced here rather than
-        // discovered as a 400 after submit.
-        if (!neighborhoodRequired.trim()) {
-          setError("Housing listings need a neighborhood.")
-          return
-        }
         const created = await api.housing.create({
           title: title.trim(),
           description: description.trim(),
           type: housingType,
-          listingType: "rent",
+          listingType: homeFor,
+          ...(homeFor === "rent" ? { priceUnit: "/mo" } : {}),
           priceCents: Math.round((parsedPrice ?? 0) * 100),
           beds: Number(beds) || 0,
-          baths: 1,
-          neighborhood: neighborhoodRequired.trim()
+          baths: Number(baths) || 0,
+          neighborhood,
+          city: HOME_CITY,
+          state: HOME_STATE,
         })
-        onDone({ id: created.id, title: title.trim() } as ApiListing)
+        onDone({ id: created.id, title: title.trim() }, domain)
         return
       }
       if (domain === "jobs") {
@@ -161,9 +190,14 @@ export default function CreateListingFlow({
         const created = await api.jobs.create({
           title: title.trim(),
           company: company.trim(),
-          description: description.trim()
+          description: description.trim(),
+          type: jobType,
+          level: jobLevel,
+          salary: salary.trim(),
+          location: neighborhood ? `${neighborhood}, ${HOME_CITY}` : HOME_CITY,
+          remote: workplace,
         })
-        onDone({ id: created.id, title: title.trim() } as ApiListing)
+        onDone({ id: created.id, title: title.trim() }, domain)
         return
       }
       if (domain === "services") {
@@ -177,10 +211,10 @@ export default function CreateListingFlow({
           description: description.trim(),
           category: serviceCategory,
           startingPriceCents: Math.round((parsedPrice ?? 0) * 100),
-          location: neighborhoodRequired.trim() || "Atlanta",
-          availability
+          location: neighborhood ? `${neighborhood}, ${HOME_CITY}` : HOME_CITY,
+          availability: availability.trim(),
         })
-        onDone({ id: created.id, title: title.trim() } as ApiListing)
+        onDone({ id: created.id, title: title.trim() }, domain)
         return
       }
 
@@ -190,16 +224,16 @@ export default function CreateListingFlow({
         description: description.trim(),
         ...(parsedPrice !== undefined ? { priceCents: Math.round(parsedPrice * 100) } : {}),
         condition,
-        ...(neighborhood.trim() ? { neighborhood: neighborhood.trim() } : {}),
+        ...(neighborhood ? { neighborhood, city: HOME_CITY } : {}),
       }
       if (draftId) {
         await api.listings.update(draftId, body)
         const published = await api.listings.publish(draftId)
-        onDone(published)
+        onDone(published, domain)
         return
       }
       const created = await api.listings.create(body as never)
-      onDone(created)
+      onDone(created, domain)
     } catch (cause) {
       setError(readStatus(cause, "That listing could not be created."))
     } finally {
@@ -257,20 +291,12 @@ export default function CreateListingFlow({
                 onChange={event => setCondition(event.target.value)}
                 className={inputClass(null)}
               >
-                {["New", "Like New", "Good", "Fair", "For Parts"].map(value => (
+                {CONDITIONS.map(({ value, label }) => (
                   <option key={value} value={value}>
-                    {value}
+                    {label}
                   </option>
                 ))}
               </select>
-            </Field>
-            <Field id="neighborhood" label="Neighborhood" hint="Used for nearby search.">
-              <input
-                id="neighborhood"
-                value={neighborhood}
-                onChange={event => setNeighborhood(event.target.value)}
-                className={inputClass(null)}
-              />
             </Field>
           </>
         )}
@@ -291,13 +317,16 @@ export default function CreateListingFlow({
                 ))}
               </select>
             </Field>
-            <Field id="housingNeighborhood" label="Neighborhood" hint="Required for housing.">
-              <input
-                id="housingNeighborhood"
-                value={neighborhoodRequired}
-                onChange={event => setNeighborhoodRequired(event.target.value)}
+            <Field id="homeFor" label="For rent or sale">
+              <select
+                id="homeFor"
+                value={homeFor}
+                onChange={event => setHomeFor(event.target.value as "rent" | "sale")}
                 className={inputClass(null)}
-              />
+              >
+                <option value="rent">For rent</option>
+                <option value="sale">For sale</option>
+              </select>
             </Field>
             <Field id="beds" label="Bedrooms">
               <input
@@ -310,18 +339,76 @@ export default function CreateListingFlow({
                 className={inputClass(null)}
               />
             </Field>
+            <Field id="baths" label="Bathrooms">
+              <input
+                id="baths"
+                type="number"
+                min={0}
+                max={30}
+                value={baths}
+                onChange={event => setBaths(event.target.value)}
+                className={inputClass(null)}
+              />
+            </Field>
           </>
         )}
 
         {domain === "jobs" && (
-          <Field id="company" label="Company">
-            <input
-              id="company"
-              value={company}
-              onChange={event => setCompany(event.target.value)}
-              className={inputClass(null)}
-            />
-          </Field>
+          <>
+            <Field id="company" label="Company">
+              <input
+                id="company"
+                value={company}
+                onChange={event => setCompany(event.target.value)}
+                className={inputClass(null)}
+              />
+            </Field>
+            <Field id="jobType" label="Job type">
+              <select
+                id="jobType"
+                value={jobType}
+                onChange={event => setJobType(event.target.value as JobCreateInput["type"])}
+                className={inputClass(null)}
+              >
+                {JOB_TYPES.map(value => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </Field>
+            <Field id="jobLevel" label="Experience level">
+              <select
+                id="jobLevel"
+                value={jobLevel}
+                onChange={event => setJobLevel(event.target.value)}
+                className={inputClass(null)}
+              >
+                {JOB_LEVELS.map(value => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </Field>
+            <Field id="workplace" label="Workplace">
+              <select
+                id="workplace"
+                value={workplace}
+                onChange={event => setWorkplace(event.target.value as JobCreateInput["remote"])}
+                className={inputClass(null)}
+              >
+                {WORKPLACES.map(value => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            </Field>
+            <Field id="salary" label="Pay" hint="For example $18/hr or $55,000 a year.">
+              <input
+                id="salary"
+                value={salary}
+                maxLength={40}
+                onChange={event => setSalary(event.target.value)}
+                className={inputClass(null)}
+              />
+            </Field>
+          </>
         )}
 
         {domain === "services" && (
@@ -341,7 +428,7 @@ export default function CreateListingFlow({
                 onChange={event => setServiceCategory(event.target.value)}
                 className={inputClass(null)}
               >
-                {["Cleaning", "Moving", "Tutoring", "Handyman", "Other"].map(value => (
+                {SERVICE_CATEGORIES.map(value => (
                   <option key={value} value={value}>
                     {value}
                   </option>
@@ -358,6 +445,19 @@ export default function CreateListingFlow({
             </Field>
           </>
         )}
+
+        <Field
+          id="neighborhood"
+          label="Neighborhood"
+          hint={domain === "housing" ? "Required for housing." : "Shown on your post. Never your address."}
+        >
+          <NeighborhoodSelect
+            id="neighborhood"
+            value={neighborhood}
+            onChange={setNeighborhood}
+            className={inputClass(null)}
+          />
+        </Field>
 
         <Field id="title" label="Title" error={error && title.trim().length < 3 ? error : null}>
           <input
@@ -378,18 +478,23 @@ export default function CreateListingFlow({
             className={inputClass(null)}
           />
         </Field>
-        <Field
-          id="price"
-          label={domain === "services" ? "Starting price" : "Price"}
-        >
-          <input
+        {domain !== "jobs" && (
+          <Field
             id="price"
-            inputMode="decimal"
-            value={price}
-            onChange={event => setPrice(event.target.value)}
-            className={inputClass(null)}
-          />
-        </Field>
+            label={
+              domain === "services" ? "Starting price" : domain === "housing" && homeFor === "rent" ? "Monthly rent" : "Price"
+            }
+            hint={domain === "marketplace" ? "Enter 0 to give it away. Leave it blank to be asked." : undefined}
+          >
+            <input
+              id="price"
+              inputMode="decimal"
+              value={price}
+              onChange={event => setPrice(event.target.value)}
+              className={inputClass(null)}
+            />
+          </Field>
+        )}
 
         {domain === "marketplace" && (
           <div className="space-y-2">

@@ -16,6 +16,11 @@ import {
   ScreenTitle,
   secondaryButton,
 } from "../../components/account-ui"
+import CounterForm from "../../components/offers/CounterForm"
+import CounterHistory from "../../components/offers/CounterHistory"
+import { acceptLabel, isOpenOffer, theirTerms } from "../../lib/offers"
+import { HOME_CITY } from "../../lib/neighborhoods"
+import { personName } from "../../lib/view"
 import { StatusPill, formatBudget } from "./RequestFeed"
 
 interface RequestDetailProps {
@@ -40,6 +45,7 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
   const [offerMessage, setOfferMessage] = useState("")
   const [offerAmount, setOfferAmount] = useState("")
   const [offerError, setOfferError] = useState<string | null>(null)
+  const [countering, setCountering] = useState<string | null>(null)
   const [compare, setCompare] = useState<string[]>([])
   const [conversations, setConversations] = useState<Map<string, string>>(new Map())
 
@@ -141,7 +147,8 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
     setNotice("")
     try {
       if (action === "accept") {
-        await api.requests.acceptOffer(requestId, offer.id)
+        const terms = theirTerms(offer, viewerId ?? "", request?.requester?.id ?? "")
+        await api.requests.acceptOffer(requestId, offer.id, terms?.amountCents ?? null)
         setNotice("Offer accepted. Open the conversation to arrange the exchange.")
       } else {
         await api.requests.rejectOffer(requestId, offer.id)
@@ -150,6 +157,8 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
       setCompare([])
       await load()
     } catch (cause) {
+      // The other person may have moved first, so show where things stand.
+      await load()
       setError(readStatus(cause, "That offer could not be updated."))
     } finally {
       setBusy(false)
@@ -178,6 +187,7 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
 
   const owner = viewerId && request.requester?.id === viewerId
   const status = request.status ?? "PUBLISHED"
+  const requesterId = request.requester?.id ?? ""
   const canOffer = status === "PUBLISHED" && !owner && viewerId
 
   return (
@@ -290,7 +300,7 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="font-semibold text-[#1B2A4A]">{match.listing.title}</p>
-                      <p className="text-xs text-[#5A6B85]">{match.listing.neighborhood ?? "Nearby"}</p>
+                      <p className="text-xs text-[#5A6B85]">{match.listing.neighborhood ?? HOME_CITY}</p>
                     </div>
                     <span className="rounded-full bg-[#EEF6F1] px-2.5 py-1 text-xs font-semibold text-[#1E4A36]">
                       {match.score}% match
@@ -358,7 +368,10 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
             {owner ? `Offers received (${offers.length})` : "Your offer"}
           </h2>
           <ul className="space-y-3">
-            {offers.map(offer => (
+            {offers.map(offer => {
+              const open = isOpenOffer(offer.status)
+              const terms = viewerId ? theirTerms(offer, viewerId, requesterId) : null
+              return (
               <li key={offer.id} className="rounded-2xl border border-[#E8E6DF] bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
@@ -379,6 +392,11 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                   </span>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm text-[#1B2A4A]">{offer.message}</p>
+                <CounterHistory
+                  counters={offer.counterOffers}
+                  viewerId={viewerId ?? ""}
+                  otherName={personName(owner ? offer.offerer : request.requester, "Your neighbor")}
+                />
                 {offer.status === "ACCEPTED" && conversations.has(offer.id) && (
                   <button
                     type="button"
@@ -388,7 +406,7 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                     Open conversation
                   </button>
                 )}
-                {owner && (offer.status === "PENDING" || offer.status === "COUNTERED") && (
+                {owner && open && (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <label className="flex items-center gap-1.5 text-xs text-[#5A6B85]">
                       <input
@@ -405,12 +423,21 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                       />
                       Compare
                     </label>
-                    <Action label="Accept" disabled={busy} onClick={() => decide(offer, "accept")} />
+                    {terms && (
+                      <Action label={acceptLabel(terms)} disabled={busy} onClick={() => decide(offer, "accept")} />
+                    )}
+                    <Action label="Counter" disabled={busy} onClick={() => setCountering(offer.id)} />
                     <Action label="Decline" disabled={busy} onClick={() => decide(offer, "reject")} />
                   </div>
                 )}
-                {!owner && (offer.status === "PENDING" || offer.status === "COUNTERED") && (
-                  <div className="mt-3">
+                {!owner && open && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {terms && (
+                      <Action label={acceptLabel(terms)} disabled={busy} onClick={() => decide(offer, "accept")} />
+                    )}
+                    {terms && (
+                      <Action label="Counter" disabled={busy} onClick={() => setCountering(offer.id)} />
+                    )}
                     <Action
                       label="Withdraw offer"
                       danger
@@ -429,8 +456,22 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                     />
                   </div>
                 )}
+                {open && countering === offer.id && (
+                  <div className="mt-3">
+                    <CounterForm
+                      offerId={offer.id}
+                      onCancel={() => setCountering(null)}
+                      onSent={() => {
+                        setCountering(null)
+                        setNotice("Counteroffer sent.")
+                        void load()
+                      }}
+                    />
+                  </div>
+                )}
               </li>
-            ))}
+              )
+            })}
           </ul>
 
           {owner && compare.length > 1 && (
@@ -444,8 +485,12 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                   if (!offer) return null
                   return (
                     <li key={id}>
-                      {offer.amountCents != null ? `$${(offer.amountCents / 100).toFixed(2)}` : "Open"} —{" "}
-                      {offer.message.slice(0, 60)}
+                      {(() => {
+                        const terms = theirTerms(offer, viewerId ?? "", requesterId)
+                        const amount = terms ? terms.amountCents : offer.amountCents
+                        return amount != null ? `$${(amount / 100).toFixed(2)}` : "Open"
+                      })()}
+                      : {(theirTerms(offer, viewerId ?? "", requesterId)?.message ?? offer.message).slice(0, 60)}
                     </li>
                   )
                 })}

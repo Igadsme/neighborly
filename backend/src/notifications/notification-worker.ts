@@ -235,12 +235,15 @@ export class NotificationWorker implements OnModuleDestroy {
           }
         ].filter(intent => intent.userId)
 
-      case DOMAIN_EVENTS.offerAccepted:
+      case DOMAIN_EVENTS.offerAccepted: {
+        // Either side can accept the other's latest terms, so the news goes to
+        // whoever did not press the button.
+        const byOfferer = Boolean(actorId) && actorId === payload.offererId
         return [
           {
-            userId: String(payload.offererId ?? ''),
+            userId: String((byOfferer ? payload.requesterId : payload.offererId) ?? ''),
             type: 'offer_accepted',
-            title: 'Your offer was accepted',
+            title: byOfferer ? 'Your counteroffer was accepted' : 'Your offer was accepted',
             body: 'The conversation and transaction are ready.',
             link: payload.conversationId
               ? `/messages/${payload.conversationId}`
@@ -248,6 +251,7 @@ export class NotificationWorker implements OnModuleDestroy {
             dedupe: [eventId]
           }
         ].filter(intent => intent.userId)
+      }
 
       case DOMAIN_EVENTS.offerRejected:
         return [
@@ -260,16 +264,22 @@ export class NotificationWorker implements OnModuleDestroy {
           }
         ].filter(intent => intent.userId)
 
-      case DOMAIN_EVENTS.offerUpdated:
+      case DOMAIN_EVENTS.offerUpdated: {
+        const countered = payload.status === 'COUNTERED'
+        const recipient =
+          countered && actorId === payload.requesterId ? payload.offererId : payload.requesterId
         return [
           {
-            userId: String(payload.requesterId ?? ''),
+            userId: String(recipient ?? ''),
             type: 'offer_updated',
-            title: 'An offer you received was updated',
+            title: countered
+              ? `New counteroffer on "${payload.requestTitle ?? 'a request'}"`
+              : 'An offer you received was updated',
             link: `/requests/${payload.requestId}/offers`,
             dedupe: [eventId]
           }
         ].filter(intent => intent.userId && intent.userId !== actorId)
+      }
 
       case DOMAIN_EVENTS.requestFulfilled:
         return [

@@ -125,11 +125,24 @@ The Create Listing `<select>` uses a shorter hardcoded name list and resolves `c
 }
 ```
 
-`title` is `@MinLength(3)` and `@MaxLength(140)`. `description` is `@MinLength(10)`. The same body is used for `POST /listings/drafts`. No new Prisma migration: `ListingStatus.DRAFT` already exists in `0001_init`. The Create Listing page sends category, title, description, `priceCents` when the dollar field is filled, condition, pickup, and delivery. It does not send photos, tags, shipping, neighborhood, city, or coordinates. The AI Review step stays on screen and does not call a model.
+`title` is `@MinLength(3)` and `@MaxLength(140)`. `description` is `@MinLength(10)`. The same body is used for `POST /listings/drafts`. No new Prisma migration: `ListingStatus.DRAFT` already exists in `0001_init`. The Create Listing page sends category, title, description, `priceCents` when the dollar field is filled, condition, pickup, and delivery. It does not send coordinates. The API stores the center of the neighborhood instead ([MILESTONE_16_COMPLETE_MODULES.md](./MILESTONE_16_COMPLETE_MODULES.md)). `GET /neighborhoods` (no auth) returns the launch neighborhoods with those centers, for radius search.
 
-Listing detail uses the routes above. It does not add endpoints. For a UUID id, the page calls `GET /listings/:id` and does not fill the main body from `src/data` fixtures. Similar cards call `GET /listings` with `categoryId` when the listing has one (`limit` 8). If that category has no other published row, the client calls `GET /listings?limit=8` and drops the current id. The seller block uses the public seller card on the listing (`id`, display name or first name, neighborhood). It does not render email, `passwordHash`, last name, or coordinates. `POST /listings/:id/favorite` still toggles save for a signed-in caller. A 401 on that toggle shows "Sign in to continue." There is no mark-sold, promote, or archive control on this screen, so `PATCH /listings/:id` and `DELETE /listings/:id` are not called from it. Negotiate, reserve, report, and share stay on the painted controls and do not call the API. The "Fast replies" badge stays painted. It is not a response-time field.
+Listing detail uses the routes above. It does not add endpoints. For a UUID id, the page calls `GET /listings/:id` and does not fill the main body from `src/data` fixtures. Similar cards call `GET /listings` with `categoryId` when the listing has one (`limit` 8). If that category has no other published row, the client calls `GET /listings?limit=8` and drops the current id. The seller block uses the public seller card on the listing (`id`, display name or first name, neighborhood). It does not render email, `passwordHash`, last name, or coordinates. `POST /listings/:id/favorite` still toggles save for a signed-in caller. A 401 on that toggle shows "Sign in to continue." Make an offer and Reserve use the listing offer routes below.
 
-Not implemented on this module: condition/price/distance/verified/free/delivery query params, image presign, price-drop feed, saved-search alerts.
+Not implemented on this module: image presign and a price-drop feed.
+
+### Listing offers
+
+All guarded. Only the buyer and the seller can see or act on an offer. A listing with an accepted offer has `status: "RESERVED"`.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| `GET` | `/listing-offers` | The caller's offers, as buyer and as seller. |
+| `GET` | `/listings/:id/offers` | The seller sees every offer on the listing. A buyer sees their own. |
+| `POST` | `/listings/:id/offers` | Body `{ "amountCents"?, "message"? }`. `amountCents` is required when the listing has a price. Not on your own listing, and not on an item for lending. |
+| `POST` | `/listing-offers/:id/counter` | Body `{ "amountCents", "message"? }`. |
+| `POST` | `/listing-offers/:id/accept` | Body `{ "amountCents"? }`, the price the caller saw. A different current price is 409. Only the person who did not name that price. Reserves the listing and creates one conversation and one `ACCEPTED` transaction. |
+| `POST` | `/listing-offers/:id/close` | The buyer withdraws, or the seller declines. |
 
 Map pins are not a new route and not a radius query. `GET /listings` still omits `latitude` and `longitude`. The Map screen loads up to 100 published listings and places each pin on a painted neighborhood centroid. Unknown neighborhood names use a coarse hash of the public neighborhood and city strings. The small offset comes from the listing id. Profile coordinates are not read. The "Within 5 miles of Inman Park" line and the safe-spot markers stay painted. "Search area" keeps listings whose neighborhood matches a painted label. Category chips and the search box filter that list in the browser. "Sort: Closest first" orders by distance to the Inman Park label on that painted map. "Sort: Most popular" keeps newest-first, because no popularity field exists.
 
@@ -143,7 +156,7 @@ Map pins are not a new route and not a radius query. `GET /listings` still omits
 | `POST` | `/requests` | Yes | Creates `PUBLISHED`. Ignores any attempt to save `DRAFT` because status is hardcoded. |
 | `POST` | `/requests/:id/offers` | Yes | Offer on a published request. Offerer cannot be the requester (400). Optional `listingIds` must all be the offerer's published listings (403 otherwise). |
 | `POST` | `/requests/offers/:id/counter` | Yes | Requester or offerer only, and only while status is `PENDING` or `COUNTERED`. Sets the offer to `COUNTERED` and inserts a counter row. The handler returns the Prisma transaction array `[offer, counterOffer]`. |
-| `POST` | `/requests/:id/offers/:offerId/accept` | Yes | Requester only, and only while the offer is `PENDING` or `COUNTERED`. Sets `ACCEPTED`. Creates one conversation (requester and offerer), one transaction linked by `offerId` (`status: ACCEPTED`, roles `REQUESTER` and `OFFERER`), and the first milestone (`toStatus: ACCEPTED`). |
+| `POST` | `/requests/:id/offers/:offerId/accept` | Yes | Only while the offer is `PENDING` or `COUNTERED`. The requester accepts the offer or the offerer's latest counter; the offerer accepts the requester's latest counter; nobody accepts their own. Optional body `expectedAmountCents`: a different current amount answers 409. Stores the agreed amount and sets `ACCEPTED`. Creates one conversation (requester and offerer), one transaction linked by `offerId` (`status: ACCEPTED`, roles `REQUESTER` and `OFFERER`), and the first milestone (`toStatus: ACCEPTED`). |
 | `POST` | `/requests/:id/offers/:offerId/reject` | Yes | Requester only, same negotiable statuses. Sets `REJECTED`. Does not create a conversation or transaction. |
 
 The public requester card is `id` plus profile `displayName`, `firstName`, `neighborhood`, and `city`. It does not include `passwordHash`, `email`, coordinates, account status, or verification flags. The same card is used for the offerer on `GET /requests/:id`.
@@ -238,11 +251,13 @@ Guarded. Caller must be a `TransactionParticipant`, except staff resolving a dis
 | Method | Path | Behavior |
 | --- | --- | --- |
 | `GET` | `/transactions` | Includes participants with their public card, milestones (asc), appointments, `offer` (`id`, `amountCents`, `message`, `status`, `offererId`, `request` with `id` and `title`), and `reviewedByMe`. It does not include review text. Each participant may include `completionConfirmedAt` (null until that person confirms completion). |
-| `PATCH` | `/transactions/:id/status` | Body: `{ "status": "<TransactionStatus>" }`. With `SCHEDULED`, optional `startsAt` (future ISO 8601) and `locationNote` (max 300) create the `Appointment`. With `DISPUTED`, optional `note` (max 1500) goes to the staff report queue. Details sent with any other status are 400. Each change notifies the other participant. Illegal edges are 400 `Invalid transaction transition: FROM -> TO`. A legal edge other than the two below updates the row and inserts `TransactionMilestone`. |
+| `PATCH` | `/transactions/:id/status` | Body: `{ "status": "<TransactionStatus>" }`. With `SCHEDULED`, optional `startsAt` (future ISO 8601) and `locationNote` (max 300) create the `Appointment`. With `DISPUTED`, optional `note` (max 1500) is read by staff only. From staff closing a dispute, `note` is read by both participants. Details sent with any other status are 400. Each change notifies the other participant. Illegal edges are 400 `Invalid transaction transition: FROM -> TO`. A legal edge other than the two below updates the row and inserts `TransactionMilestone`. |
+| `PATCH` | `/transactions/:id/appointment` | Body `{ "startsAt", "locationNote"? }`. Either participant, only while `SCHEDULED`. Adds a new `Appointment` and keeps the earlier one. Notifies the other participant. |
+| `GET` | `/transactions/disputes` | Staff only. Every `DISPUTED` exchange with its participants, meetup, the status it had before, and the reason given. |
 
-**Completion is two-sided (BL-003).** `IN_PROGRESS` → `COMPLETED` does not finish on one call. The first participant's `PATCH` with `{ "status": "COMPLETED" }` returns **200** with `status` still `IN_PROGRESS`, `awaitingConfirmation: true`, and `completionConfirmedBy` (user ids who have confirmed). The other participant sends the same body. When every participant has confirmed, the response `status` is `COMPLETED` and one milestone is written. A single participant cannot complete the exchange. `POST /reviews` still requires `status === COMPLETED`, so a one-sided confirm cannot create a review (400 `You can review once the exchange is complete`).
+Completion is two-sided (BL-003).** `IN_PROGRESS` → `COMPLETED` does not finish on one call. The first participant's `PATCH` with `{ "status": "COMPLETED" }` returns **200** with `status` still `IN_PROGRESS`, `awaitingConfirmation: true`, and `completionConfirmedBy` (user ids who have confirmed). The other participant sends the same body. When every participant has confirmed, the response `status` is `COMPLETED` and one milestone is written. A single participant cannot complete the exchange. `POST /reviews` still requires `status === COMPLETED`, so a one-sided confirm cannot create a review (400 `You can review once the exchange is complete`).
 
-**Disputes are staff-only.** A participant cannot move `DISPUTED` to `COMPLETED`, `REFUNDED`, or `CANCELLED` (403 `Only staff can take that action`). Staff — any `StaffRoleAssignment`, the same gate as borrow dispute review — may send that `PATCH` even when they are not a participant. The body stays `{ "status": "REFUNDED" }` (or `COMPLETED` or `CANCELLED`).
+**Disputes are staff-only.** A participant cannot move `DISPUTED` to `COMPLETED`, `REFUNDED`, or `CANCELLED` (403 `Only staff can take that action`). Staff (any `StaffRoleAssignment`, the same gate as borrow dispute review) may send that `PATCH`, unless they are a participant. The body stays `{ "status": "REFUNDED" }` (or `COMPLETED` or `CANCELLED`).
 
 Frontend follow-up: do not treat HTTP 200 from `api.transactions.transition(id, "COMPLETED")` as finished. Branch on `status === "COMPLETED"` versus `awaitingConfirmation === true`. Do not offer dispute resolution to participants. `ExchangePanel` in Messages does this, and prompts for a review when `COMPLETED` and `reviewedByMe` is false.
 
@@ -283,7 +298,7 @@ The Profile reviews tab reads `GET /users/:id/reviews` (public, see Users). Dash
 
 These four modules persist the screens in `src/pages/Housing.tsx`, `Jobs.tsx`, `Services.tsx`, and `Community.tsx`. Those pages call the routes through `src/api/client.ts`.
 
-Public list and get responses use the same public card as listings (`id` plus profile `displayName`, `firstName`, `neighborhood`, `city`). They do not include `passwordHash`, `email`, `lastName`, profile coordinates, or the row's `latitude` / `longitude`. Coordinates are write-only: create and update accept them, and no read returns them.
+Public list and get responses use the same public card as listings (`id` plus profile `displayName`, `firstName`, `neighborhood`, `city`). They do not include `passwordHash`, `email`, `lastName`, profile coordinates, or the row's `latitude` / `longitude`. Coordinates are write-only: create and update accept them and round them to two decimals, and no read returns them. When they are left out, the API uses the center of the named neighborhood.
 
 Money is integer cents (`priceCents`, `startingPriceCents`). The Housing and Services screens show dollars; divide cents by 100 when wiring. Job `salary` stays the display string from the screen (`$110k–$145k`, `$16–$19/hr`) because it is a range, not one amount.
 
@@ -363,6 +378,7 @@ Pagination matches listings: `limit` (1–100, default 24) and `offset` (default
 | `DELETE` | `/jobs/:id` | Yes | Owner only. `{ id, status: "ARCHIVED" }`. |
 | `POST` | `/jobs/:id/apply` | Yes | Body `{ "message"?: string }`. One application per person. Repeating returns the existing row. The employer cannot apply (400 `"You cannot apply to your own job"`). The applicant card is the public card. |
 | `GET` | `/jobs/applications` | Yes | Caller's applications, with the public job. |
+| `GET` | `/jobs/mine` | Yes | The caller's own postings, each with its applicants. |
 | `GET` | `/jobs/:id/applications` | Yes | Owner only. Applicant public cards and messages. No email. |
 | `POST` | `/jobs/:id/save` | Yes | Toggle. `{ saved: true \| false }`. |
 | `GET` | `/jobs/saved` | Yes | Caller's saved jobs, newest save first. |
@@ -380,8 +396,10 @@ Pagination matches listings: `limit` (1–100, default 24) and `offset` (default
 | `DELETE` | `/services/:id` | Yes | Owner only. `{ id, status: "ARCHIVED" }`. |
 | `POST` | `/services/:id/quotes` | Yes | Quote request. The provider cannot quote their own service (400). The response includes the address the caller just sent. |
 | `GET` | `/services/quotes/mine` | Yes | Caller's quotes, including their own address and the public service. |
+| `GET` | `/services/mine` | Yes | The caller's own services, each with its quote requests. |
 | `GET` | `/services/:id/quotes` | Yes | Provider only (403 otherwise). Requester public card. `address` is omitted while `status` is `PENDING`. |
-| `POST` | `/services/quotes/:id/accept` | Yes | Provider only. Sets `ACCEPTED`. The response then includes `address`. |
+| `POST` | `/services/quotes/:id/accept` | Yes | Provider only. Optional body `{ "priceCents" }`. Sets `ACCEPTED`. The response then includes `address`. |
+| `POST` | `/services/quotes/:id/decline` | Yes | Provider only. Sets `DECLINED`. `address` stays hidden. |
 
 `category` is one of `Cleaning`, `Moving`, `Tutoring`, `Repair`, `Photography`, `Lawn Care`, `Tech Help`, `Fitness`, `Design`, `Cooking`.
 
@@ -399,9 +417,10 @@ Pagination matches listings: `limit` (1–100, default 24) and `offset` (default
 | `POST` | `/community/posts/:id/reactions` | Yes | Body `{ "emoji": "👍" \| "❤️" \| "😮" }`. One reaction per person. The same emoji again removes it. Returns the post. |
 | `GET` | `/community/posts/:id/comments` | No | Comments oldest first. Author public card. |
 | `POST` | `/community/posts/:id/comments` | Yes | Body `{ "body": "min length 1" }`. |
-| `GET` | `/community/events` | No | Published events, oldest `createdAt` first (seed order matches the Events tab). `attending` is the RSVP count. |
+| `GET` | `/community/events` | No | Published events, soonest `startsAt` first. An event drops off a day after it starts. Events with only a text date come last. `attending` is the RSVP count. |
+| `GET` | `/community/events/attending` | Yes | Events the caller has RSVP'd to. |
 | `GET` | `/community/events/:id` | No | One event. |
-| `POST` | `/community/events` | Yes | `title`, `neighborhood`, `dateLabel`, `timeLabel`. Optional `description`, `city`, `imageKey`. |
+| `POST` | `/community/events` | Yes | `title`, `neighborhood`, `dateLabel`, `timeLabel`. Optional `startsAt` (future ISO 8601), `description`, `city`, `imageKey`. |
 | `PATCH` | `/community/events/:id` | Yes | Organizer only. |
 | `DELETE` | `/community/events/:id` | Yes | Organizer only. |
 | `POST` | `/community/events/:id/rsvp` | Yes | Toggle. `{ attending, attendingCount }`. |
@@ -416,6 +435,15 @@ Pagination matches listings: `limit` (1–100, default 24) and `offset` (default
 | `PATCH` | `/community/giveaways/:id` | Yes | Author only. |
 | `DELETE` | `/community/giveaways/:id` | Yes | Author only. |
 | `POST` | `/community/giveaways/:id/claim` | Yes | First caller sets `claimed`. `{ claimed: true, giveaway }`. A second person is 409 `"This giveaway has already been claimed"`. The same person claiming again is `{ claimed: true, giveaway }`. |
+
+### Borrow disputes
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| `GET` | `/borrow/disputes/staff` | Staff only. Open disputes with the item, both people and the evidence. |
+| `POST` | `/borrow/disputes/:disputeId/review` | Staff only, not a participant. `RESOLVED` returns the borrowing to the step it stopped at. `CLOSED` cancels it and frees the dates. Both need a written resolution. |
+
+The other Borrow routes are in [MILESTONE_7_NEIGHBORLY_BORROW.md](./MILESTONE_7_NEIGHBORLY_BORROW.md).
 
 ### Safety
 
@@ -482,7 +510,6 @@ These routes are the remainder of the v1 contract. They are not implemented. Pat
 
 ### Transactions, reviews, safety
 
-- Rescheduling: a meetup is set once, with `PATCH /transactions/:id/status`. There is no route to change it.
 - One review per author per transaction (constraint still target). `POST /reviews` and `GET /users/:id/reviews` are implemented. Dashboard does not yet hide a prompt when that list already contains the author's review.
 - A notification list and notification mark-read. Conversation read state is already `PATCH /conversations/:id/read`. The nav message badge reads `GET /conversations` and does not add `GET /notifications`. Reports, blocks, and moderation actions are implemented under Safety.
 
@@ -498,8 +525,8 @@ These routes are the remainder of the v1 contract. They are not implemented. Pat
 2. `POST /listings` or `POST /requests` publishes immediately.
 3. Another user `POST /requests/:id/offers`.
 4. Either party `POST /requests/offers/:id/counter` while the offer is `PENDING` or `COUNTERED`.
-5. The requester `POST /requests/:id/offers/:offerId/accept` (or `reject`). Accept opens one conversation and one `ACCEPTED` transaction.
+5. The person who did not speak last sends `POST /requests/:id/offers/:offerId/accept`; the requester may `reject` instead. Accept opens one conversation and one `ACCEPTED` transaction.
 6. A participant `PATCH /transactions/:id/status` along the legal edges until `IN_PROGRESS`. Both participants then `PATCH` `{ "status": "COMPLETED" }`. The exchange is `COMPLETED` only after the second confirm. Staff, not either participant, resolve a `DISPUTED` row.
 7. A participant `POST /reviews` for that completed transaction. A one-sided completion confirm is not enough.
 
-Scheduling an appointment is still target. The screens for this sequence already exist (`docs/UX_REQUEST_FLOW_STATES.md`).
+A listing follows the same path from step 3, through `POST /listings/:id/offers`. The screens for this sequence already exist (`docs/UX_REQUEST_FLOW_STATES.md`).

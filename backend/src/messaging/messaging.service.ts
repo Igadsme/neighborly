@@ -94,18 +94,19 @@ export class MessagingService {
       .slice(0, limit)
       .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
 
-    const viewer = await this.prisma.conversationParticipant.findUnique({
-      where: { conversationId_userId: { conversationId, userId } },
-      select: { lastReadAt: true }
+    // A receipt says the person a message was sent to has seen it: the other
+    // participant for the caller's own messages, the caller for the rest.
+    const participants = await this.prisma.conversationParticipant.findMany({
+      where: { conversationId },
+      select: { userId: true, lastReadAt: true }
     })
-    const lastReadAt = viewer?.lastReadAt ?? null
+    const mine = participants.find(row => row.userId === userId)?.lastReadAt ?? null
+    const theirs = participants.find(row => row.userId !== userId)?.lastReadAt ?? null
 
-    return page.map(row => ({
-      ...redactMessage(row),
-      // A read receipt for the caller's own view: the viewer has seen this
-      // message. It is the caller's own state, never another member's.
-      readAt: lastReadAt && row.createdAt <= lastReadAt ? lastReadAt : null
-    }))
+    return page.map(row => {
+      const seen = row.senderId === userId ? theirs : mine
+      return { ...redactMessage(row), readAt: seen && row.createdAt <= seen ? seen : null }
+    })
   }
 
   /** Whether the newest page left older messages behind. */

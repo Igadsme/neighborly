@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Card, StatCard, Badge, Button, Icon, SectionHeader, TabBar, EmptyState, LoadState } from '../components/ui'
+import CounterForm from '../components/offers/CounterForm'
 import { api, readError, readStatus } from '../api/client'
+import { acceptLabel, isViewersTurn, theirTerms } from '../lib/offers'
 import type { ApiConversation, ApiTransaction, PublicProfile } from '../api/types'
 import { activityItems, unreadConversations, type ActivityItem } from '../lib/activity'
 import {
@@ -19,7 +21,7 @@ import {
 import type { Listing } from '../data'
 import { MyListingOffers } from './marketplace/ListingOffers'
 
-type Page = 'create' | 'listing' | 'messages'
+type Page = 'create' | 'listing' | 'messages' | 'request-create' | 'request-detail' | 'my-listings'
 
 interface DashboardProps {
   onNavigate: (p: Page, id?: string) => void
@@ -47,6 +49,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const [offersLoading, setOffersLoading] = useState(true)
   const [offersError, setOffersError] = useState('')
   const [cardErrors, setCardErrors] = useState<Record<string, string>>({})
+  const [counteringId, setCounteringId] = useState<string | null>(null)
   const [actingId, setActingId] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [skippedReviews, setSkippedReviews] = useState<string[]>([])
@@ -99,9 +102,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     }
   }, [reloadKey])
 
-  const pendingOffers = offerRows.filter(
-    (offer) => offer.status === 'PENDING' && offer.requester.id === userId,
-  )
+  const pendingOffers = offerRows.filter((offer) => isViewersTurn(offer, userId, offer.requester.id))
   const filteredOffers = offerRows.filter((offer) => matchesOfferChip(offer, offerChip, userId))
 
   const reviewPrompts: ReviewPrompt[] = transactions
@@ -130,11 +131,14 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     setCardErrors((prev) => ({ ...prev, [offerId]: message }))
   }
 
-  const runOfferAction = async (offer: OfferRow, action: 'accept' | 'reject') => {
+  const runOfferAction = async (offer: OfferRow, action: 'accept' | 'decline') => {
     setActingId(offer.offerId)
     setOfferError(offer.offerId, '')
     try {
-      if (action === 'accept') await api.requests.acceptOffer(offer.requestId, offer.offerId)
+      if (action === 'accept') {
+        const terms = theirTerms(offer, userId, offer.requester.id)
+        await api.requests.acceptOffer(offer.requestId, offer.offerId, terms?.amountCents ?? null)
+      } else if (offer.offerer.id === userId) await api.requests.withdrawOffer(offer.offerId)
       else await api.requests.rejectOffer(offer.requestId, offer.offerId)
       setReloadKey((key) => key + 1)
     } catch (cause: unknown) {
@@ -142,12 +146,6 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     } finally {
       setActingId(null)
     }
-  }
-
-  const counterFromDashboard = (offer: OfferRow) => {
-    const conversationId = transactions.find((tx) => tx.offerId === offer.offerId)?.conversationId
-    if (conversationId) onNavigate('messages', conversationId)
-    else setOfferError(offer.offerId, "Open Messages isn't available for this offer yet.")
   }
 
   const openReview = (prompt: ReviewPrompt) => {
@@ -189,6 +187,11 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       setSubmittingReview(false)
     }
   }
+
+  // A draft or paused listing has no public page, so it opens where its owner
+  // can manage it instead.
+  const isPublic = (id: string) => listingStatus[id] === 'PUBLISHED' || listingStatus[id] === 'SOLD'
+  const openListing = (id: string) => (isPublic(id) ? onNavigate('listing', id) : onNavigate('my-listings'))
 
   const noteListing = (id: string, message: string) => {
     setListingNotes((prev) => ({ ...prev, [id]: message }))
@@ -275,13 +278,13 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-              <StatCard label="Active Listings" value={offersLoading ? '…' : String(myListings.length)} sub="Published" icon={<Icon name="tag" size={18} />} color="green" />
-              <StatCard label="Total Views" value="—" sub="Not tracked yet" icon={<Icon name="eye" size={18} />} color="blue" />
+              <StatCard label="Active Listings" value={offersLoading ? '…' : String(Object.values(listingStatus).filter((status) => status === 'PUBLISHED').length)} sub="Published" icon={<Icon name="tag" size={18} />} color="green" />
+              <StatCard label="Offers to answer" value={offersLoading ? '…' : String(pendingOffers.length)} sub="Waiting for your reply" icon={<Icon name="dollar" size={18} />} color="blue" />
               <StatCard label="Messages" value={offersLoading ? '…' : String(conversations.length)} sub={offersLoading ? 'In your inbox' : `${unreadConversations(conversations, userId)} unread`} icon={<Icon name="message" size={18} />} color="coral" />
-              <StatCard label="Earned" value="—" sub="Payments are not connected" icon={<Icon name="dollar" size={18} />} color="amber" />
+              <StatCard label="Exchanges" value={offersLoading ? '…' : String(completedExchanges)} sub="Completed" icon={<Icon name="check" size={18} />} color="amber" />
             </div>
 
-            <SectionHeader title="Pending offers" subtitle="Respond within 24 hours to keep your response rate high" />
+            <SectionHeader title="Pending offers" subtitle="Offers and counteroffers waiting for your answer" />
             <div className="space-y-3 mb-8">
               {offersLoading ? (
                 <div className="bg-white rounded-2xl border border-[#E8E6DF] p-8 text-center text-sm text-[#5C6E8A]">Loading offers…</div>
@@ -289,42 +292,57 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                 <div className="bg-[#FFF5F2] border border-[#E8694A]/20 rounded-2xl p-5 text-sm text-[#C4512D]">
                   Offers could not be loaded. {offersError}
                 </div>
-              ) : offerRows.length === 0 ? (
+              ) : pendingOffers.length === 0 ? (
                 <EmptyState
-                  title="No offers yet"
+                  title={offerRows.length === 0 ? 'No offers yet' : 'Nothing to answer'}
                   description="When neighbors respond to a request you posted, their offers will show up here."
-                  action={() => onNavigate('create')}
+                  action={() => onNavigate('request-create')}
                   actionLabel="Post a request"
                   icon={<Icon name="dollar" size={24} />}
                 />
               ) : (
-                pendingOffers.map((offer) => (
+                pendingOffers.map((offer) => {
+                  const terms = theirTerms(offer, userId, offer.requester.id)
+                  const received = offer.requester.id === userId
+                  if (!terms) return null
+                  return (
                   <Card key={offer.offerId} className="flex flex-col gap-3">
                     <div className="flex items-center gap-4">
                       {offerThumb(offer)}
                       <div className="flex-1 min-w-0">
                         <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1">{offer.requestTitle}</p>
                         <p className="text-xs text-[#5C6E8A]">
-                          {firstName(offer.offerer)} offered{' '}
-                          {offer.amountCents == null ? (
-                            offer.message
+                          {firstName(received ? offer.offerer : offer.requester)} {terms.countered ? 'countered' : 'offered'}{' '}
+                          {terms.amountCents == null ? (
+                            terms.message
                           ) : (
-                            <strong className="text-[#1B2A4A]">${dollars(offer.amountCents)}</strong>
+                            <strong className="text-[#1B2A4A]">${dollars(terms.amountCents)}</strong>
                           )}
-                          {offer.budgetCents != null && <> · asking ${dollars(offer.budgetCents)}</>}
+                          {offer.budgetCents != null && <> · budget ${dollars(offer.budgetCents)}</>}
                           {' · '}
                           {relativeTime(offer.createdAt)}
                         </p>
                       </div>
-                      <div className="flex gap-2 flex-shrink-0">
-                        <button disabled={actingId === offer.offerId} onClick={() => void runOfferAction(offer, 'accept')} className="px-3 py-1.5 bg-[#2D6A4F] text-white text-xs font-semibold rounded-lg hover:bg-[#1B4332] transition-colors disabled:opacity-40">Accept</button>
-                        <button disabled={actingId === offer.offerId} onClick={() => counterFromDashboard(offer)} className="px-3 py-1.5 bg-white border border-[#E8E6DF] text-[#5C6E8A] text-xs font-semibold rounded-lg hover:bg-[#F5F4EF] transition-colors disabled:opacity-40">Counter</button>
-                        <button disabled={actingId === offer.offerId} onClick={() => void runOfferAction(offer, 'reject')} className="px-3 py-1.5 bg-white border border-[#E8E6DF] text-[#B94C2A] text-xs font-semibold rounded-lg hover:bg-[#FDE8E0] transition-colors disabled:opacity-40">Decline</button>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button disabled={actingId === offer.offerId} onClick={() => void runOfferAction(offer, 'accept')} className="px-3 py-1.5 bg-[#2D6A4F] text-white text-xs font-semibold rounded-lg hover:bg-[#1B4332] transition-colors disabled:opacity-40">{acceptLabel(terms)}</button>
+                        <button disabled={actingId === offer.offerId} onClick={() => setCounteringId(counteringId === offer.offerId ? null : offer.offerId)} className="px-3 py-1.5 bg-white border border-[#E8E6DF] text-[#5C6E8A] text-xs font-semibold rounded-lg hover:bg-[#F5F4EF] transition-colors disabled:opacity-40">Counter</button>
+                        <button disabled={actingId === offer.offerId} onClick={() => void runOfferAction(offer, 'decline')} className="px-3 py-1.5 bg-white border border-[#E8E6DF] text-[#B94C2A] text-xs font-semibold rounded-lg hover:bg-[#FDE8E0] transition-colors disabled:opacity-40">{received ? 'Decline' : 'Withdraw'}</button>
                       </div>
                     </div>
                     {offerAlert(offer.offerId)}
+                    {counteringId === offer.offerId && (
+                      <CounterForm
+                        offerId={offer.offerId}
+                        onCancel={() => setCounteringId(null)}
+                        onSent={() => {
+                          setCounteringId(null)
+                          setReloadKey((key) => key + 1)
+                        }}
+                      />
+                    )}
                   </Card>
-                ))
+                  )
+                })
               )}
             </div>
 
@@ -385,12 +403,12 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
               return (
               <Card key={listing.id} padding="none">
                 <div className="flex gap-4 p-4">
-                  <div className="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 bg-[#F5F4EF] cursor-pointer" onClick={() => onNavigate('listing', listing.id)}>
+                  <div className="w-20 h-20 rounded-2xl overflow-hidden flex-shrink-0 bg-[#F5F4EF] cursor-pointer" onClick={() => openListing(listing.id)}>
                     {photo && <img src={photo} alt={listing.title} className="w-full h-full object-cover" />}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1 cursor-pointer hover:text-[#2D6A4F]" onClick={() => onNavigate('listing', listing.id)}>{listing.title}</p>
+                      <p className="font-semibold text-sm text-[#1B2A4A] line-clamp-1 cursor-pointer hover:text-[#2D6A4F]" onClick={() => openListing(listing.id)}>{listing.title}</p>
                       <span className="font-bold text-[#1B2A4A] flex-shrink-0">{listing.isFree ? 'Free' : listing.price == null ? '—' : `$${listing.price.toLocaleString()}`}</span>
                     </div>
                     <div className="flex items-center gap-2 mt-1 mb-3">
@@ -399,25 +417,11 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                       </Badge>
                       <span className="text-xs text-[#5C6E8A]">Posted {listing.postedAt}</span>
                     </div>
-                    <div className="grid grid-cols-4 gap-2">
-                      {[
-                        { label: 'Views', value: '—', icon: 'eye', color: 'text-[#4A7FB5]' },
-                        { label: 'Saves', value: '—', icon: 'heart', color: 'text-[#B94C2A]' },
-                        { label: 'Messages', value: '—', icon: 'message', color: 'text-[#2D6A4F]' },
-                        { label: 'Offers', value: '—', icon: 'dollar', color: 'text-[#D97706]' },
-                      ].map(stat => (
-                        <div key={stat.label} title="Not tracked yet" className="bg-[#F5F4EF] rounded-xl p-2 text-center">
-                          <Icon name={stat.icon} size={12} className={`mx-auto mb-0.5 ${stat.color}`} />
-                          <p className="font-bold text-sm text-[#1B2A4A]">{stat.value}</p>
-                          <p className="text-[9px] text-[#5C6E8A]">{stat.label}</p>
-                        </div>
-                      ))}
-                    </div>
                   </div>
                 </div>
                 <div className="border-t border-[#F5F4EF] px-4 py-3">
                   <div className="flex gap-2">
-                    <Button variant="outline" size="xs" onClick={() => onNavigate('listing', listing.id)}>View</Button>
+                    <Button variant="outline" size="xs" onClick={() => openListing(listing.id)}>{isPublic(listing.id) ? 'View' : 'Manage'}</Button>
                     <Button
                       variant="ghost"
                       size="xs"
@@ -426,7 +430,6 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                     >
                       {listingStatus[listing.id] === 'ARCHIVED' ? 'Resume' : 'Pause'}
                     </Button>
-                    <Button variant="secondary" size="xs" onClick={() => noteListing(listing.id, "Promotion isn't available yet. Payments are not connected.")}>🚀 Promote</Button>
                     <button
                       disabled={actingListingId === listing.id || listingStatus[listing.id] === 'SOLD' || listingStatus[listing.id] === 'DRAFT'}
                       onClick={() => void runListingAction(listing.id, 'sold')}
@@ -470,7 +473,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
               <EmptyState
                 title="No offers yet"
                 description="When neighbors respond to a request you posted, their offers will show up here."
-                action={() => onNavigate('create')}
+                action={() => onNavigate('request-create')}
                 actionLabel="Post a request"
                 icon={<Icon name="dollar" size={24} />}
               />
@@ -498,6 +501,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                       )}
                     </div>
                     <Badge variant={badge.variant}>{badge.label}</Badge>
+                    <Button variant="outline" size="xs" onClick={() => onNavigate('request-detail', offer.requestId)}>View request</Button>
                   </Card>
                 )
               })
@@ -516,7 +520,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
               <EmptyState
                 title="No activity yet"
                 description="Messages, offers, and exchanges will show up here."
-                action={() => onNavigate('create')}
+                action={() => onNavigate('request-create')}
                 actionLabel="Post a request"
                 icon={<Icon name="trendingUp" size={24} />}
               />

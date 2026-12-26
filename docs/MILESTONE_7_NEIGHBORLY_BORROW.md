@@ -45,11 +45,11 @@ survives.
 REQUESTED      -> APPROVED, DECLINED, CANCELLED
 APPROVED       -> PICKUP_SCHEDULED, CANCELLED
 PICKUP_SCHEDULED -> CHECKED_OUT, CANCELLED, APPROVED
-CHECKED_OUT    -> RETURN_REQUESTED, OVERDUE
+CHECKED_OUT    -> RETURN_REQUESTED, OVERDUE, DISPUTED
 RETURN_REQUESTED -> RETURNED, DISPUTED
 OVERDUE        -> RETURN_REQUESTED, RETURNED, DISPUTED
 RETURNED       -> COMPLETED, DISPUTED
-DISPUTED       -> RETURNED, COMPLETED
+DISPUTED       -> the step it stopped at, CANCELLED (staff only)
 DECLINED | COMPLETED | CANCELLED  -> terminal
 ```
 
@@ -122,7 +122,9 @@ is a statement about a moment, not an editable field.
   someone's home.
 - **Non-participants get 404, not 403**, on a borrowing, so the existence of a
   borrowing is not leaked to the neighbourhood.
-- **Only staff may resolve a dispute.** Participants may open one and add
+- **Only staff may resolve a dispute**, and not one they are part of.
+  `RESOLVED` returns the borrowing to the step it stopped at. `CLOSED` cancels
+  it, frees the dates and credits neither person. Participants may open one and add
   evidence; resolving is the one action with an outcome that binds the other
   party. There is no delete route for evidence at all.
 

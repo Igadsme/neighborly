@@ -1,6 +1,5 @@
 import { Test } from '@nestjs/testing'
 import { OutboxWriter } from '../events/outbox-writer'
-import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { CommunityService } from '../community/community.service'
 import { HousingService } from '../housing/housing.service'

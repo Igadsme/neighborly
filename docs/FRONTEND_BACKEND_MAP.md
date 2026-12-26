@@ -1,10 +1,10 @@
 # Frontend-to-backend feature map
 
-Page engine: `src/App.tsx` holds `page` and swaps screens. There is no URL per screen. Remaining fixtures live in `src/data/index.ts` (`sellers`, `listings`, `mapListings`). Map and Profile no longer read those arrays. Housing, jobs, services, and community fixture arrays were removed after those screens were pointed at `/api/v1`. Landing still uses `listings`. The Categories featured strip loads published rows from `GET /listings` and does not import that fixture array. Listing Detail uses `GET /listings/:id` for UUID ids, including the similar strip. Non-UUID ids still use `listings`.
+Page engine: `src/App.tsx` holds `page` and swaps screens. `src/lib/paths.ts` gives each addressable screen a path. No screen reads fixture listings: `src/data/index.ts` holds types only.
 
 **IMPLEMENTED** means the page or client already calls an endpoint that exists. **TARGET** means the screen is Figma-complete and still local, or a control on a wired screen has no endpoint. Request-flow states for Nova are specified in [UX_REQUEST_FLOW_STATES.md](./UX_REQUEST_FLOW_STATES.md). Decisions that constrain wiring are in [DECISIONS.md](./DECISIONS.md).
 
-v1 wiring does not add AI calls. The Create Listing AI Review step and landing scam-detection sentence stay visual. This map is not a release-complete claim. Local `.env`, Compose, and browser e2e on a Mac are still a separate step.
+Neighborly makes no AI calls and says so nowhere. The rules for on-screen claims and controls are in [MILESTONE_15_HONEST_PRODUCT.md](./MILESTONE_15_HONEST_PRODUCT.md), and that page wins where an older note here disagrees.
 
 ## IMPLEMENTED
 
@@ -17,12 +17,12 @@ v1 wiring does not add AI calls. The Create Listing AI Review step and landing s
 | `Navigation` message badge | Same coral count on the desktop header, the mobile header, and the mobile bottom nav. The badge stays hidden at 0. Click still opens `messages`. | `GET /conversations` after a session. The count is conversations whose latest message is from someone else and whose caller `lastReadAt` is missing or older than that message (`unreadConversations`). `GET /conversations` returns only the latest message, so this is a thread count, not a notification feed. 401, an empty inbox, and signed-out all hide the badge. There is no `GET /notifications`. |
 | Signed-out gate | Any page other than `landing` and `onboarding` shows the existing house empty state with two buttons, both navigating to `landing` | None |
 | `Landing` sign-in dialog | Email and password, inline error, disabled while submitting | `POST /auth/login` |
-| `Onboarding` | Multi-step account setup. Email path persists. | `POST /auth/register`, then `PATCH /users/me/onboarding` |
-| `CreateListing` | Loads categories. Publish persists a marketplace listing. Save draft persists `DRAFT` and returns home. Step-5 alert, "Publishing...", and "Saving..." stay in the existing wizard. AI Review copy is still local. | `GET /categories`, `POST /listings`, `POST /listings/drafts` |
+| `Onboarding` | Account, neighborhood, interests, notifications. The neighborhood is a plain choice from ten names and can be skipped. Interests decide which home page shortcuts come first. | `POST /auth/register`, `PATCH /users/me/onboarding`, `PATCH /notifications/preferences` |
+| `CreateListing` | Five steps: Type, Details, Photos, Preview, Publish. Fields start empty apart from the neighborhood on the member's profile. Publish persists a marketplace listing and Save draft persists `DRAFT`. Housing, Job and Service tiles open `/listings/new?type=…`; Event and Lost & Found open Community. | `GET /categories`, `GET /users/me`, `POST /listings`, `POST /listings/drafts` |
 | `SavedItems` | Saved Listings and Saved Searches tabs load, error, and empty for real. | `GET /listings/favorites`, `GET /listings/saved-searches`, `POST /listings/:id/favorite` |
 | `ListingCard` heart | Calls the API unless the parent passes `onSavedChange` | `POST /listings/:id/favorite` |
 | `HomeFeed` listings, services, events, discussions | Nearby, recommended, free, and new-today rails use listings. Service, event, and discussion strips use the vertical APIs. Loading, empty, and error cards match Dashboard. 401 copy is "Sign in to continue." | `GET /listings`, `GET /services`, `GET /community/events`, `GET /community/posts`, `GET /users/me` for the greeting name |
-| `Categories` featured strip | Section header, `listing-grid`, and `ListingCard` stay. Up to six published cards. A short loading, empty, or error line sits under that header. 401 copy is "Sign in to continue." A card click opens `listing` with the real id. Category counts, trending searches, and neighborhood counts are unchanged. | `GET /listings?status=PUBLISHED&limit=6` alongside `GET /categories` |
+| `Categories` | Tiles and chips show a count only when the API gives one, and open Explore with that category or neighborhood applied. "Latest listings" shows up to six published cards. | `GET /categories`, `GET /listings?status=PUBLISHED&limit=6` |
 | `Dashboard` offers, reviews, meetups, my listings, activity, message count | Offers, reviews, and meetups were already live. The Offers tab and Overview pending cards now load the caller's offers (`scope=all` so Received and Sent chips still work). My Listings filters `GET /listings` to the signed-in seller. Activity is built from offers, conversations, and transactions. Header name comes from `GET /users/me`. | `GET /users/me`, `GET /requests/offers?scope=all`, `GET /transactions`, `GET /conversations`, `GET /listings`, `POST /reviews`, offer accept/reject |
 | `Housing` | Rent/sale, type, beds, max price (dollars converted to `maxPriceCents`), pets, furnished, verified, utilities, and sort are query params. Cards format `priceCents / 100`. Owner name is the public card. Distance is the label "Nearby" because miles are not stored. | `GET /housing` |
 | `Jobs` | Type, level, workplace, and search hit `GET /jobs`. Salary stays the display string. Apply and bookmark call the job routes. Saved and applied ids come from the caller's lists. A 401 on those private reads leaves the public list up and shows "Sign in to continue." | `GET /jobs`, `GET /jobs/saved`, `GET /jobs/applications`, `POST /jobs/:id/apply`, `POST /jobs/:id/save` |
@@ -33,29 +33,7 @@ v1 wiring does not add AI calls. The Create Listing AI Review step and landing s
 
 ### Create Listing payload that actually leaves the browser
 
-`categoryId`, `title` (AI-suggested title string if "Apply suggestion" was clicked, still just a string), `description`, `condition`, `pickupAvailable`, `deliveryAvailable`, and `priceCents` when the dollar field is filled (`Math.round(dollars * 100)`). Publish calls `POST /listings`. Save draft calls `POST /listings/drafts` with the same body.
-
-Not sent: photos, tags, shipping, coordinates, listing-type card, and the AI panels. Those panels stay on screen. `POST /requests` is not called by this wizard.
-
-### Saved Items behaviors that are not the API
-
-- Collection chips and "New collection" are local. Every chip shows `savedListings.length`.
-- Compare bar is local (max 3). "Compare →" has no handler.
-- Price Alerts copies favorites and paints a synthetic "$100 off" / "↓ $100 off". That is not `PriceHistory`.
-- New-match block is static copy: "New-match alerts will appear here once saved-search notifications are enabled."
-
-### Chrome that stays painted after this wiring
-
-These controls and copy do not have an endpoint. They stay on screen and are not treated as persisted:
-
-- Home location line "Inman Park · Atlanta, GA", category chips (visual only), "Neighbors to follow" people, and the map teaser pins.
-- Community neighbor count loads `GET /community/summary` (`neighbors`, active accounts). It is not the painted "2,847". Service category pill counts `(24)`, `(12)`, and the rest are the original labels.
-- Dashboard trust banner ("Verified Neighbor", 98%, 4.9, 52 transactions). View, save, message, and offer counters on a listing card are "—". "Earned" is "—" because payments are not connected. Pause calls `POST /listings/:id/pause`. Mark sold calls `POST /listings/:id/sold`. Promote has no route.
-- Housing heart, Tour, and the commute teaser. Message jumps to the messages page without creating a thread.
-- Jobs city field stays "Atlanta, GA" and is not a query param. Share has no handler. Responsibility bullets fall back to the original four lines only when a job has an empty `responsibilities` array.
-- Services heart and "Become a provider".
-- Community "+ Post lost/found" and "+ Give something" have no composer yet. Reply and Share on a post do not open a thread. Lost-and-found "Contact" does not start a conversation.
-- Explore's bell ("Save alert") calls `POST /listings/saved-searches`. The Saved Items price-alert bell and Onboarding notification toggles are not the nav message badge. Price-alert copy stays local. Saved-search delivery has a worker; a price-history series does not.
+`categoryId`, `title`, `description`, `condition` (a stored value such as `like_new`), `neighborhood`, `pickupAvailable`, `deliveryAvailable`, `shippingAvailable`, and `priceCents` (0 for a free item, omitted when left blank). Coordinates are not sent. Photos upload to the draft once it exists.
 
 ## TARGET
 
@@ -67,18 +45,18 @@ These controls and copy do not have an endpoint. They stay on screen and are not
 | `onboarding` | `Onboarding.tsx` | Method, profile, neighborhood, interests, notifications | Step copy | Implemented | Google and Apple tiles are not providers. |
 | `home` | `HomeFeed.tsx` | Category chips, listing rails, services, community strip | Suggested people only | Listings, services, events, and posts are implemented | Follow has no endpoint. Cards go to `listing` with the real id. |
 | `explore` | `Explore.tsx` | Query, filters, grid/list, suggestions | Suggestions are inline. Results come from `GET /listings`, then extra filters run in the browser | Target filters beyond `query` | "Save alert" calls `api.listings.saveSearch`. Map control navigates to `map`. |
-| `categories` | `Categories.tsx` | Category grid, trending searches, neighborhood counts, and a featured strip | Housing, Jobs, Services, and Vehicles counts come from the API. Other tile counts, trending searches, and neighborhood counts stay painted. The featured strip is live. | `GET /categories` (`listingCount`) and `GET /listings` (`status=PUBLISHED`, `limit=6`) | Loading, empty, and error lines sit under the page header and under Featured in Atlanta. Some tiles navigate to `housing`, `services`, `jobs`, `community`. This row is not a release. Docker Compose, migrate, seed, and signed-in browser e2e were not run. |
-| `map` | `MapDiscovery.tsx` | Map-style discovery | None for pins or the list. Safe spots and the mile line stay painted | `GET /listings?limit=100` | No Mapbox call. Pins use painted neighborhood centroids, not coordinates. See `docs/API_SPEC.md`. |
-| `listing` | `ListingDetail.tsx` | Live listing for a UUID id. Non-UUID ids still match `listings` | Fixtures only when the id is not a UUID | `GET /listings/:id`, `GET /listings` for similar cards (`categoryId` when present, otherwise recent published), `POST /listings/:id/favorite`, `GET /listings/favorites` to paint the saved heart, `POST /conversations` on Message send for a UUID seller | Seller card uses the public seller on the listing. "View full profile" passes that user id to `profile`. Message send for that live listing posts `participantId`, `listingId`, and the trimmed body, then keeps the painted “Message sent!” redirect. 401 shows “Sign in to continue.” Other failures stay in the modal. A non-UUID id still uses the local sent state and does not call the API. Negotiate, reserve, and share stay local. A UUID listing’s “Report this listing” calls `POST /safety/reports` (`targetType` `LISTING`, reason `OTHER`). A non-UUID id still shows “Reporting isn't available yet.” No owner archive control is painted here. There is no `GET /notifications`. |
-| `create` | `CreateListing.tsx` | Six-step wizard | Sample desk copy is the initial state | Publishes with `POST /listings`. Save draft uses `POST /listings/drafts`. | AI Review stays decorative. Composer states: [UX_REQUEST_FLOW_STATES.md](./UX_REQUEST_FLOW_STATES.md). |
+| `categories` | `Categories.tsx` | Category grid, live chips, neighborhoods, latest listings | None | `GET /categories`, `GET /listings` | See the implemented table. |
+| `map` | `MapDiscovery.tsx` | Illustrated map, labeled "not to scale" | The map drawing | `GET /listings?limit=100` | No Mapbox call. Pins sit near the neighborhood each seller named. Split, Map and List work at every width. |
+| `listing` | `ListingDetail.tsx` | One listing, similar listings, offers | None | `GET /listings/:id`, `GET /listings`, `POST /listings/:id/favorite`, listing offer routes, `POST /conversations`, `POST /safety/reports` | The seller sees every offer and a buyer sees their own. |
+| `create` | `CreateListing.tsx` | Five-step wizard | None | `POST /listings`, `POST /listings/drafts` | See the implemented table. |
 | `messages` | `Messages.tsx` | Two panes, filters, thread, offer card, safety banner | None for the thread list | Conversations API | Accept, decline, counter, and send are wired when a thread exists. |
-| `saved` | `SavedItems.tsx` | Three tabs | API for the first two tabs | Price history and alert delivery are target | Keep the empty/error cards when extending. |
+| `saved` | `SavedItems.tsx` | Saved listings and saved searches | None | Favorites and saved searches | There is no price history, so there are no price alerts. |
 | `profile` | `Profile.tsx` | Signed-in user, or `userId` when passed | None | `GET /users/me` when no id is passed, then `GET /users/:id/profile`, `GET /users/:id/reviews`, `GET /listings?sellerId=` for published and `status=SOLD` | `App` stores the optional id from navigation. Listing detail passes the seller id. "My Profile" passes none, so the signed-in user loads. Follow stays local. Message on another profile calls `POST /conversations`. “Report this profile” calls `POST /safety/reports` (`targetType` `USER`). “Block this profile” is shown only when `userId` is passed and calls `POST /safety/blocks` and `DELETE /safety/blocks/:userId`. Reviews tab is read-only. Response time is an em dash. The avatar check means `emailVerified`, not an ID check. |
-| `dashboard` | `Dashboard.tsx` | Overview, My Listings, Offers, Activity | Trust banner and the em dashes noted above | Requests, offers, transactions, reviews, listings, conversations are implemented | Offer and review states: [UX_REQUEST_FLOW_STATES.md](./UX_REQUEST_FLOW_STATES.md). |
+| `dashboard` | `Dashboard.tsx` | Overview, My Listings, Offers, Activity | None | Requests, offers, counteroffers, transactions, reviews, listings, conversations | Offer and review states: [UX_REQUEST_FLOW_STATES.md](./UX_REQUEST_FLOW_STATES.md). |
 | `housing` | `Housing.tsx` | Rental browsing | None | Implemented | See the implemented table. |
-| `services` | `Services.tsx` | Provider cards and quote modal | Category counts only | Implemented | Quote modal posts to the API. Address stays on the requester response. |
-| `jobs` | `Jobs.tsx` | List/detail, apply, save | Atlanta field and the responsibility fallback | Implemented | Apply and save persist. |
-| `community` | `Community.tsx` | Posts, events, lost & found, giveaways | Giveaway tips stay painted. The neighbor count is `GET /community/summary`. | Implemented | Reactions, RSVP, claim, and new posts persist. |
+| `services` | `Services.tsx`, `services/Quotes.tsx` | Provider cards, quote modal, quote requests | None | Implemented | A provider prices or declines a request. The address stays hidden until accepted. |
+| `jobs` | `Jobs.tsx`, `jobs/Applicants.tsx` | List/detail, apply, save, applicants | None | Implemented | An employer reads applications and can write to each applicant. |
+| `community` | `Community.tsx`, `community/EventComposer.tsx` | Posts, events, lost & found, giveaways | Giveaway tips | Implemented | Reactions, RSVP, claim, new posts and new events persist. |
 
 `Navigation` (`src/components/Navigation.tsx`) highlights the current page id, pins location to a local Atlanta list, and shows `unreadMessages` from `App`. That number is the live unread-thread count from `GET /conversations`, or 0 when the caller is signed out, the list is caught up, or the list returns 401. The badge chrome is unchanged. Sign-out calls the prop. Global search is not a request. The Messages inbox row still marks a thread unread from the other participant's `lastReadAt`; the nav badge and the Dashboard "N unread" line both use the caller's `lastReadAt`.
 

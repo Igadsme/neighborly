@@ -104,7 +104,7 @@ describe('Services HTTP', () => {
     serviceListing: {
       findMany: jest.fn(async (args: { select: SelectSpec }) => [projectSelect(service, args.select)]),
       findFirst: jest.fn(async (args: { select?: SelectSpec }) => {
-        if (args.select && 'ownerId' in args.select && !('title' in args.select)) return { ownerId: serviceOwnerId }
+        if (args.select && 'ownerId' in args.select) return { ownerId: serviceOwnerId, title: service.title }
         return args.select ? projectSelect(service, args.select) : service
       }),
       findUnique: jest.fn(async () => ({ ownerId: serviceOwnerId, deletedAt: null })),

@@ -8,13 +8,6 @@ const jobTypes = ['All', 'Full-time', 'Part-time', 'Freelance', 'Internship']
 const levels = ['Any level', 'Entry', 'Mid', 'Senior', 'Executive']
 const remoteQuery = { all: undefined, remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' } as const
 
-const fallbackResponsibilities = [
-  'Lead development of features with a strong focus on quality and performance',
-  'Collaborate with product and design teams to shape requirements',
-  'Participate in code reviews and contribute to engineering best practices',
-  'Mentor junior team members where applicable',
-]
-
 export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => void }) {
   const [activeType, setActiveType] = useState('All')
   const [activeLevel, setActiveLevel] = useState('Any level')
@@ -108,8 +101,6 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
     'On-site': 'bg-[#FEF3C7] text-[#92400E]',
   }
 
-  const duties = selectedJob && selectedJob.responsibilities.length > 0 ? selectedJob.responsibilities : fallbackResponsibilities
-
   return (
     <div className="min-h-screen bg-[#FAFAF7] pb-24 md:pb-0">
 
@@ -127,14 +118,6 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Job title, keyword, or company..."
                 className="w-full h-12 pl-12 pr-4 bg-white/10 backdrop-blur border border-white/20 rounded-xl text-white placeholder:text-white/40 focus:outline-none focus:border-white/50 focus:bg-white/20 transition-all text-sm"
-              />
-            </div>
-            <div className="relative">
-              <Icon name="mapPin" size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/50" />
-              <input
-                type="text"
-                defaultValue="Atlanta, GA"
-                className="h-12 pl-9 pr-4 w-40 bg-white/10 border border-white/20 rounded-xl text-white text-sm focus:outline-none focus:border-white/50"
               />
             </div>
             <Button variant="secondary" size="md" onClick={() => setSearchNonce(n => n + 1)}>Search jobs</Button>
@@ -312,21 +295,25 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
                   <p className="text-sm text-[#5C6E8A] leading-relaxed">{selectedJob.description}</p>
                 </div>
 
+                {selectedJob.responsibilities.length > 0 && (
                 <div className="mb-5">
                   <h3 className="font-semibold text-[#1B2A4A] mb-2">Key responsibilities</h3>
                   <ul className="space-y-2 text-sm text-[#5C6E8A]">
-                    {duties.map(duty => (
+                    {selectedJob.responsibilities.map(duty => (
                       <li key={duty} className="flex items-start gap-2"><span className="text-[#2D6A4F] mt-0.5">•</span>{duty}</li>
                     ))}
                   </ul>
                 </div>
+                )}
 
+                {selectedJob.tags.length > 0 && (
                 <div className="mb-5">
                   <h3 className="font-semibold text-[#1B2A4A] mb-2">Skills</h3>
                   <div className="flex flex-wrap gap-2">
                     {selectedJob.tags.map(tag => <Badge key={tag} variant="gray">{tag}</Badge>)}
                   </div>
                 </div>
+                )}
 
                 <div className="flex items-center justify-between text-xs text-[#5C6E8A] mb-5 p-3 bg-[#F5F4EF] rounded-xl">
                   <span>📅 Posted {selectedJob.posted}</span>
@@ -364,18 +351,9 @@ export default function Jobs({ onNavigate }: { onNavigate?: (page: string) => vo
                   >
                     {applied.includes(selectedJob.id) ? '✓ Applied!' : acting ? 'Applying...' : 'Apply now →'}
                   </Button>
-                  <button
-                    type="button"
-                    disabled
-                    className="px-3 h-12 rounded-full border border-[#E8E6DF] text-[#5C6E8A] text-[10px] font-semibold leading-tight cursor-not-allowed"
-                    aria-label="Share job, coming soon"
-                  >
-                    <Icon name="share" size={16} />
-                    <span className="block">Coming soon</span>
-                  </button>
                 </div>
                 <p className="text-xs text-[#5C6E8A] text-center mt-3">
-                  🔒 Apply through Neighborly — your info stays private until you decide to share it.
+                  Applying doesn&apos;t share your email address.
                 </p>
               </div>
             </div>

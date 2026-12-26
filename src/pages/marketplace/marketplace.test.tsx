@@ -197,36 +197,77 @@ describe("CreateListingFlow", () => {
     route(/\/housing$/, () => ({ id: listingId, title: "Sunny 2BR" }))
     render(<CreateListingFlow categories={categories} onDone={() => undefined} onNavigate={() => undefined} />)
 
-    fireEvent.click(screen.getByRole("button", { name: /rent, lease, or list a property/i }))
+    fireEvent.click(screen.getByRole("button", { name: /rent out or sell a home/i }))
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Sunny 2BR" } })
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Bright two bedroom near the park" } })
+    fireEvent.click(screen.getByRole("button", { name: /^post housing$/i }))
+    // Neither is guessed: no invented neighborhood, and a blank is not $0.
+    expect(await screen.findByText("Choose the neighborhood the home is in.")).toBeTruthy()
+    fireEvent.change(screen.getByLabelText("Neighborhood"), { target: { value: "Decatur" } })
+    fireEvent.click(screen.getByRole("button", { name: /^post housing$/i }))
+    expect(await screen.findByText("Add a price.")).toBeTruthy()
+    expect(calls.some(call => call.method === "POST")).toBe(false)
+    fireEvent.change(screen.getByLabelText("Monthly rent"), { target: { value: "1850" } })
     fireEvent.click(screen.getByRole("button", { name: /^post housing$/i }))
 
     await waitFor(() => expect(calls.some(call => call.url.endsWith("/housing"))).toBe(true))
     // The generic marketplace endpoint must never receive a housing listing.
     expect(calls.some(call => call.method === "POST" && call.url.endsWith("/listings"))).toBe(false)
     const create = calls.find(call => call.url.endsWith("/housing"))!
-    expect(create.body).toMatchObject({ type: "Apartment", listingType: "rent" })
+    expect(create.body).toMatchObject({
+      type: "Apartment",
+      listingType: "rent",
+      priceCents: 185000,
+      priceUnit: "/mo",
+      neighborhood: "Decatur",
+    })
   })
 
   it("routes jobs and services to their own contracts", async () => {
     route(/\/jobs$/, () => ({ id: listingId, title: "Barista" }))
     route(/\/services$/, () => ({ id: listingId, title: "Deep clean" }))
-    render(<CreateListingFlow categories={categories} onDone={() => undefined} onNavigate={() => undefined} />)
+    const onDone = vi.fn()
+    render(<CreateListingFlow categories={categories} onDone={onDone} onNavigate={() => undefined} />)
 
     fireEvent.click(screen.getByRole("button", { name: /post a role for local candidates/i }))
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Barista" } })
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Three mornings a week downtown" } })
     fireEvent.change(screen.getByLabelText("Company"), { target: { value: "Corner Coffee" } })
+    fireEvent.change(screen.getByLabelText("Pay"), { target: { value: "$18/hr" } })
+    fireEvent.change(screen.getByLabelText("Job type"), { target: { value: "Part-time" } })
     fireEvent.click(screen.getByRole("button", { name: /^post jobs$/i }))
-    await waitFor(() => expect(calls.some(call => call.url.endsWith("/jobs"))).toBe(true))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ id: listingId, title: "Barista" }, "jobs"))
+    // The API rejects a job without every one of these.
+    expect(calls.find(call => call.url.endsWith("/jobs"))!.body).toEqual({
+      title: "Barista",
+      company: "Corner Coffee",
+      description: "Three mornings a week downtown",
+      type: "Part-time",
+      level: "Entry",
+      salary: "$18/hr",
+      location: "Atlanta",
+      remote: "On-site",
+    })
 
     fireEvent.click(screen.getByRole("button", { name: /offer a local service/i }))
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Deep clean" } })
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Whole home cleaning, eco products" } })
     fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Ada Home Care" } })
+    fireEvent.change(screen.getByLabelText("Starting price"), { target: { value: "90" } })
     fireEvent.click(screen.getByRole("button", { name: /^post services$/i }))
-    await waitFor(() => expect(calls.some(call => call.url.endsWith("/services"))).toBe(true))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ id: listingId, title: "Deep clean" }, "services"))
+  })
+
+  it("opens on the kind of post it was linked to", () => {
+    render(
+      <CreateListingFlow
+        categories={categories}
+        initialDomain="jobs"
+        onDone={() => undefined}
+        onNavigate={() => undefined}
+      />,
+    )
+    expect(screen.getByLabelText("Company")).toBeTruthy()
   })
 
   it("blocks a submit before the API is called when the form is invalid", async () => {

@@ -244,6 +244,7 @@ describe("asking staff, and staff answering", () => {
         reason: "The chair is broken.",
       },
     ]
+    answers["GET /borrow/disputes/staff"] = []
     render(<ExchangeDisputes onNavigate={navigate} />)
     expect(await screen.findByText(/The chair is broken\./)).toBeTruthy()
     press("Decide")

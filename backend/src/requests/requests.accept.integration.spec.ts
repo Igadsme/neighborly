@@ -150,6 +150,28 @@ describe('Offer acceptance against real PostgreSQL', () => {
     const reloaded = await prisma.requestOffer.findUniqueOrThrow({ where: { id: offer.id } })
     expect(reloaded.status).toBe(OfferStatus.ACCEPTED)
   })
+
+  it('settles on the countered amount, shows the history to both, and tells the other person', async () => {
+    const offer = await createOfferFixture(prisma, '60000000-0000-4000-8000-00000000000c')
+    await service.counterOffer(INTEGRATION_IDS.requester, offer.id, { amountCents: 3000, message: 'Would $30 work?' })
+    await service.counterOffer(INTEGRATION_IDS.offerer, offer.id, { amountCents: 3500, message: 'I can do $35.' })
+
+    for (const viewer of [INTEGRATION_IDS.requester, INTEGRATION_IDS.offerer]) {
+      const rows = await service.listOffersForRequest(viewer, INTEGRATION_IDS.request)
+      const row = rows.find(item => item.id === offer.id)
+      expect(row?.counterOffers.map(counter => counter.amountCents).sort()).toEqual([3000, 3500])
+    }
+
+    await expect(service.acceptOffer(INTEGRATION_IDS.requester, offer.id, undefined, 4000)).rejects.toThrow(
+      'The amount has changed'
+    )
+    await service.acceptOffer(INTEGRATION_IDS.requester, offer.id, undefined, 3500)
+    const reloaded = await prisma.requestOffer.findUniqueOrThrow({ where: { id: offer.id } })
+    expect(reloaded).toMatchObject({ status: OfferStatus.ACCEPTED, amountCents: 3500 })
+
+    const events = await prisma.domainEventOutbox.findMany({ where: { type: 'offer.updated' } })
+    expect(events.filter(event => (event.payload as { offerId?: string }).offerId === offer.id)).toHaveLength(2)
+  })
 })
 
 /**

@@ -300,6 +300,7 @@ export default function App() {
   const [disputeId, setDisputeId] = useState<string | null>(boot.route.disputeId)
   const [passportUserId, setPassportUserId] = useState<string | null>(boot.route.passportUserId)
   const [missionId, setMissionId] = useState<string | null>(boot.route.missionId)
+  const [routeQuery, setRouteQuery] = useState<string | null>(boot.route.query)
   const [isSignedIn, setIsSignedIn] = useState(false)
   const [authLoading, setAuthLoading] = useState(true)
   const [viewerId, setViewerId] = useState<string | null>(null)
@@ -322,6 +323,7 @@ export default function App() {
     setDisputeId(next.disputeId)
     setPassportUserId(next.passportUserId)
     setMissionId(next.missionId)
+    setRouteQuery(next.query)
   }, [])
 
   const navigate = useCallback((p: string, id?: string) => {
@@ -674,12 +676,17 @@ export default function App() {
 
         {page === "create-marketplace" && isSignedIn && (
           <CreateListingFlow
+            key={routeQuery ?? ""}
+            initialDomain={new URLSearchParams(routeQuery ?? "").get("type")}
             categories={categories}
             initialCategoryId={categories[0]?.id}
             onNavigate={navigate}
-            onDone={created => {
+            onDone={(created, domain) => {
               setNotice(`"${created.title}" was created.`)
-              navigate("listing", created.id)
+              // Homes, jobs and services are not listings, so a listing page
+              // for one of them would not be found.
+              if (domain === "marketplace") navigate("listing", created.id)
+              else navigate(domain)
             }}
           />
         )}
@@ -695,7 +702,7 @@ export default function App() {
         )}
 
         {page === "explore" && isSignedIn && (
-          <Explore onNavigate={navigate} />
+          <Explore key={routeQuery ?? ""} search={routeQuery} onNavigate={navigate} />
         )}
 
         {page === "categories" && isSignedIn && (
@@ -726,7 +733,7 @@ export default function App() {
         )}
 
         {page === "profile" && isSignedIn && (
-          <Profile userId={profileUserId} onNavigate={navigate} />
+          <Profile userId={profileUserId} viewerId={viewerId} onNavigate={navigate} />
         )}
 
         {page === "dashboard" && isSignedIn && (

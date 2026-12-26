@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 import {
   ListingCard,
-  SectionHeader,
   Badge,
   Button,
   Icon,
@@ -11,18 +10,16 @@ import {
 import type { Listing } from "../data"
 import { api, ApiError } from "../api/client"
 import type { ApiSavedSearch } from "../api/types"
-import { listingFromApi } from "../lib/view"
+import { savedSearchString } from "../lib/explore-link"
+import { conditionLabel, listingFromApi, priceLabel } from "../lib/view"
 
-type Page = "explore" | "listing"
+type Page = "explore" | "listing" | "saved-searches"
 
 interface SavedItemsProps {
   onNavigate: (p: Page, id?: string) => void
 }
 
-const collections = [{ id: "all", label: "All saved" }]
-
 export default function SavedItems({ onNavigate }: SavedItemsProps) {
-  const [activeCollection, setActiveCollection] = useState("all")
   const [activeTab, setActiveTab] = useState("Saved Listings")
   const [comparingIds, setComparingIds] = useState<string[]>([])
   const [compareOpen, setCompareOpen] = useState(false)
@@ -90,7 +87,7 @@ export default function SavedItems({ onNavigate }: SavedItemsProps) {
         {/* Tabs */}
         <div className="mb-6">
           <TabBar
-            tabs={["Saved Listings", "Saved Searches", "Price Alerts"]}
+            tabs={["Saved Listings", "Saved Searches"]}
             active={activeTab}
             onChange={setActiveTab}
           />
@@ -99,45 +96,6 @@ export default function SavedItems({ onNavigate }: SavedItemsProps) {
         {/* Saved Listings tab */}
         {activeTab === "Saved Listings" && (
           <>
-            {/* Collections */}
-            <div
-              className="flex gap-2 mb-6 scroll-x-focusable scrollbar-hide pb-1"
-              tabIndex={0}
-              role="group"
-              aria-label="Saved categories"
-            >
-              {collections.map((col) => (
-                <button
-                  key={col.id}
-                  onClick={() => setActiveCollection(col.id)}
-                  className={`flex items-center gap-2 flex-shrink-0 px-4 py-2 rounded-full text-sm font-medium border transition-all ${
-                    activeCollection === col.id
-                      ? "bg-[#2D6A4F] text-white border-[#2D6A4F]"
-                      : "bg-white text-[#5C6E8A] border-[#E8E6DF] hover:border-[#2D6A4F]/30"
-                  }`}
-                >
-                  {col.label}
-                  <span
-                    className={`text-xs px-1.5 py-0.5 rounded-full font-semibold ${
-                      activeCollection === col.id
-                        ? "bg-white/20 text-white"
-                        : "bg-[#F5F4EF] text-[#5C6E8A]"
-                    }`}
-                  >
-                    {savedListings.length}
-                  </span>
-                </button>
-              ))}
-              <button
-                type="button"
-                disabled
-                className="flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium border border-dashed border-[#E8E6DF] text-[#5C6E8A] bg-white cursor-not-allowed"
-              >
-                <Icon name="plus" size={12} />
-                New collection · Coming soon
-              </button>
-            </div>
-
             {/* Compare bar */}
             {comparingIds.length > 0 && (
               <div className="bg-[#1B2A4A] text-white rounded-2xl p-4 mb-6 flex items-center justify-between animate-fade-in">
@@ -196,7 +154,7 @@ export default function SavedItems({ onNavigate }: SavedItemsProps) {
                         <tr key={listing.id} className="border-t border-[#F5F4EF]">
                           <td className="px-4 py-3 text-[#1B2A4A]">{listing.title}</td>
                           <td className="px-4 py-3 text-[#1B2A4A]">
-                            {listing.isFree || listing.price == null ? "Free" : `$${listing.price.toLocaleString()}`}
+                            {priceLabel(listing)}
                           </td>
                           <td className="px-4 py-3 text-[#5C6E8A]">{listing.condition || "—"}</td>
                           <td className="px-4 py-3 text-[#5C6E8A]">{listing.neighborhood}</td>
@@ -285,7 +243,7 @@ export default function SavedItems({ onNavigate }: SavedItemsProps) {
             ) : (
               savedSearches.map((search) => (
                 <div
-                  key={search.query}
+                  key={search.id}
                   className="bg-white rounded-2xl border border-[#E8E6DF] p-5"
                 >
                   <div className="flex items-start justify-between gap-4 mb-3">
@@ -307,6 +265,9 @@ export default function SavedItems({ onNavigate }: SavedItemsProps) {
                             ? search.filters.neighborhood
                             : "All neighborhoods"}
                         </span>
+                        {typeof search.filters.condition === "string" && (
+                          <span>{conditionLabel(search.filters.condition)}</span>
+                        )}
                         <span>
                           Saved{" "}
                           {new Date(search.updatedAt).toLocaleDateString()}
@@ -323,7 +284,7 @@ export default function SavedItems({ onNavigate }: SavedItemsProps) {
                     <Button
                       variant="primary"
                       size="xs"
-                      onClick={() => onNavigate("explore")}
+                      onClick={() => onNavigate("explore", savedSearchString(search.query, search.filters))}
                     >
                       View results →
                     </Button>
@@ -336,41 +297,19 @@ export default function SavedItems({ onNavigate }: SavedItemsProps) {
               <Button
                 variant="ghost"
                 size="sm"
+                onClick={() => onNavigate("saved-searches")}
+              >
+                <Icon name="bell" size={14} />
+                See alerts
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => onNavigate("explore")}
               >
                 <Icon name="plus" size={14} />
                 Save a new search
               </Button>
-            </div>
-          </div>
-        )}
-
-        {/* Price Alerts tab */}
-        {activeTab === "Price Alerts" && (
-          <div>
-            <SectionHeader
-              title="Price drops"
-              subtitle="Price changes are not tracked yet"
-            />
-            <div className="space-y-4">
-              <EmptyState
-                title="No price alerts yet"
-                description="Price alerts will appear when a saved listing changes price."
-                action={() => setActiveTab("Saved Listings")}
-                actionLabel="View saved listings"
-                icon={<Icon name="bell" size={24} />}
-              />
-            </div>
-
-            {/* New listings alerts */}
-            <SectionHeader
-              title="New listing alerts"
-              subtitle="New items matching your saved searches"
-              className="mt-8"
-            />
-            <div className="bg-white rounded-2xl border border-[#E8E6DF] p-5 text-sm text-[#5C6E8A]">
-              New-match alerts will appear here once saved-search notifications
-              are enabled.
             </div>
           </div>
         )}

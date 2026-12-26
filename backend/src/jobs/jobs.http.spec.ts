@@ -82,7 +82,7 @@ describe('Jobs HTTP', () => {
     jobListing: {
       findMany: jest.fn(async (args: { select: SelectSpec }) => [projectSelect(job, args.select)]),
       findFirst: jest.fn(async (args: { select?: SelectSpec }) => {
-        if (args.select && 'ownerId' in args.select && !('title' in args.select)) return { ownerId: jobOwnerId }
+        if (args.select && 'ownerId' in args.select) return { ownerId: jobOwnerId, title: job.title }
         return args.select ? projectSelect(job, args.select) : job
       }),
       findUnique: jest.fn(async () => ({ ownerId: jobOwnerId, deletedAt: null })),

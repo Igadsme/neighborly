@@ -3,6 +3,8 @@ import { Avatar, Badge, Button, Icon, SectionHeader, InlineAlert, LoadState } fr
 import { api, readStatus } from '../api/client'
 import type { ApiCommunityComment } from '../api/types'
 import EventComposer from './community/EventComposer'
+import NeighborhoodSelect, { useNeighborhoodChoice } from '../components/NeighborhoodSelect'
+import { HOME_CITY } from '../lib/neighborhoods'
 import { mediaSrc, personName } from '../lib/view'
 import {
   communityEventCard,
@@ -55,7 +57,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
   const [composer, setComposer] = useState<null | 'lost' | 'giveaway'>(null)
   const [composerType, setComposerType] = useState<'lost' | 'found'>('lost')
   const [composerItem, setComposerItem] = useState('')
-  const [composerNeighborhood, setComposerNeighborhood] = useState('Inman Park')
+  const [neighborhood, setNeighborhood] = useNeighborhoodChoice()
   const [composerError, setComposerError] = useState('')
   const [composerSending, setComposerSending] = useState(false)
   const [composerSent, setComposerSent] = useState(false)
@@ -173,7 +175,6 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
     setComposer(kind)
     setComposerType('lost')
     setComposerItem('')
-    setComposerNeighborhood('Inman Park')
     setComposerError('')
     setComposerSent(false)
   }
@@ -183,8 +184,8 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
       setComposerError('Describe the item in at least 3 characters.')
       return
     }
-    if (composerNeighborhood.trim().length < 2) {
-      setComposerError('Add a neighborhood.')
+    if (!neighborhood) {
+      setComposerError('Choose a neighborhood.')
       return
     }
     setComposerSending(true)
@@ -194,14 +195,14 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
         await api.community.createLostFound({
           type: composerType,
           item: composerItem.trim(),
-          neighborhood: composerNeighborhood.trim(),
-          city: 'Atlanta',
+          neighborhood,
+          city: HOME_CITY,
         })
       } else {
         await api.community.createGiveaway({
           item: composerItem.trim(),
-          neighborhood: composerNeighborhood.trim(),
-          city: 'Atlanta',
+          neighborhood,
+          city: HOME_CITY,
         })
       }
       setComposerSent(true)
@@ -243,6 +244,10 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
       setPostError('Add a post of at least 10 characters.')
       return
     }
+    if (!neighborhood) {
+      setPostError('Choose a neighborhood.')
+      return
+    }
     setPosting(true)
     setPostError('')
     try {
@@ -250,8 +255,8 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
         type: newPostType,
         title: newTitle.trim(),
         body: newPost.trim(),
-        neighborhood: 'Inman Park',
-        city: 'Atlanta',
+        neighborhood,
+        city: HOME_CITY,
       })
       setPostSent(true)
       window.setTimeout(() => {
@@ -278,7 +283,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
             <h1 className="font-display text-3xl font-semibold text-[#1B2A4A]">Community</h1>
             <div className="flex items-center gap-1.5 mt-1 text-sm text-[#5C6E8A]">
               <Icon name="mapPin" size={12} className="text-[#B94C2A]" />
-              Inman Park + nearby neighborhoods
+              Posts from across {HOME_CITY}
             </div>
           </div>
           <Button variant="primary" size="sm" onClick={() => { setPostError(''); setPostOpen(true) }}>
@@ -291,15 +296,15 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
         <div className="grid grid-cols-3 gap-3 mb-6">
           <div className="bg-white rounded-2xl border border-[#E8E6DF] p-3 text-center">
             <p className="font-bold font-display text-[#1B2A4A] text-xl">{loading ? '…' : neighbors == null ? '—' : neighbors.toLocaleString()}</p>
-            <p className="text-xs text-[#5C6E8A]">Neighbors active</p>
+            <p className="text-xs text-[#5C6E8A]">Neighbors</p>
           </div>
           <div className="bg-white rounded-2xl border border-[#E8E6DF] p-3 text-center">
             <p className="font-bold font-display text-[#2D6A4F] text-xl">{loading ? '…' : posts.length}</p>
-            <p className="text-xs text-[#5C6E8A]">Posts this week</p>
+            <p className="text-xs text-[#5C6E8A]">Recent posts</p>
           </div>
           <div className="bg-white rounded-2xl border border-[#E8E6DF] p-3 text-center">
             <p className="font-bold font-display text-[#B94C2A] text-xl">{loading ? '…' : events.length}</p>
-            <p className="text-xs text-[#5C6E8A]">Upcoming events</p>
+            <p className="text-xs text-[#5C6E8A]">Events</p>
           </div>
         </div>
 
@@ -423,14 +428,6 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                               {post.replies} replies
                             </button>
 
-                            <button
-                              type="button"
-                              disabled
-                              className="flex items-center gap-1.5 text-xs text-[#5C6E8A] ml-auto cursor-not-allowed"
-                            >
-                              <Icon name="share" size={13} />
-                              Share · Coming soon
-                            </button>
                           </div>
                           {replyFor === post.id && (
                             <div className="mt-3 pt-3 border-t border-[#F5F4EF] space-y-2">
@@ -465,7 +462,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
             {activeTab === 'events' && (
               <div>
                 <div className="flex items-center justify-between mb-5">
-                  <SectionHeader title="Upcoming events" subtitle="What's happening in your neighborhoods" />
+                  <SectionHeader title="Community events" subtitle="What's happening in your neighborhoods" />
                   <Button variant="secondary" size="sm" onClick={() => setEventOpen(true)}>+ Create event</Button>
                 </div>
                 {eventOpen && (
@@ -480,7 +477,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                 {events.length === 0 ? (
                   <div className="py-16 text-center">
                     <div className="text-4xl mb-3">🎭</div>
-                    <p className="font-semibold text-[#1B2A4A]">No upcoming events</p>
+                    <p className="font-semibold text-[#1B2A4A]">No events yet</p>
                     <p className="text-sm text-[#5C6E8A] mt-1">Neighborhood events will show up here.</p>
                   </div>
                 ) : (
@@ -489,7 +486,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                       const photo = mediaSrc(event.image, 'w=500&h=300&fit=crop&auto=format')
                       const going = attending.includes(event.id)
                       return (
-                        <div key={event.id} className="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden card-hover cursor-pointer">
+                        <div key={event.id} className="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden">
                           <div className="relative h-40 bg-[#F5F4EF] overflow-hidden">
                             {photo && <img src={photo} alt={event.title} className="w-full h-full object-cover" />}
                             <div className="absolute inset-0 bg-gradient-to-t from-[#1B2A4A]/60 to-transparent" />
@@ -622,10 +619,9 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                 <div className="mt-6 bg-[#F0FBF3] border border-[#74C69D]/30 rounded-2xl p-4 text-sm text-[#5C6E8A]">
                   <p className="font-semibold text-[#1B2A4A] mb-1">💚 Giveaway tips</p>
                   <ul className="space-y-1">
-                    <li>• Post early in the morning for fastest response</li>
-                    <li>• Include a photo for best results</li>
-                    <li>• Arrange pickup at a safe public location</li>
-                    <li>• Mark as claimed once someone takes it</li>
+                    <li>• Say what condition it is in</li>
+                    <li>• Arrange pickup somewhere public</li>
+                    <li>• The first neighbor to claim it takes it off the list</li>
                   </ul>
                 </div>
               </div>
@@ -680,14 +676,17 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                   placeholder="What do you want to share with your neighborhood?"
                   className="w-full p-4 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] resize-none focus:outline-none focus:border-[#2D6A4F] transition-all mb-3"
                 />
+                <label htmlFor="post-neighborhood" className="block text-xs font-semibold text-[#5C6E8A] mb-1.5">Neighborhood</label>
+                <NeighborhoodSelect
+                  id="post-neighborhood"
+                  value={neighborhood}
+                  onChange={setNeighborhood}
+                  className="w-full h-11 px-4 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F] mb-3"
+                />
                 <InlineAlert message={postError} />
-                <div className="flex items-center justify-between mt-3">
-                  <div className="flex items-center gap-2 text-xs text-[#5C6E8A]">
-                    <Icon name="mapPin" size={11} className="text-[#B94C2A]" />
-                    Posting to Inman Park + nearby
-                  </div>
+                <div className="flex justify-end mt-3">
                   <Button variant="primary" size="sm" onClick={() => void submitPost()} disabled={!newPost.trim() || posting}>
-                    {posting ? 'Posting...' : 'Post to neighborhood'}
+                    {posting ? 'Posting...' : 'Post'}
                   </Button>
                 </div>
               </>
@@ -734,10 +733,11 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                   placeholder={composer === 'lost' ? 'What was lost or found?' : 'What are you giving away?'}
                   className="w-full h-11 px-4 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F] mb-3"
                 />
-                <input
-                  value={composerNeighborhood}
-                  onChange={(event) => setComposerNeighborhood(event.target.value)}
-                  placeholder="Neighborhood"
+                <label htmlFor="composer-neighborhood" className="block text-xs font-semibold text-[#5C6E8A] mb-1.5">Neighborhood</label>
+                <NeighborhoodSelect
+                  id="composer-neighborhood"
+                  value={neighborhood}
+                  onChange={setNeighborhood}
                   className="w-full h-11 px-4 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F] mb-3"
                 />
                 <InlineAlert message={composerError} />

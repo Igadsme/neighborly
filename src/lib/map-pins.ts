@@ -7,6 +7,9 @@ export const PAINTED_NEIGHBORHOODS = [
   { name: "Grant Park", x: 58, y: 55 },
   { name: "East ATL", x: 68, y: 58 },
   { name: "Westside", x: 22, y: 42 },
+  { name: "Ponce City Market Area", x: 47, y: 42 },
+  { name: "Little Five Points", x: 62, y: 46 },
+  { name: "Candler Park", x: 65, y: 39 },
 ] as const
 
 const ALIASES: Record<string, string> = {

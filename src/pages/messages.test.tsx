@@ -45,7 +45,7 @@ let thread: Array<{ id: string; senderId: string; body: string; createdAt: strin
 const loads = () => calls.filter(call => call === "GET /conversations").length
 const row = (name: RegExp) =>
   screen
-    .getAllByRole("button", { name })
+    .queryAllByRole("button", { name })
     .find(button => button.hasAttribute("data-conversation")) as HTMLButtonElement
 
 beforeEach(() => {
@@ -181,5 +181,35 @@ describe("realtime events", () => {
     await within(pane).findByText("On my way")
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(within(pane).getAllByText("On my way")).toHaveLength(1)
+  })
+})
+
+describe("finding a conversation", () => {
+  it("searches names and message text, and filters to unread", async () => {
+    render(<Messages conversationId="c1" />)
+    await screen.findByRole("region", { name: "Conversation with Ben" })
+    const search = screen.getByPlaceholderText("Search by name or message...")
+    fireEvent.change(search, { target: { value: "from cara" } })
+    expect(row(/Cara/)).toBeTruthy()
+    expect(row(/Ben/)).toBeUndefined()
+    fireEvent.change(search, { target: { value: "nobody" } })
+    expect(row(/Cara/)).toBeUndefined()
+    fireEvent.change(search, { target: { value: "" } })
+    // Ben's conversation is open, so only Cara's is still unread.
+    fireEvent.click(screen.getByRole("button", { name: /^unread/i }))
+    await waitFor(() => expect(row(/Ben/)).toBeUndefined())
+    expect(row(/Cara/)).toBeTruthy()
+  })
+})
+
+describe("talking about payment", () => {
+  it("warns before sending but never blocks the message", async () => {
+    render(<Messages conversationId="c1" />)
+    await screen.findByRole("region", { name: "Conversation with Ben" })
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Can I pay by Zelle?" } })
+    expect(screen.getByText("Before you pay")).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/scam detect|AI |protected payment/i)
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }))
+    await waitFor(() => expect(calls).toContain("POST /conversations/c1/messages"))
   })
 })

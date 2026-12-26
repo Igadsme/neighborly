@@ -1,5 +1,7 @@
 import type { Listing } from "../data"
+import { HOME_CITY } from "./neighborhoods"
 import type {
+  ApiCounterOffer,
   ApiListing,
   ApiOfferDetail,
   ApiRequestDetail,
@@ -68,6 +70,21 @@ export function firstName(user: PublicUserCard | null | undefined) {
   return user?.profile?.firstName || personName(user).split(" ")[0] || "Neighbor"
 }
 
+const CONDITION_LABELS: Record<string, string> = {
+  new: "New",
+  like_new: "Like New",
+  good: "Good",
+  fair: "Fair",
+  for_parts: "For Parts",
+}
+
+/** Stored conditions, with the wording a member reads. */
+export const CONDITIONS = Object.entries(CONDITION_LABELS).map(([value, label]) => ({ value, label }))
+
+export function conditionLabel(value: string | null | undefined) {
+  return value ? CONDITION_LABELS[value] ?? value : ""
+}
+
 export function listingFromApi(listing: ApiListing, saved = false): Listing {
   const sellerName = personName(
     listing.seller
@@ -82,12 +99,11 @@ export function listingFromApi(listing: ApiListing, saved = false): Listing {
     title: listing.title,
     price: listing.priceCents == null ? null : listing.priceCents / 100,
     isFree: listing.priceCents === 0,
-    condition: listing.condition ?? "",
+    condition: conditionLabel(listing.condition),
     category: listing.category?.name ?? "Marketplace",
     categoryId: listing.categoryId ?? listing.category?.id,
-    neighborhood: listing.neighborhood ?? "Nearby",
+    neighborhood: listing.neighborhood || listing.city || HOME_CITY,
     city: listing.city ?? "",
-    distance: "Nearby",
     postedAt: relativeTime(listing.createdAt),
     images:
       listing.images
@@ -101,17 +117,11 @@ export function listingFromApi(listing: ApiListing, saved = false): Listing {
       rating: 0,
       reviews: 0,
       verified: false,
-      idVerified: false,
-      responseTime: "",
-      transactions: 0,
       memberSince: "",
       neighborhood:
-        listing.seller?.profile?.neighborhood ?? listing.neighborhood ?? "Nearby",
+        listing.seller?.profile?.neighborhood ?? "",
     },
     saved,
-    tags: [],
-    views: 0,
-    saves: 0,
     pickupAvailable: listing.pickupAvailable ?? false,
     deliveryAvailable: listing.deliveryAvailable ?? false,
     shippingAvailable: listing.shippingAvailable ?? false,
@@ -136,6 +146,7 @@ export type OfferRow = {
   amountCents: number | null
   message: string
   createdAt: string
+  counterOffers?: ApiCounterOffer[]
   offerer: PublicUserCard
   requester: PublicUserCard
   imageUrl: string | null
@@ -153,6 +164,7 @@ export function requestDetailsFromOffers(offers: ApiScopedOffer[]): ApiRequestDe
       createdAt: offer.createdAt,
       offerer: offer.offerer,
       items: offer.items,
+      counterOffers: offer.counterOffers,
     }
     const existing = byRequest.get(offer.request.id)
     if (existing) {
@@ -183,6 +195,7 @@ export function offerRowsForUser(
         amountCents: offer.amountCents ?? null,
         message: offer.message,
         createdAt: offer.createdAt,
+        counterOffers: offer.counterOffers ?? [],
         offerer: offer.offerer,
         requester: request.requester,
         imageUrl: null,
@@ -230,4 +243,10 @@ export function transactionStepIndex(status: string | undefined) {
     default:
       return 0
   }
+}
+
+/** A listing without a price is not free: the seller simply left it out. */
+export function priceLabel(listing: { price: number | null; isFree: boolean }) {
+  if (listing.isFree) return "Free"
+  return listing.price == null ? "Ask for price" : `$${listing.price.toLocaleString()}`
 }

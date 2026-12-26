@@ -55,6 +55,8 @@ export class SavedSearchAlertWorker {
           createdAt: true,
           neighborhood: true,
           categoryId: true,
+          condition: true,
+          deliveryAvailable: true,
           sellerId: true
         },
         orderBy: { createdAt: 'asc' },
@@ -89,7 +91,14 @@ export class SavedSearchAlertWorker {
   /** Same rules the request feed uses, so an alert matches what a search would return. */
   matches(
     query: string,
-    listing: { title: string; priceCents: number | null; neighborhood: string | null; categoryId: string },
+    listing: {
+      title: string
+      priceCents: number | null
+      neighborhood: string | null
+      categoryId: string
+      condition?: string | null
+      deliveryAvailable?: boolean
+    },
     filters: Record<string, unknown>
   ): boolean {
     const needle = query.trim().toLowerCase()
@@ -107,6 +116,10 @@ export class SavedSearchAlertWorker {
     ) {
       return false
     }
+    if (typeof filters.condition === 'string' && filters.condition && filters.condition !== listing.condition) {
+      return false
+    }
+    if (filters.deliveryAvailable === true && !listing.deliveryAvailable) return false
     const min = typeof filters.minPriceCents === 'number' ? filters.minPriceCents : null
     const max = typeof filters.maxPriceCents === 'number' ? filters.maxPriceCents : null
     if (min !== null && (listing.priceCents === null || listing.priceCents < min)) return false

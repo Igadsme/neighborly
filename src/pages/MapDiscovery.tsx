@@ -3,7 +3,7 @@ import { api, readStatus } from '../api/client'
 import type { ApiListing } from '../api/types'
 import { Badge, Icon, LoadState } from '../components/ui'
 import { isPaintedNeighborhood, PAINTED_NEIGHBORHOODS, pinPosition } from '../lib/map-pins'
-import { listingFromApi, mediaSrc } from '../lib/view'
+import { listingFromApi, mediaSrc, priceLabel } from '../lib/view'
 
 type Page = 'listing' | 'explore'
 
@@ -16,19 +16,13 @@ interface MapPin {
   title: string
   category: string
   price: number | null
+  isFree: boolean
   image: string
   x: number
   y: number
   createdAt: string
   neighborhood: string
 }
-
-const safeSpots = [
-  { name: 'Publix Parking', x: 48, y: 45, type: 'grocery' },
-  { name: 'APD Precinct 6', x: 60, y: 28, type: 'police' },
-  { name: 'Chase Bank ATM', x: 35, y: 50, type: 'bank' },
-  { name: 'Starbucks', x: 55, y: 25, type: 'coffee' },
-]
 
 function toPin(listing: ApiListing): MapPin {
   const view = listingFromApi(listing)
@@ -37,12 +31,12 @@ function toPin(listing: ApiListing): MapPin {
     neighborhood: listing.neighborhood,
     city: listing.city,
   })
-  const free = listing.priceCents == null || listing.priceCents === 0
   return {
     id: listing.id,
     title: view.title,
     category: view.category,
-    price: free ? null : view.price,
+    price: view.price,
+    isFree: view.isFree,
     image: view.images[0] ?? '',
     x: position.x,
     y: position.y,
@@ -58,10 +52,9 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
   const [selectedPin, setSelectedPin] = useState<string | null>(null)
   const [view, setView] = useState<'split' | 'map' | 'list'>('split')
   const [priceFilter, setPriceFilter] = useState<string | null>(null)
-  const [showSafeSpots, setShowSafeSpots] = useState(false)
   const [searchArea, setSearchArea] = useState(false)
   const [searchText, setSearchText] = useState('')
-  const [sort, setSort] = useState('closest')
+  const [sort, setSort] = useState('newest')
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>({})
   const [saveError, setSaveError] = useState('')
 
@@ -107,11 +100,6 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
     const sorted = [...filtered]
     sorted.sort((a, b) => {
       if (sort === 'price') return (a.price ?? 0) - (b.price ?? 0) || a.id.localeCompare(b.id)
-      if (sort === 'closest') {
-        const da = (a.x - 55) ** 2 + (a.y - 40) ** 2
-        const db = (b.x - 55) ** 2 + (b.y - 40) ** 2
-        return da - db || a.id.localeCompare(b.id)
-      }
       return b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
     })
     return sorted
@@ -131,10 +119,10 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
   }
 
   return (
-    <div className="flex flex-col md:flex-row h-[calc(100vh-64px)] bg-[#FAFAF7] overflow-hidden">
+    <div className="relative flex flex-col md:flex-row h-[calc(100vh-64px)] pb-14 md:pb-0 bg-[#FAFAF7] overflow-hidden">
 
       {/* Map panel */}
-      <div className={`relative flex-1 ${view === 'list' ? 'hidden md:block' : 'block'}`}>
+      <div className={`relative flex-1 min-h-0 ${view === 'list' ? 'hidden' : 'block'}`}>
 
         {/* Map controls overlay */}
         <div className="absolute top-4 left-4 right-4 z-30 flex flex-col gap-2">
@@ -146,16 +134,18 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
                 type="text"
                 value={searchText}
                 onChange={(event) => setSearchText(event.target.value)}
-                placeholder="Search this area..."
+                placeholder="Search these listings..."
                 className="w-full h-10 pl-9 pr-4 bg-white border border-[#E8E6DF] rounded-full text-sm text-[#1B2A4A] shadow-md focus:outline-none focus:border-[#2D6A4F]"
               />
             </div>
             <button
+              type="button"
+              aria-pressed={searchArea}
               onClick={() => setSearchArea(!searchArea)}
               className={`flex items-center gap-1.5 px-4 h-10 rounded-full text-sm font-semibold shadow-md transition-all ${searchArea ? 'bg-[#2D6A4F] text-white' : 'bg-white text-[#1B2A4A]'}`}
             >
-              <Icon name="search" size={13} />
-              Search area
+              <Icon name="mapPin" size={13} />
+              Labeled areas
             </button>
           </div>
 
@@ -236,22 +226,6 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
               </div>
             ))}
 
-            {/* Safe meetup spots */}
-            {showSafeSpots && safeSpots.map(spot => (
-              <div
-                key={spot.name}
-                className="absolute"
-                style={{ left: `${spot.x}%`, top: `${spot.y}%`, transform: 'translate(-50%, -100%)' }}
-              >
-                <div className="flex flex-col items-center">
-                  <div className="w-7 h-7 rounded-full bg-[#4A7FB5] flex items-center justify-center shadow-md border-2 border-white text-sm">
-                    {spot.type === 'grocery' ? '🛒' : spot.type === 'police' ? '🚔' : spot.type === 'bank' ? '🏦' : '☕'}
-                  </div>
-                  <div className="text-[7px] bg-[#4A7FB5] text-white px-1 rounded mt-0.5 whitespace-nowrap">{spot.name}</div>
-                </div>
-              </div>
-            ))}
-
             {/* Listing pins */}
             {visible.map(pin => {
               const isSelected = selectedPin === pin.id
@@ -265,82 +239,56 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
                   <div className={`flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold shadow-md border-2 transition-all ${
                     isSelected
                       ? 'bg-[#1B2A4A] text-white border-white scale-110'
-                      : pin.price === null
+                      : pin.isFree
                         ? 'bg-[#2D6A4F] text-white border-white'
                         : 'bg-white text-[#1B2A4A] border-white hover:bg-[#1B2A4A] hover:text-white'
                   }`}>
-                    {pin.price === null ? 'Free' : `$${pin.price}`}
+                    {pin.price === null ? 'Ask' : priceLabel(pin)}
                   </div>
                   <div className={`w-2 h-2 mx-auto rounded-full ${isSelected ? 'bg-[#1B2A4A]' : pin.price === null ? 'bg-[#2D6A4F]' : 'bg-white border border-[#E8E6DF]'}`} />
                 </div>
               )
             })}
-
-            {/* Current location */}
-            <div className="absolute" style={{ left: '52%', top: '44%', transform: 'translate(-50%, -50%)' }}>
-              <div className="w-5 h-5 bg-[#4A7FB5] rounded-full border-3 border-white shadow-md relative">
-                <div className="absolute inset-0 bg-[#4A7FB5] rounded-full animate-ping opacity-40" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom controls */}
-        <div className="absolute bottom-4 left-4 right-4 z-30 flex items-end justify-between">
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              disabled
-              aria-label="Locate me, coming soon"
-              className="h-10 px-2 bg-white rounded-xl shadow-md flex items-center justify-center gap-1 border border-[#E8E6DF] text-[10px] font-semibold text-[#5C6E8A] cursor-not-allowed"
-            >
-              <Icon name="mapPin" size={16} className="text-[#4A7FB5]" />
-              <span>Coming soon</span>
-            </button>
-            <button
-              onClick={() => setShowSafeSpots(!showSafeSpots)}
-              className={`flex items-center gap-2 px-3 py-2 rounded-xl shadow-md text-xs font-semibold border transition-all ${showSafeSpots ? 'bg-[#4A7FB5] text-white border-[#4A7FB5]' : 'bg-white text-[#1B2A4A] border-[#E8E6DF]'}`}
-            >
-              <Icon name="shield" size={12} />
-              Safe spots
-            </button>
-          </div>
-
-          <div className="flex gap-2">
-            <div className="bg-white/90 backdrop-blur-sm border border-[#E8E6DF] rounded-xl shadow-md p-1 flex">
-              {(['split', 'map', 'list'] as const).map(v => (
-                <button
-                  key={v}
-                  onClick={() => setView(v)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all capitalize ${view === v ? 'bg-[#2D6A4F] text-white' : 'text-[#5C6E8A] hover:text-[#1B2A4A]'}`}
-                >
-                  {v}
-                </button>
-              ))}
-            </div>
           </div>
         </div>
       </div>
 
+      {/* Outside both panes, so it is still there when either one is hidden. */}
+      <div className="absolute bottom-20 md:bottom-4 left-4 z-30">
+        <div role="group" aria-label="Map layout" className="bg-white/90 backdrop-blur-sm border border-[#E8E6DF] rounded-xl shadow-md p-1 flex">
+          {(['split', 'map', 'list'] as const).map(v => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => setView(v)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all capitalize ${view === v ? 'bg-[#2D6A4F] text-white' : 'text-[#5C6E8A] hover:text-[#1B2A4A]'}`}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Listing panel */}
-      <div className={`w-full md:w-96 flex flex-col bg-white border-l border-[#E8E6DF] ${view === 'map' ? 'hidden md:flex' : 'flex'}`} style={{ height: view === 'split' ? undefined : '100%' }}>
+      <div className={`w-full flex-1 min-h-0 overflow-y-auto md:overflow-hidden flex-col bg-white border-l border-[#E8E6DF] ${view === 'map' ? 'hidden' : 'flex'} ${view === 'split' ? 'md:w-96 md:flex-none' : ''}`}>
 
         {/* Panel header */}
-        <div className="p-4 border-b border-[#E8E6DF]">
+        <div className="flex-shrink-0 p-4 border-b border-[#E8E6DF]">
           <div className="flex items-center justify-between mb-3">
             <div>
-              <h2 className="font-semibold text-[#1B2A4A]">{loading ? 'Listings nearby' : `${visible.length} listings nearby`}</h2>
-              <p className="text-xs text-[#5C6E8A]">Painted map. Pins follow neighborhood names, not live coordinates.</p>
+              <h2 className="font-semibold text-[#1B2A4A]">{loading ? 'Listings' : `${visible.length} ${visible.length === 1 ? 'listing' : 'listings'}`}</h2>
+              <p className="text-xs text-[#5C6E8A]">Illustrated map, not to scale. Pins sit near the neighborhood each seller named.</p>
             </div>
             <div className="flex items-center gap-2">
-              <button
+              {view !== 'list' && <button
                 type="button"
                 aria-label="Focus map filters"
                 onClick={() => document.getElementById('map-filter-chips')?.focus()}
                 className="w-8 h-8 rounded-lg bg-[#F5F4EF] flex items-center justify-center"
               >
                 <Icon name="sliders" size={14} className="text-[#5C6E8A]" />
-              </button>
+              </button>}
             </div>
           </div>
           <select
@@ -349,7 +297,6 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
             onChange={(event) => setSort(event.target.value)}
             className="w-full h-9 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none"
           >
-            <option value="closest">Sort: Closest first</option>
             <option value="newest">Sort: Newest first</option>
             <option value="price">Sort: Price low to high</option>
           </select>
@@ -357,7 +304,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
 
         {/* Selected listing preview */}
         {selectedListing && (
-          <div className="mx-4 mt-4 bg-[#F0FBF3] border-2 border-[#2D6A4F] rounded-2xl overflow-hidden">
+          <div className="flex-shrink-0 mx-4 mt-4 bg-[#F0FBF3] border-2 border-[#2D6A4F] rounded-2xl overflow-hidden">
             <div className="flex gap-3 p-3">
               <div className="w-20 h-20 rounded-xl overflow-hidden flex-shrink-0 bg-[#E8E6DF]">
                 {mediaSrc(selectedListing.image, 'w=160&h=160&fit=crop&auto=format') && (
@@ -373,7 +320,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
                 <p className="text-xs text-[#5C6E8A] mt-0.5">{selectedListing.category}</p>
                 <div className="flex items-center justify-between mt-2">
                   <span className="font-bold text-[#1B2A4A]">
-                    {selectedListing.price === null ? <span className="text-[#2D6A4F]">Free</span> : `$${selectedListing.price}`}
+                    {selectedListing.isFree ? <span className="text-[#2D6A4F]">Free</span> : priceLabel(selectedListing)}
                   </span>
                   <Badge variant="green" size="sm">Active</Badge>
                 </div>
@@ -391,10 +338,10 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
         )}
 
         {/* Listings list */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        <div className="md:flex-1 md:overflow-y-auto p-4 pb-16 space-y-3">
           {(loading || error) && <LoadState loading={loading} error={error} loadingLabel="Loading listings…" />}
           {!loading && !error && visible.length === 0 && (
-            <p className="text-sm text-[#5C6E8A] text-center py-8">No listings nearby.</p>
+            <p className="text-sm text-[#5C6E8A] text-center py-8">No listings match.</p>
           )}
           {visible.map(pin => {
             const isSelected = selectedPin === pin.id
@@ -419,7 +366,7 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
                   <p className="text-xs text-[#5C6E8A] mt-0.5">{pin.category}</p>
                   <div className="flex items-center justify-between mt-1.5">
                     <span className="font-bold text-sm text-[#1B2A4A]">
-                      {pin.price === null ? <span className="text-[#2D6A4F] font-bold">Free</span> : `$${pin.price}`}
+                      {pin.isFree ? <span className="text-[#2D6A4F] font-bold">Free</span> : priceLabel(pin)}
                     </span>
                     <button
                       onClick={e => {

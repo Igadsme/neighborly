@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { api, readStatus } from "../../api/client"
 import { Alert, Field, inputClass } from "../../components/account-ui"
+import NeighborhoodSelect, { useNeighborhoodChoice } from "../../components/NeighborhoodSelect"
+import { HOME_CITY } from "../../lib/neighborhoods"
 
 /** What everyone sees: the date and time as the organizer entered them. */
 function labels(start: Date) {
@@ -14,28 +16,9 @@ export default function EventComposer({ onClose, onCreated }: { onClose: () => v
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
   const [startsAt, setStartsAt] = useState("")
-  const [neighborhood, setNeighborhood] = useState("")
-  const [names, setNames] = useState<string[]>([])
+  const [neighborhood, setNeighborhood] = useNeighborhoodChoice()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-
-  useEffect(() => {
-    let active = true
-    Promise.all([api.neighborhoods.list(), api.auth.me().catch(() => null)])
-      .then(([centers, me]) => {
-        if (!active) return
-        const available = centers.map(center => center.name)
-        const home = me?.profile?.neighborhood ?? ""
-        setNames(available)
-        setNeighborhood(current => current || (available.includes(home) ? home : ""))
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(readStatus(cause, "Neighborhoods could not be loaded."))
-      })
-    return () => {
-      active = false
-    }
-  }, [])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -60,7 +43,7 @@ export default function EventComposer({ onClose, onCreated }: { onClose: () => v
         title: title.trim(),
         ...(description.trim() ? { description: description.trim() } : {}),
         neighborhood,
-        city: "Atlanta",
+        city: HOME_CITY,
         startsAt: start.toISOString(),
         ...labels(start),
       })
@@ -103,17 +86,12 @@ export default function EventComposer({ onClose, onCreated }: { onClose: () => v
             />
           </Field>
           <Field id="event-neighborhood" label="Neighborhood">
-            <select
+            <NeighborhoodSelect
               id="event-neighborhood"
               value={neighborhood}
-              onChange={event => setNeighborhood(event.target.value)}
+              onChange={setNeighborhood}
               className={inputClass(null)}
-            >
-              <option value="">Choose a neighborhood</option>
-              {names.map(name => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
+            />
           </Field>
           <Field
             id="event-description"

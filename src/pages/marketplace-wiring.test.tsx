@@ -33,8 +33,27 @@ beforeEach(() => {
   window.localStorage.setItem("neighborly.access_token", "test-token")
 })
 
+async function fillDetails(title = "Standing desk", description = "Works well, one scratch on top.") {
+  fireEvent.click(screen.getByRole("button", { name: /Item for Sale/ }))
+  fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: title } })
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: description } })
+  fireEvent.change(screen.getByLabelText("Price"), { target: { value: "480" } })
+  await screen.findByRole("option", { name: "Furniture" })
+}
+
+/** From the details step, through photos and preview, to publishing. */
+async function publishFromDetails() {
+  fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
+  fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
+  fireEvent.click(screen.getByRole("button", { name: "Continue to publish →" }))
+  const publishButton = await screen.findByRole("button", { name: /Publish now/ })
+  await waitFor(() => expect((publishButton as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(publishButton)
+}
+
 describe("Create listing", () => {
-  it("publishes a marketplace listing and keeps the AI review copy", async () => {
+  it("starts empty and publishes what the seller typed", async () => {
     const calls: Array<{ url: string; method?: string; body?: string }> = []
     route((url, init) => {
       calls.push({ url, method: init?.method, body: typeof init?.body === "string" ? init.body : undefined })
@@ -46,19 +65,21 @@ describe("Create listing", () => {
     render(<CreateListing onNavigate={() => undefined} />)
     fireEvent.click(screen.getByRole("button", { name: /Item for Sale/ }))
     fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    expect(screen.getByText("Neighborly AI reviewed your listing and has suggestions.")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue to publish →" }))
-    const publishButton = await screen.findByRole("button", { name: /Publish now/ })
-    await waitFor(() => expect((publishButton as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(publishButton)
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("")
+    expect((screen.getByLabelText("Description") as HTMLTextAreaElement).value).toBe("")
+    expect((screen.getByLabelText("Price") as HTMLInputElement).value).toBe("")
+    // No review, price analysis or boost that nothing performs.
+    expect(document.body.textContent).not.toMatch(/\bAI\b|similar items|3x|boost/i)
+    fireEvent.click(screen.getByRole("button", { name: "← Back" }))
+    await fillDetails()
+    fireEvent.change(screen.getByLabelText("Neighborhood"), { target: { value: "Grant Park" } })
+    await publishFromDetails()
     expect(await screen.findByText("Listing published!")).toBeTruthy()
     const publish = calls.find((call) => call.method === "POST" && call.url.endsWith("/listings"))
     expect(publish?.body).toContain(categoryId)
     expect(publish?.body).toContain('"priceCents":48000')
-    expect(publish?.body).toContain('"condition":"Good"')
+    expect(publish?.body).toContain('"condition":"good"')
+    expect(publish?.body).toContain('"neighborhood":"Grant Park"')
     expect(publish?.body).toContain('"shippingAvailable":false')
     expect(calls.some((call) => call.url.includes("/requests"))).toBe(false)
   })
@@ -73,20 +94,42 @@ describe("Create listing", () => {
       return json({ id: "listing-1", title: "My Herman Miller Standing Desk" })
     })
     render(<CreateListing onNavigate={() => undefined} />)
-    fireEvent.click(screen.getByRole("button", { name: /Item for Sale/ }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
+    await fillDetails()
     fireEvent.click(screen.getByRole("button", { name: /Shipping/ }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    expect(screen.getByText("Neighborly AI reviewed your listing and has suggestions.")).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue to publish →" }))
-    const publishButton = await screen.findByRole("button", { name: /Publish now/ })
-    await waitFor(() => expect((publishButton as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(publishButton)
+    await publishFromDetails()
     expect(await screen.findByText("Listing published!")).toBeTruthy()
     const publish = calls.find((call) => call.method === "POST" && call.url.endsWith("/listings"))
     expect(publish?.body).toContain('"shippingAvailable":true')
+  })
+
+  it("posts a free item at zero", async () => {
+    const bodies: string[] = []
+    route((url, init) => {
+      if (init?.method === "POST" && typeof init.body === "string") bodies.push(init.body)
+      if (url.includes("/categories")) return json([{ id: categoryId, name: "Furniture", slug: "furniture", listingCount: 2 }])
+      return json({ id: "listing-1" })
+    })
+    render(<CreateListing onNavigate={() => undefined} />)
+    await fillDetails()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Free item" }))
+    await publishFromDetails()
+    expect(await screen.findByText("Listing published!")).toBeTruthy()
+    expect(bodies[0]).toContain('"priceCents":0')
+  })
+
+  it("sends homes, jobs and events to their own screens", async () => {
+    route((url) => json(url.includes("/categories") ? [{ id: categoryId, name: "Furniture", slug: "furniture" }] : {}))
+    const navigate = vi.fn()
+    render(<CreateListing onNavigate={navigate} />)
+    for (const [name, page, id] of [
+      [/Housing/, "create-marketplace", "housing"],
+      [/Job or Gig/, "create-marketplace", "jobs"],
+      [/Event/, "community", undefined],
+    ] as const) {
+      fireEvent.click(screen.getByRole("button", { name }))
+      fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
+      expect(navigate).toHaveBeenLastCalledWith(page, id)
+    }
   })
 
   it("saves a draft and blocks a short title", async () => {
@@ -100,30 +143,19 @@ describe("Create listing", () => {
       return json({ id: "draft-1", status: "DRAFT" })
     })
     render(<CreateListing onNavigate={navigate} />)
-    fireEvent.click(screen.getByRole("button", { name: /Item for Sale/ }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    const save = await screen.findByRole("button", { name: "Save draft" })
-    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(save)
+    await fillDetails()
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }))
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("home"))
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/listings/drafts"))).toBe(true)
 
     cleanup()
-    navigate.mockClear()
     calls.length = 0
     render(<CreateListing onNavigate={navigate} />)
-    fireEvent.click(screen.getByRole("button", { name: /Item for Sale/ }))
+    await fillDetails("ab")
     fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.change(screen.getByDisplayValue("My Herman Miller Standing Desk"), { target: { value: "ab" } })
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue to publish →" }))
-    const publish = await screen.findByRole("button", { name: /Publish now/ })
-    await waitFor(() => expect((publish as HTMLButtonElement).disabled).toBe(false))
-    fireEvent.click(publish)
     expect(await screen.findByText("Add a title of 3 to 140 characters.")).toBeTruthy()
-    expect(calls.some((call) => call.method === "POST" && call.url.includes("/listings"))).toBe(false)
+    expect(screen.getByLabelText("Title")).toBeTruthy()
+    expect(calls.some((call) => call.method === "POST")).toBe(false)
   })
 
   it("creates a draft for the first photo, then publishes that same draft", async () => {
@@ -171,7 +203,7 @@ describe("Create listing", () => {
     })
 
     render(<CreateListing onNavigate={() => undefined} />)
-    fireEvent.click(screen.getByRole("button", { name: /Item for Sale/ }))
+    await fillDetails()
     fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
     await waitFor(() => {
       expect(calls.some((call) => call.url.includes("/categories"))).toBe(true)
@@ -189,8 +221,6 @@ describe("Create listing", () => {
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/listings/drafts"))).toBe(true)
 
     fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
     fireEvent.click(screen.getByRole("button", { name: "Continue to publish →" }))
     const publishButton = await screen.findByRole("button", { name: /Publish now/ })
     await waitFor(() => expect((publishButton as HTMLButtonElement).disabled).toBe(false))
@@ -199,35 +229,6 @@ describe("Create listing", () => {
     expect(calls.some((call) => call.method === "PATCH" && call.url.endsWith(`/listings/${draftId}`))).toBe(true)
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/listings/${draftId}/publish`))).toBe(true)
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/listings"))).toBe(false)
-  })
-
-  it("does not upload a photo before the required fields are filled", async () => {
-    const calls: Array<{ url: string; method?: string }> = []
-    route((url, init) => {
-      calls.push({ url, method: init?.method })
-      if (url.includes("/categories")) {
-        return json([{ id: categoryId, name: "Furniture", slug: "furniture", listingCount: 2 }])
-      }
-      if (url.includes("/listings/storage-status")) return json({ configured: true })
-      return json({ id: "should-not-be-created" })
-    })
-    render(<CreateListing onNavigate={() => undefined} />)
-    fireEvent.click(screen.getByRole("button", { name: /Item for Sale/ }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.click(screen.getByRole("button", { name: "Continue →" }))
-    fireEvent.change(screen.getByDisplayValue("My Herman Miller Standing Desk"), { target: { value: "" } })
-    fireEvent.change(screen.getByDisplayValue("Great desk, works perfectly. Minor scratch on top."), {
-      target: { value: "" },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "← Back" }))
-    const input = document.getElementById("listing-image-input") as HTMLInputElement
-    await waitFor(() => expect(input.disabled).toBe(false))
-    const before = calls.length
-    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "photo.png", { type: "image/png" })
-    fireEvent.change(input, { target: { files: [file] } })
-    expect(await screen.findByText("Photos wait until a draft exists.")).toBeTruthy()
-    expect(calls).toHaveLength(before)
-    expect(calls.some((call) => call.method === "POST")).toBe(false)
   })
 })
 
@@ -256,14 +257,16 @@ describe("Categories", () => {
       if (url.includes("/listings")) return json({ items: [], total: 0, limit: 24, offset: 0 })
       expect(url).toContain("/categories")
       return json([
-        { id: categoryId, name: "Housing", slug: "housing", listingCount: 4 },
+        { id: categoryId, name: "Vehicles", slug: "vehicles", listingCount: 4 },
         { id: "22222222-2222-4222-8222-222222222222", name: "Jobs", slug: "jobs", listingCount: 0 },
       ])
     })
     render(<Categories onNavigate={() => undefined} />)
     expect(screen.getByText("Loading categories…")).toBeTruthy()
     expect(await screen.findByText("4 listings")).toBeTruthy()
-    expect(screen.getAllByText("0 listings").length).toBeGreaterThan(1)
+    // Homes, jobs and services are counted nowhere, so they claim no number.
+    expect(screen.getByRole("button", { name: /Housing/ }).textContent).not.toMatch(/\d/)
+    expect(document.body.textContent).not.toMatch(/2,847|near you|trending|trusted sellers/i)
     expect(screen.getByText("Browse by category")).toBeTruthy()
   })
 
@@ -278,7 +281,7 @@ describe("Categories", () => {
     render(<Categories onNavigate={() => undefined} />)
     const alerts = await screen.findAllByText("Sign in to continue.")
     expect(alerts.length).toBe(2)
-    expect(screen.getByText("Services")).toBeTruthy()
+    expect(screen.getAllByText("Services").length).toBeGreaterThan(0)
   })
 
   it("loads the featured strip from published listings", async () => {
@@ -314,8 +317,7 @@ describe("Categories", () => {
     expect(screen.getByText("Sixth stool")).toBeTruthy()
     expect(screen.queryByText("Seventh extra")).toBeNull()
     expect(screen.queryByText("West Elm Mid-Century Modern Sofa — Excellent Condition")).toBeNull()
-    expect(screen.getByText("Featured in Atlanta")).toBeTruthy()
-    expect(screen.getByText("4 listings")).toBeTruthy()
+    expect(screen.getByText("Latest listings")).toBeTruthy()
     fireEvent.click(screen.getByText("Oak dining table"))
     expect(navigate).toHaveBeenCalledWith("listing", featuredId)
     const listCall = calls.find((call) => call.url.includes("status=PUBLISHED"))
@@ -324,24 +326,37 @@ describe("Categories", () => {
     expect(listCall?.auth).toBe("Bearer test-token")
   })
 
+  it("opens Explore on the category or neighborhood that was clicked", async () => {
+    route((url) =>
+      url.includes("/listings")
+        ? json({ items: [], total: 0, limit: 24, offset: 0 })
+        : json([{ id: categoryId, name: "Vehicles", slug: "vehicles", listingCount: 1 }]),
+    )
+    const navigate = vi.fn()
+    render(<Categories onNavigate={navigate} />)
+    await screen.findByText("1 listing")
+    fireEvent.click(screen.getByRole("button", { name: /Cars, motorcycles/ }))
+    expect(navigate).toHaveBeenLastCalledWith("explore", "category=Vehicles")
+    fireEvent.click(screen.getByRole("button", { name: /Candler Park/ }))
+    expect(navigate).toHaveBeenLastCalledWith("explore", "neighborhood=Candler+Park")
+  })
+
   it("shows an empty featured strip when no published listings come back", async () => {
     route((url) => {
       if (url.includes("/listings")) return json({ items: [], total: 0, limit: 24, offset: 0 })
       return json([{ id: categoryId, name: "Vehicles", slug: "vehicles", listingCount: 1 }])
     })
     render(<Categories onNavigate={() => undefined} />)
-    expect(await screen.findByText("No featured listings yet.")).toBeTruthy()
-    expect(screen.getByText("1 listings")).toBeTruthy()
-    expect(screen.getByText("Featured in Atlanta")).toBeTruthy()
-    expect(screen.getByText("Trending in Atlanta")).toBeTruthy()
-    expect(screen.getByText("Popular in your neighborhoods")).toBeTruthy()
+    expect(await screen.findByText("No listings yet.")).toBeTruthy()
+    expect(screen.getByText("1 listing")).toBeTruthy()
+    expect(screen.getByText("Browse by neighborhood")).toBeTruthy()
     expect(screen.queryByText("West Elm Mid-Century Modern Sofa — Excellent Condition")).toBeNull()
   })
 
   it("keeps the grid when the featured list fails", async () => {
     route((url) => {
       if (url.includes("/listings")) return Promise.reject(new Error("offline"))
-      return json([{ id: categoryId, name: "Housing", slug: "housing", listingCount: 2 }])
+      return json([{ id: categoryId, name: "Vehicles", slug: "vehicles", listingCount: 2 }])
     })
     const { unmount } = render(<Categories onNavigate={() => undefined} />)
     expect(await screen.findByText("Listings could not be loaded.")).toBeTruthy()
@@ -355,8 +370,7 @@ describe("Categories", () => {
     })
     render(<Categories onNavigate={() => undefined} />)
     expect(await screen.findByText("Sign in to continue.")).toBeTruthy()
-    expect(screen.getByText("3 listings")).toBeTruthy()
-    expect(screen.getByText("Services")).toBeTruthy()
+    expect(screen.getAllByText("Services").length).toBeGreaterThan(0)
   })
 })
 
@@ -370,7 +384,7 @@ describe("Landing", () => {
       return json({ user: { id: "user-1", email: "ada@example.com" }, accessToken: "token" })
     })
     render(<Landing onNavigate={navigate} onSignIn={onSignIn} />)
-    fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    fireEvent.click(screen.getAllByRole("button", { name: "Browse" })[0])
     expect(screen.getByRole("dialog")).toBeTruthy()
     expect(navigate).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Close sign in" }))

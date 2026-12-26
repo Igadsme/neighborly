@@ -18,6 +18,12 @@ import { CounterOfferDto, CreateOfferDto } from './dto'
 
 const negotiableOfferStatuses: OfferStatus[] = [OfferStatus.PENDING, OfferStatus.COUNTERED]
 
+/** The whole negotiation, oldest first. Only the two parties can read an offer. */
+const counterOfferHistory = {
+  orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  select: { id: true, fromUserId: true, amountCents: true, message: true, createdAt: true }
+} satisfies Prisma.RequestOffer$counterOffersArgs
+
 /**
  * Public request projection for anonymous discovery. Deliberately excludes
  * requesterId, latitude, and longitude so precise coordinates never leave the
@@ -146,6 +152,7 @@ export class RequestsService {
       include: {
         offerer: { select: publicUserSelect },
         items: { include: { listing: { select: { id: true, title: true, priceCents: true, status: true } } } },
+        counterOffers: counterOfferHistory,
         request: {
           select: {
             id: true,
@@ -187,14 +194,16 @@ export class RequestsService {
       skip: query.offset ?? 0,
       include: {
         offerer: { select: publicUserSelect },
-        items: { include: { listing: { select: { id: true, title: true, priceCents: true, status: true } } } }
+        items: { include: { listing: { select: { id: true, title: true, priceCents: true, status: true } } } },
+        counterOffers: counterOfferHistory
       }
     })
   }
 
   /**
-   * Edits an offer while it is still negotiable. Once the requester has
-   * accepted or rejected, the offer is history and is immutable.
+   * Edits an offer nobody has answered yet. Once either side has countered,
+   * new terms go through another counteroffer so both can see them; once the
+   * offer is accepted or rejected it is history and is immutable.
    */
   async editOffer(userId: string, offerId: string, input: { amountCents?: number; message?: string; listingIds?: string[] }) {
     const offer = await this.prisma.requestOffer.findUnique({
@@ -203,7 +212,10 @@ export class RequestsService {
     })
     if (!offer) throw new NotFoundException('Offer not found')
     if (offer.offererId !== userId) throw new ForbiddenException()
-    if (!negotiableOfferStatuses.includes(offer.status)) {
+    if (offer.status === OfferStatus.COUNTERED) {
+      throw new ConflictException('This offer has a counteroffer, so it can no longer be edited. Send a counteroffer instead')
+    }
+    if (offer.status !== OfferStatus.PENDING) {
       throw new ConflictException('This offer can no longer be edited')
     }
 
@@ -220,7 +232,7 @@ export class RequestsService {
     const updated = await this.prisma.$transaction(async tx => {
       // Conditional claim keeps a concurrent accept from being overwritten.
       const claimed = await tx.requestOffer.updateMany({
-        where: { id: offerId, status: { in: negotiableOfferStatuses } },
+        where: { id: offerId, status: OfferStatus.PENDING },
         data: {
           ...(input.amountCents !== undefined ? { amountCents: input.amountCents } : {}),
           ...(input.message !== undefined ? { message: sanitizeText(input.message, 4000) } : {})
@@ -268,28 +280,71 @@ export class RequestsService {
     })
   }
 
+  /**
+   * Proposes new terms. Either side can counter while the offer is open. A
+   * counter without an amount keeps the amount already on the table.
+   */
   async counterOffer(userId: string, offerId: string, input: CounterOfferDto) {
     const offer = await this.prisma.requestOffer.findUnique({ where: { id: offerId }, include: { request: true } })
     if (!offer) throw new NotFoundException('Offer not found')
     if (offer.request.requesterId !== userId && offer.offererId !== userId) throw new ForbiddenException()
     const otherId = userId === offer.offererId ? offer.request.requesterId : offer.offererId
     await assertNotBlocked(this.prisma, userId, otherId)
-    return this.prisma.$transaction(async tx => {
+    const counter = await this.prisma.$transaction(async tx => {
       // Atomic claim: only a negotiable offer can be countered.
       const claimed = await tx.requestOffer.updateMany({
         where: { id: offerId, status: { in: negotiableOfferStatuses } },
         data: { status: 'COUNTERED' }
       })
       if (claimed.count === 0) throw new BadRequestException('Offer is no longer negotiable')
-      return tx.counterOffer.create({
-        data: { offerId, fromUserId: userId, amountCents: input.amountCents, message: sanitizeText(input.message, 4000) }
+      const latest = await tx.counterOffer.findFirst({
+        where: { offerId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { amountCents: true }
       })
+      const created = await tx.counterOffer.create({
+        data: {
+          offerId,
+          fromUserId: userId,
+          amountCents: input.amountCents ?? latest?.amountCents ?? offer.amountCents,
+          message: sanitizeText(input.message, 4000)
+        }
+      })
+      await this.outbox.record(
+        DOMAIN_EVENTS.offerUpdated,
+        {
+          offerId,
+          requestId: offer.requestId,
+          requestTitle: offer.request.title,
+          requesterId: offer.request.requesterId,
+          offererId: offer.offererId,
+          status: OfferStatus.COUNTERED
+        },
+        { actorId: userId, dedupe: [offerId, created.id] },
+        tx
+      )
+      return created
     })
+    audit('offer.countered', { userId, offerId })
+    return counter
   }
 
-  async acceptOffer(requesterId: string, offerId: string, requestId?: string) {
-    const offer = await this.loadRequesterOffer(requesterId, offerId, requestId)
-    await assertNotBlocked(this.prisma, requesterId, offer.offererId)
+  /**
+   * Accepts the other person's latest proposal.
+   *
+   * The requester can accept the offer itself. After a counteroffer, each side
+   * can accept what the other last proposed, and nobody can accept their own
+   * proposal on the other person's behalf. `expectedAmountCents` is the amount
+   * the caller was looking at, so a counter that lands a moment earlier is
+   * shown to them instead of being accepted unseen.
+   */
+  async acceptOffer(userId: string, offerId: string, requestId?: string, expectedAmountCents?: number | null) {
+    const offer = await this.loadPartyOffer(userId, offerId, requestId)
+    const requesterId = offer.request.requesterId
+    const otherId = userId === requesterId ? offer.offererId : requesterId
+    // An offerer has nothing to accept until the requester counters.
+    if (userId !== requesterId && offer.status === OfferStatus.PENDING) throw new ForbiddenException()
+    await assertNotBlocked(this.prisma, userId, otherId)
     if (!negotiableOfferStatuses.includes(offer.status)) throw new BadRequestException('Offer is no longer acceptable')
 
     return this.prisma.$transaction(async tx => {
@@ -313,6 +368,25 @@ export class RequestsService {
         data: { status: OfferStatus.ACCEPTED }
       })
       if (claimed.count === 0) throw new BadRequestException('Offer is no longer acceptable')
+
+      // Read after the claim: the claim holds the offer row, and a counter has
+      // to claim the same row, so these terms cannot change underneath.
+      const theirs = await tx.counterOffer.findFirst({
+        where: { offerId, fromUserId: otherId },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { amountCents: true }
+      })
+      if (!theirs && userId !== requesterId) {
+        throw new ForbiddenException('Wait for the other person to answer your offer')
+      }
+      const agreedAmountCents = theirs ? theirs.amountCents : offer.amountCents
+      if (expectedAmountCents !== undefined && expectedAmountCents !== agreedAmountCents) {
+        throw new ConflictException('The amount has changed. Check the latest counteroffer before accepting')
+      }
+      if (agreedAmountCents !== offer.amountCents) {
+        // The exchange reads its price from the offer.
+        await tx.requestOffer.update({ where: { id: offerId }, data: { amountCents: agreedAmountCents } })
+      }
 
       // Atomic compare-and-set on the contended resource: the row is locked and
       // re-checked, so exactly one acceptance can move the request out of
@@ -363,7 +437,7 @@ export class RequestsService {
             requestId: offer.requestId,
             fromStatus: 'PUBLISHED',
             toStatus: 'FULFILLED',
-            actorId: requesterId,
+            actorId: userId,
             note: 'An offer was accepted'
           }
         })
@@ -378,7 +452,7 @@ export class RequestsService {
             conversationId: conversation.id
           },
           // Unique per offer, so a retry cannot duplicate the event.
-          { actorId: requesterId, dedupe: [offerId] },
+          { actorId: userId, dedupe: [offerId] },
           tx
         )
         return { conversation, transaction }
@@ -417,9 +491,15 @@ export class RequestsService {
   }
 
   private async loadRequesterOffer(requesterId: string, offerId: string, requestId?: string) {
+    const offer = await this.loadPartyOffer(requesterId, offerId, requestId)
+    if (offer.request.requesterId !== requesterId) throw new ForbiddenException()
+    return offer
+  }
+
+  private async loadPartyOffer(userId: string, offerId: string, requestId?: string) {
     const offer = await this.prisma.requestOffer.findUnique({ where: { id: offerId }, include: { request: true } })
     if (!offer || (requestId !== undefined && offer.requestId !== requestId)) throw new NotFoundException('Offer not found')
-    if (offer.request.requesterId !== requesterId) throw new ForbiddenException()
+    if (offer.request.requesterId !== userId && offer.offererId !== userId) throw new ForbiddenException()
     return offer
   }
 }

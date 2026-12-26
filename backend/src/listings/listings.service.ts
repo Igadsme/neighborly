@@ -440,6 +440,8 @@ export class ListingsService {
       seller: activeAccountWhere,
       ...(query.sellerId ? { sellerId: query.sellerId } : {}),
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
+      ...(query.condition ? { condition: query.condition } : {}),
+      ...(query.deliveryAvailable !== undefined ? { deliveryAvailable: query.deliveryAvailable } : {}),
       ...(query.city ? { city: { equals: query.city, mode: 'insensitive' } } : {}),
       ...(query.neighborhood ? { neighborhood: { equals: query.neighborhood, mode: 'insensitive' } } : {}),
       ...(search
@@ -467,6 +469,8 @@ export class ListingsService {
     const parts: Prisma.Sql[] = [Prisma.sql`row.status = CAST(${status} AS "ListingStatus")`]
     if (query.sellerId) parts.push(Prisma.sql`row."sellerId" = CAST(${query.sellerId} AS uuid)`)
     if (query.categoryId) parts.push(Prisma.sql`row."categoryId" = CAST(${query.categoryId} AS uuid)`)
+    if (query.condition) parts.push(Prisma.sql`row.condition = ${query.condition}`)
+    if (query.deliveryAvailable !== undefined) parts.push(Prisma.sql`row."deliveryAvailable" = ${query.deliveryAvailable}`)
     if (query.city) parts.push(Prisma.sql`LOWER(row.city) = LOWER(${query.city})`)
     if (query.neighborhood) parts.push(Prisma.sql`LOWER(row.neighborhood) = LOWER(${query.neighborhood})`)
     if (query.minPriceCents !== undefined) parts.push(Prisma.sql`row."priceCents" IS NOT NULL AND row."priceCents" >= ${query.minPriceCents}`)

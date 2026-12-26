@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { OfferStatus } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
@@ -15,6 +15,7 @@ type StoredOffer = {
   id: string
   requestId: string
   offererId: string
+  amountCents: number | null
   status: OfferStatus
   request: { id: string; requesterId: string }
 }
@@ -34,13 +35,16 @@ describe('RequestsService accept path', () => {
       /** Requests the acceptance path now closes as FULFILLED. */
       requests: Array<{ id: string; status: string; fulfilledAt: Date | null }>
       statusEvents: Array<{ requestId: string; toStatus: string }>
+      /** Oldest first. */
+      counters: Array<{ fromUserId: string; amountCents: number | null }>
     } = {
-      offers: [{ id: offerId, requestId, offererId, status, request: { id: requestId, requesterId } }],
+      offers: [{ id: offerId, requestId, offererId, amountCents: 6000, status, request: { id: requestId, requesterId } }],
       conversations: [],
       transactions: [],
       milestones: [],
       requests: [{ id: requestId, status: 'PUBLISHED', fulfilledAt: null }],
-      statusEvents: []
+      statusEvents: [],
+      counters: []
     }
     let sequence = 0
     const nextId = (prefix: string) => `${prefix}-${++sequence}`
@@ -63,10 +67,10 @@ describe('RequestsService accept path', () => {
       },
       requestOffer: {
         findUnique: async ({ where }: { where: { id: string } }) => state.offers.find(offer => offer.id === where.id) ?? null,
-        update: async ({ where, data }: { where: { id: string }; data: { status: OfferStatus } }) => {
+        update: async ({ where, data }: { where: { id: string }; data: Partial<Pick<StoredOffer, 'status' | 'amountCents'>> }) => {
           const offer = state.offers.find(row => row.id === where.id)
           if (!offer) return null
-          offer.status = data.status
+          Object.assign(offer, data)
           return offer
         },
         updateMany: async ({
@@ -87,6 +91,14 @@ describe('RequestsService accept path', () => {
           const offer = state.offers.find(row => row.id === where.id)
           if (!offer) throw new Error('Record not found')
           return offer
+        }
+      },
+      counterOffer: {
+        findFirst: async ({ where }: { where: { fromUserId?: string } }) =>
+          [...state.counters].reverse().find(row => !where.fromUserId || row.fromUserId === where.fromUserId) ?? null,
+        create: async ({ data }: { data: { fromUserId: string; amountCents: number | null } }) => {
+          state.counters.push({ fromUserId: data.fromUserId, amountCents: data.amountCents })
+          return { id: nextId('counter'), ...data }
         }
       },
       conversation: {
@@ -129,7 +141,16 @@ describe('RequestsService accept path', () => {
     return {
       requestOffer: client.requestOffer,
       blockedUser: { findFirst: async () => null },
-      $transaction: async (work: (tx: typeof client) => Promise<unknown>) => work(client),
+      // A failed transaction leaves the offer as it was, as the database would.
+      $transaction: async (work: (tx: typeof client) => Promise<unknown>) => {
+        const before = state.offers.map(row => ({ ...row }))
+        try {
+          return await work(client)
+        } catch (error) {
+          state.offers = before
+          throw error
+        }
+      },
       state
     }
   }
@@ -178,7 +199,52 @@ describe('RequestsService accept path', () => {
     expect(prisma.state.transactions).toHaveLength(1)
   })
 
-  it('rejects acceptance from anyone other than the requester', async () => {
+  it('lets the offerer accept the counteroffer they received, at its amount', async () => {
+    const prisma = createStore(OfferStatus.PENDING)
+    const service = await serviceFor(prisma)
+
+    await service.counterOffer(requesterId, offerId, { amountCents: 5000, message: 'Would you take $50?' })
+    await service.acceptOffer(offererId, offerId, requestId, 5000)
+
+    expect(prisma.state.offers[0]).toMatchObject({ status: OfferStatus.ACCEPTED, amountCents: 5000 })
+    expect(prisma.state.transactions).toHaveLength(1)
+  })
+
+  it('never lets someone accept their own counteroffer for the other person', async () => {
+    const prisma = createStore(OfferStatus.PENDING)
+    const service = await serviceFor(prisma)
+
+    // The offerer raised the price. Nobody agreed to it, so they cannot accept.
+    await service.counterOffer(offererId, offerId, { amountCents: 9000, message: 'I need $90.' })
+    await expect(service.acceptOffer(offererId, offerId, requestId)).rejects.toBeInstanceOf(ForbiddenException)
+
+    // The requester countered low, then accepted: they get the offerer's terms.
+    await service.counterOffer(requesterId, offerId, { amountCents: 1000, message: 'How about $10?' })
+    await service.acceptOffer(requesterId, offerId, requestId)
+    expect(prisma.state.offers[0].amountCents).toBe(9000)
+  })
+
+  it('refuses an acceptance made against an amount that has since changed', async () => {
+    const prisma = createStore(OfferStatus.PENDING)
+    const service = await serviceFor(prisma)
+
+    await service.counterOffer(offererId, offerId, { amountCents: 9000, message: 'I need $90.' })
+
+    await expect(service.acceptOffer(requesterId, offerId, requestId, 6000)).rejects.toBeInstanceOf(ConflictException)
+    expect(prisma.state.transactions).toHaveLength(0)
+  })
+
+  it('keeps the amount on the table when a counteroffer leaves it out', async () => {
+    const prisma = createStore(OfferStatus.PENDING)
+    const service = await serviceFor(prisma)
+
+    await service.counterOffer(offererId, offerId, { amountCents: 7000, message: 'I need $70.' })
+    await service.counterOffer(offererId, offerId, { message: 'I can also deliver it.' })
+
+    expect(prisma.state.counters.map(row => row.amountCents)).toEqual([7000, 7000])
+  })
+
+  it('rejects acceptance of a new offer from anyone other than the requester', async () => {
     const prisma = createStore(OfferStatus.PENDING)
     const service = await serviceFor(prisma)
 
