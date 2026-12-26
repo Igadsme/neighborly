@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
-import { Prisma, TransactionStatus } from '@prisma/client'
+import { OfferStatus, Prisma, TransactionStatus } from '@prisma/client'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeOptional, sanitizeText } from '../common/text'
 import { DOMAIN_EVENTS } from '../events/domain-events'
@@ -289,6 +289,7 @@ export class TransactionsService {
         data: { transactionId, fromStatus: from, toStatus: to, actorId: userId, note: sanitizeOptional(input.note, 1500) || null }
       })
       await settleListing(tx, transaction.listingOfferId, from, to)
+      await this.reopenRequest(tx, userId, transaction, to)
       if (input.startsAt !== undefined) {
         await tx.appointment.create({
           data: {
@@ -303,6 +304,48 @@ export class TransactionsService {
       await this.recordChange(tx, userId, transaction, to)
       return tx.transaction.findUniqueOrThrow({ where: { id: transactionId } })
     })
+  }
+
+  /**
+   * Accepting an offer closes the request, so cancelling that exchange has to
+   * open it again or the person is left with a need nobody can answer. A
+   * disputed exchange stays closed, as its listing does, and so does a request
+   * whose date has passed.
+   */
+  private async reopenRequest(tx: Tx, userId: string, transaction: Exchange, to: TransactionStatus) {
+    if (!transaction.offerId || to !== TransactionStatus.CANCELLED || transaction.status === TransactionStatus.DISPUTED) return
+    const offer = await tx.requestOffer.findUnique({
+      where: { id: transaction.offerId },
+      select: { id: true, request: { select: { id: true, title: true, requesterId: true, deadline: true } } }
+    })
+    if (!offer) return
+    await tx.requestOffer.updateMany({
+      where: { id: offer.id, status: OfferStatus.ACCEPTED },
+      data: { status: OfferStatus.WITHDRAWN }
+    })
+    const { request } = offer
+    const now = new Date()
+    if (request.deadline && request.deadline <= now) return
+    const reopened = await tx.needRequest.updateMany({
+      where: { id: request.id, status: 'FULFILLED', deletedAt: null },
+      data: { status: 'PUBLISHED', statusChangedAt: now, fulfilledAt: null }
+    })
+    if (reopened.count === 0) return
+    await tx.requestStatusEvent.create({
+      data: {
+        requestId: request.id,
+        fromStatus: 'FULFILLED',
+        toStatus: 'PUBLISHED',
+        actorId: userId,
+        note: 'The exchange was cancelled'
+      }
+    })
+    await this.outbox.record(
+      DOMAIN_EVENTS.requestReopened,
+      { requestId: request.id, requestTitle: request.title, requesterId: request.requesterId },
+      { actorId: userId, dedupe: [transaction.id] },
+      tx
+    )
   }
 
   /**

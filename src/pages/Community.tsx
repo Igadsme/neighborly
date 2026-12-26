@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Avatar, Badge, Button, Icon, SectionHeader, InlineAlert, LoadState } from '../components/ui'
 import { api, readStatus } from '../api/client'
-import type { ApiCommunityComment } from '../api/types'
+import type { ApiCommunityComment, ApiCommunityEvent, ApiCommunityPost, ApiGiveaway, ApiLostFound } from '../api/types'
+import PostEditor, { type EditablePost } from '../components/PostEditor'
+import ReportDialog, { type ReportTarget } from '../components/ReportDialog'
+import ShareButton from '../components/ShareButton'
 import EventComposer from './community/EventComposer'
 import NeighborhoodSelect, { useNeighborhoodChoice } from '../components/NeighborhoodSelect'
 import { HOME_CITY } from '../lib/neighborhoods'
@@ -11,10 +14,6 @@ import {
   communityPostCard,
   giveawayCard,
   lostFoundCard,
-  type CommunityEventCard,
-  type CommunityPostCard,
-  type GiveawayCard,
-  type LostFoundCard,
 } from '../lib/verticals'
 
 const typeConfig: Record<string, { label: string; badge: 'gray' | 'blue' | 'amber' | 'green' | 'coral' | 'navy'; emoji: string }> = {
@@ -26,10 +25,33 @@ const typeConfig: Record<string, { label: string; badge: 'gray' | 'blue' | 'ambe
   giveaway: { label: 'Giveaway', badge: 'green', emoji: '🎁' },
 }
 
+/** Puts a linked row first, whether or not the list already had it. */
+function linkedFirst<T extends { id: string }>(rows: T[], linked: T | null | undefined): T[] {
+  return linked ? [linked, ...rows.filter(row => row.id !== linked.id)] : rows
+}
+
 const reactionEmojis = ['👍', '❤️', '😮'] as const
 
-export default function Community({ onNavigate }: { onNavigate?: (page: 'messages', id?: string) => void }) {
-  const [activeTab, setActiveTab] = useState<'feed' | 'events' | 'lost_found' | 'giveaways'>('feed')
+type Tab = 'feed' | 'events' | 'lost_found' | 'giveaways'
+
+/** Names each emoji button, which would otherwise announce only the picture. */
+const reactionNames: Record<(typeof reactionEmojis)[number], string> = { '👍': 'Like', '❤️': 'Love', '😮': 'Wow' }
+
+interface CommunityProps {
+  /** `tab=` picks a tab, and `open=<id>` puts one post or event first. */
+  query?: string | null
+  viewerId?: string | null
+  onNavigate?: (page: 'messages' | 'profile', id?: string) => void
+}
+
+export default function Community({ query, viewerId = null, onNavigate }: CommunityProps) {
+  const link = new URLSearchParams(query ?? '')
+  const openId = link.get('open')
+  const linkedTab = (['events', 'lost_found', 'giveaways'] as const).find(tab => tab === link.get('tab')) ?? 'feed'
+  const [activeTab, setActiveTab] = useState<Tab>(linkedTab)
+  const [editing, setEditing] = useState<EditablePost | null>(null)
+  const [notice, setNotice] = useState('')
+  const [reporting, setReporting] = useState<ReportTarget | null>(null)
   const [filterType, setFilterType] = useState<string | null>(null)
   const [postOpen, setPostOpen] = useState(false)
   const [newTitle, setNewTitle] = useState('')
@@ -42,10 +64,10 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
   const [postError, setPostError] = useState('')
   const [actionError, setActionError] = useState('')
   const [initial, setInitial] = useState('N')
-  const [posts, setPosts] = useState<CommunityPostCard[]>([])
-  const [events, setEvents] = useState<CommunityEventCard[]>([])
-  const [lostFound, setLostFound] = useState<LostFoundCard[]>([])
-  const [giveaways, setGiveaways] = useState<GiveawayCard[]>([])
+  const [posts, setPosts] = useState<ApiCommunityPost[]>([])
+  const [events, setEvents] = useState<ApiCommunityEvent[]>([])
+  const [lostFound, setLostFound] = useState<ApiLostFound[]>([])
+  const [giveaways, setGiveaways] = useState<ApiGiveaway[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
@@ -76,15 +98,23 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
       api.auth.me().catch(() => null),
       api.community.summary().catch(() => null),
       api.community.attending().catch(() => []),
+      // Kept inside a promise so a failure here never takes the page with it.
+      Promise.resolve().then(() => api.community.myReactions()).catch(() => []),
+      openId && linkedTab === 'feed' ? api.community.post(openId).catch(() => null) : null,
+      openId && linkedTab === 'events' ? api.community.event(openId).catch(() => null) : null,
     ])
-      .then(([postRows, eventRows, lostRows, giveawayRows, me, summary, going]) => {
+      .then(([postRows, eventRows, lostRows, giveawayRows, me, summary, going, mine, linkedPost, linkedEvent]) => {
         if (!active) return
         if (Array.isArray(going)) setAttending(going)
         if (summary && typeof summary.neighbors === 'number') setNeighbors(summary.neighbors)
-        setPosts(postRows.map(communityPostCard))
-        setEvents(eventRows.map(communityEventCard))
-        setLostFound(lostRows.map(lostFoundCard))
-        setGiveaways(giveawayRows.map(giveawayCard))
+        if (Array.isArray(mine)) setReactions(Object.fromEntries(mine.map(row => [row.postId, row.emoji])))
+        setPosts(linkedFirst(postRows, linkedPost))
+        setEvents(linkedFirst(eventRows, linkedEvent))
+        setLostFound(lostRows)
+        setGiveaways(giveawayRows)
+        if (openId && ((linkedTab === 'feed' && !linkedPost) || (linkedTab === 'events' && !linkedEvent))) {
+          setActionError('That post is no longer here.')
+        }
         const letter = me?.profile?.firstName?.trim()?.[0]
         if (letter) setInitial(letter.toUpperCase())
       })
@@ -97,7 +127,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
     return () => {
       active = false
     }
-  }, [reloadKey])
+  }, [reloadKey, openId, linkedTab])
 
   const filteredPosts = posts.filter(p => {
     if (filterType && p.type !== filterType) return false
@@ -109,7 +139,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
     const previous = reactions[postId]
     setReactions(prev => ({ ...prev, [postId]: prev[postId] === emoji ? '' : emoji }))
     try {
-      const updated = communityPostCard(await api.community.react(postId, emoji))
+      const updated = await api.community.react(postId, emoji)
       setPosts(prev => prev.map(post => post.id === postId ? updated : post))
     } catch (cause: unknown) {
       setReactions(prev => ({ ...prev, [postId]: previous ?? '' }))
@@ -132,8 +162,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
     setActionError('')
     try {
       const result = await api.community.claim(id)
-      const card = giveawayCard(result.giveaway)
-      setGiveaways(prev => prev.map(item => item.id === id ? { ...card, claimed: result.claimed } : item))
+      setGiveaways(prev => prev.map(item => item.id === id ? { ...result.giveaway, claimed: result.claimed } : item))
     } catch (cause: unknown) {
       setActionError(readStatus(cause, 'Unable to claim this giveaway.'))
     }
@@ -273,8 +302,34 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
     }
   }
 
+  const editButton = (post: EditablePost, title: string) => (
+    <button
+      type="button"
+      aria-label={`Edit: ${title}`}
+      onClick={() => { setNotice(''); setEditing(post) }}
+      className="min-h-8 px-2 text-xs font-semibold text-[#2D6A4F] hover:underline"
+    >
+      Edit
+    </button>
+  )
+
   return (
     <div className="min-h-screen bg-[#FAFAF7] pb-24 md:pb-0">
+      {reporting && (
+        <ReportDialog
+          target={reporting}
+          title="Report this post"
+          onClose={() => setReporting(null)}
+          onSent={() => { setReporting(null); setNotice('Report submitted.') }}
+        />
+      )}
+      {editing && (
+        <PostEditor
+          post={editing}
+          onClose={() => setEditing(null)}
+          onDone={message => { setEditing(null); setNotice(message); setReloadKey(key => key + 1) }}
+        />
+      )}
       <div className="max-w-4xl mx-auto px-4 md:px-6 py-8">
 
         {/* Header */}
@@ -323,7 +378,8 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
           ].map(tab => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as 'feed' | 'events' | 'lost_found' | 'giveaways')}
+              aria-pressed={activeTab === tab.id}
+              onClick={() => setActiveTab(tab.id as Tab)}
               className={`flex-shrink-0 px-4 py-2 rounded-full text-sm font-medium border transition-all ${activeTab === tab.id ? 'bg-[#2D6A4F] text-white border-[#2D6A4F]' : 'bg-white text-[#5C6E8A] border-[#E8E6DF] hover:border-[#2D6A4F]/30'}`}
             >
               {tab.label}
@@ -338,6 +394,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
         ) : (
           <>
             <InlineAlert message={actionError} />
+            {notice && <p role="status" className="mb-4 text-sm font-semibold text-[#2D6A4F]">{notice}</p>}
 
             {/* Feed tab */}
             {activeTab === 'feed' && (
@@ -362,18 +419,19 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                 </div>
 
                 {/* Post prompt */}
-                <div
+                <button
+                  type="button"
                   onClick={() => { setPostError(''); setPostOpen(true) }}
-                  className="flex items-center gap-3 bg-white border border-[#E8E6DF] rounded-2xl p-4 mb-5 cursor-pointer hover:border-[#2D6A4F]/40 transition-colors"
+                  className="flex w-full text-left items-center gap-3 bg-white border border-[#E8E6DF] rounded-2xl p-4 mb-5 cursor-pointer hover:border-[#2D6A4F]/40 transition-colors"
                 >
-                  <div className="w-9 h-9 rounded-full bg-[#D8F3DC] flex items-center justify-center text-sm font-bold text-[#2D6A4F] flex-shrink-0">{initial}</div>
+                  <span className="w-9 h-9 rounded-full bg-[#D8F3DC] flex items-center justify-center text-sm font-bold text-[#2D6A4F] flex-shrink-0">{initial}</span>
                   <span className="text-sm text-[#5C6E8A]">Share something with your neighborhood...</span>
-                  <div className="ml-auto flex gap-2">
+                  <span className="ml-auto flex gap-2" aria-hidden="true">
                     {['📢', '🎭', '🔍', '🎁'].map(emoji => (
                       <span key={emoji} className="text-base">{emoji}</span>
                     ))}
-                  </div>
-                </div>
+                  </span>
+                </button>
 
                 {filteredPosts.length === 0 ? (
                   <div className="py-16 text-center">
@@ -383,16 +441,17 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {filteredPosts.map(post => {
+                    {filteredPosts.map(row => {
+                      const post = communityPostCard(row)
                       const config = typeConfig[post.type] || typeConfig.discussion
                       return (
-                        <div key={post.id} className="bg-white rounded-2xl border border-[#E8E6DF] p-5">
+                        <div key={post.id} className={`bg-white rounded-2xl border p-5 ${post.id === openId ? 'border-[#2D6A4F]' : 'border-[#E8E6DF]'}`}>
                           {/* Author */}
                           <div className="flex items-start gap-3 mb-3">
                             <Avatar src={post.author.avatar} name={post.author.name} size="sm" verified={post.author.verified} />
                             <div className="flex-1">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <p className="font-semibold text-sm text-[#1B2A4A]">{post.author.name}</p>
+                                <button type="button" onClick={() => onNavigate?.('profile', row.author.id)} className="font-semibold text-sm text-[#1B2A4A] hover:underline">{post.author.name}</button>
                                 <span className="text-[#5C6E8A] text-xs">·</span>
                                 <span className="text-xs text-[#5C6E8A]">{post.author.neighborhood}</span>
                                 <span className="text-[#5C6E8A] text-xs">·</span>
@@ -414,6 +473,8 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                               {reactionEmojis.map(emoji => (
                                 <button
                                   key={emoji}
+                                  aria-label={`${reactionNames[emoji]}: ${post.title}`}
+                                  aria-pressed={reactions[post.id] === emoji}
                                   onClick={() => void toggleReaction(post.id, emoji)}
                                   className={`text-sm px-2 py-1 rounded-lg transition-colors ${reactions[post.id] === emoji ? 'bg-[#F0FBF3]' : 'hover:bg-[#F5F4EF]'}`}
                                 >
@@ -427,6 +488,19 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                               <Icon name="message" size={13} />
                               {post.replies} replies
                             </button>
+                            <span className="ml-auto flex items-center gap-1">
+                              {row.author.id === viewerId ? editButton({ kind: 'post', row }, post.title) : (
+                                <button
+                                  type="button"
+                                  aria-label={`Report: ${post.title}`}
+                                  onClick={() => { setNotice(''); setReporting({ targetType: 'COMMUNITY_POST', targetId: post.id }) }}
+                                  className="min-h-8 px-2 text-xs text-[#5C6E8A] hover:text-[#1B2A4A]"
+                                >
+                                  Report
+                                </button>
+                              )}
+                              <ShareButton compact path={`/community?open=${post.id}`} name={post.title} />
+                            </span>
 
                           </div>
                           {replyFor === post.id && (
@@ -439,6 +513,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                               ))}
                               <div className="flex gap-2">
                                 <input
+                                  aria-label="Your reply"
                                   value={replyDraft}
                                   onChange={(event) => setReplyDraft(event.target.value)}
                                   placeholder="Write a reply..."
@@ -482,11 +557,12 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                   </div>
                 ) : (
                   <div className="grid md:grid-cols-2 gap-5">
-                    {events.map(event => {
+                    {events.map(row => {
+                      const event = communityEventCard(row)
                       const photo = mediaSrc(event.image, 'w=500&h=300&fit=crop&auto=format')
                       const going = attending.includes(event.id)
                       return (
-                        <div key={event.id} className="bg-white rounded-2xl border border-[#E8E6DF] overflow-hidden">
+                        <div key={event.id} className={`bg-white rounded-2xl border overflow-hidden ${event.id === openId ? 'border-[#2D6A4F]' : 'border-[#E8E6DF]'}`}>
                           <div className="relative h-40 bg-[#F5F4EF] overflow-hidden">
                             {photo && <img src={photo} alt={event.title} className="w-full h-full object-cover" />}
                             <div className="absolute inset-0 bg-gradient-to-t from-[#1B2A4A]/60 to-transparent" />
@@ -517,6 +593,10 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                             >
                               {going ? '✓ Going!' : 'RSVP'}
                             </button>
+                            <div className="mt-2 flex items-center justify-end gap-1">
+                              {row.organizer.id === viewerId && editButton({ kind: 'event', row }, event.title)}
+                              <ShareButton compact path={`/community?tab=events&open=${event.id}`} name={event.title} />
+                            </div>
                           </div>
                         </div>
                       )
@@ -542,7 +622,8 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {lostFound.map((item) => {
+                    {lostFound.map((row) => {
+                      const item = lostFoundCard(row)
                       const photo = mediaSrc(item.image, 'w=160&h=160&fit=crop&auto=format')
                       return (
                         <div key={item.id} className="bg-white rounded-2xl border border-[#E8E6DF] p-5 flex gap-4">
@@ -560,9 +641,11 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                             <p className="text-xs text-[#5C6E8A] mb-3">
                               <Icon name="mapPin" size={10} className="inline text-[#B94C2A]" /> {item.neighborhood} · Posted by {item.contact}
                             </p>
+                            {item.authorId === viewerId ? editButton({ kind: 'lostFound', row }, item.item) : (
                             <Button variant="outline" size="xs" disabled={contactingId === item.id} onClick={() => void contactAuthor(item.id, item.authorId, item.item)}>
                               {contactingId === item.id ? 'Contacting...' : `Contact ${item.contact}`}
                             </Button>
+                            )}
                           </div>
                         </div>
                       )
@@ -588,7 +671,10 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {giveaways.map((giveaway) => (
+                    {giveaways.map((row) => {
+                      const giveaway = giveawayCard(row)
+                      const mine = row.author.id === viewerId
+                      return (
                       <div key={giveaway.id} className={`bg-white rounded-2xl border p-5 ${giveaway.claimed ? 'border-[#E8E6DF] opacity-60' : 'border-[#D8F3DC]'}`}>
                         <div className="flex items-start gap-3">
                           <Avatar src={giveaway.poster.avatar} name={giveaway.poster.name} size="sm" verified={giveaway.poster.verified} />
@@ -602,7 +688,8 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                             <div className="flex items-center gap-2">
                               <Badge variant="green" size="sm">🎁 Free</Badge>
                               {giveaway.claimed && <Badge variant="gray" size="sm">Claimed</Badge>}
-                              {!giveaway.claimed && (
+                              {mine && editButton({ kind: 'giveaway', row }, giveaway.item)}
+                              {!mine && !giveaway.claimed && (
                                 <button onClick={() => void claimGiveaway(giveaway.id)} className="ml-2 text-sm font-semibold text-[#2D6A4F] hover:underline">
                                   I&apos;ll take it! →
                                 </button>
@@ -611,7 +698,8 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                           </div>
                         </div>
                       </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
 
@@ -636,7 +724,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
           <div className="bg-white rounded-3xl w-full max-w-lg p-6 animate-fade-in-up">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-display text-xl font-semibold text-[#1B2A4A]">New community post</h3>
-              <button onClick={() => setPostOpen(false)} className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
+              <button type="button" aria-label="Close" onClick={() => setPostOpen(false)} className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
                 <Icon name="x" size={14} />
               </button>
             </div>
@@ -646,6 +734,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
               {Object.entries(typeConfig).map(([type, { label, emoji }]) => (
                 <button
                   key={type}
+                  aria-pressed={newPostType === type}
                   onClick={() => setNewPostType(type)}
                   className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${newPostType === type ? 'bg-[#2D6A4F] text-white border-[#2D6A4F]' : 'bg-white text-[#5C6E8A] border-[#E8E6DF]'}`}
                 >
@@ -666,6 +755,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                   type="text"
                   value={newTitle}
                   onChange={e => setNewTitle(e.target.value)}
+                  aria-label="Title"
                   placeholder="Give your post a title..."
                   className="w-full h-11 px-4 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F] mb-3"
                 />
@@ -673,6 +763,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                   value={newPost}
                   onChange={e => setNewPost(e.target.value)}
                   rows={4}
+                  aria-label="Post"
                   placeholder="What do you want to share with your neighborhood?"
                   className="w-full p-4 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] resize-none focus:outline-none focus:border-[#2D6A4F] transition-all mb-3"
                 />
@@ -702,7 +793,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
               <h3 className="font-display text-xl font-semibold text-[#1B2A4A]">
                 {composer === 'lost' ? 'Post lost or found' : 'Give something away'}
               </h3>
-              <button onClick={() => setComposer(null)} className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
+              <button type="button" aria-label="Close" onClick={() => setComposer(null)} className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
                 <Icon name="x" size={14} />
               </button>
             </div>
@@ -719,6 +810,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                     {(['lost', 'found'] as const).map((kind) => (
                       <button
                         key={kind}
+                        aria-pressed={composerType === kind}
                         onClick={() => setComposerType(kind)}
                         className={`px-3 py-1.5 rounded-full text-xs font-medium border ${composerType === kind ? 'bg-[#2D6A4F] text-white border-[#2D6A4F]' : 'bg-white text-[#5C6E8A] border-[#E8E6DF]'}`}
                       >
@@ -730,6 +822,7 @@ export default function Community({ onNavigate }: { onNavigate?: (page: 'message
                 <input
                   value={composerItem}
                   onChange={(event) => setComposerItem(event.target.value)}
+                  aria-label="Item"
                   placeholder={composer === 'lost' ? 'What was lost or found?' : 'What are you giving away?'}
                   className="w-full h-11 px-4 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F] mb-3"
                 />

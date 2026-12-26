@@ -128,6 +128,25 @@ export class ServicesService {
     return presented
   }
 
+  async toggleSave(userId: string, serviceId: string) {
+    await this.get(serviceId)
+    const where = { userId, serviceId }
+    const removed = await this.prisma.serviceSave.deleteMany({ where })
+    if (removed.count > 0) return { saved: false }
+    await this.prisma.serviceSave.createMany({ data: [where], skipDuplicates: true })
+    return { saved: true }
+  }
+
+  async listSaved(userId: string) {
+    const rows = await this.prisma.serviceSave.findMany({
+      where: { userId, service: { status: 'PUBLISHED', deletedAt: null, owner: activeAccountWhere } },
+      select: { createdAt: true, service: { select: publicServiceSelect } },
+      orderBy: { createdAt: 'desc' }
+    })
+    const services = await this.withRatings(rows.map(row => presentService(row.service)))
+    return rows.map((row, index) => ({ createdAt: row.createdAt, service: services[index] }))
+  }
+
   async create(ownerId: string, input: CreateServiceDto) {
     const created = await this.prisma.serviceListing.create({
       data: {

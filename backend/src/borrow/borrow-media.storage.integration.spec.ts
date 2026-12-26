@@ -38,7 +38,7 @@ describe('Borrowing photos and evidence against PostgreSQL and object storage', 
     return {
       storage: fresh,
       borrow: new BorrowService(prisma, new OutboxWriter(prisma)),
-      listings: new ListingsService(prisma, fresh)
+      listings: new ListingsService(prisma, fresh, new OutboxWriter(prisma))
     }
   }
 

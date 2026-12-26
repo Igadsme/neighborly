@@ -9,6 +9,7 @@ import {
   ScreenTitle,
   secondaryButton
 } from "../../components/account-ui"
+import { dayToIso, laterDayToIso, localDay } from "../../lib/event-time"
 import { AvailabilityCalendar, date } from "./BorrowMarketplace"
 
 interface BorrowItemScreenProps {
@@ -64,8 +65,8 @@ export default function BorrowItemScreen({
     setBusy(true)
     try {
       const created = await api.borrow.createRequest(listingId, {
-        startAt: new Date(startAt).toISOString(),
-        endAt: new Date(endAt).toISOString(),
+        startAt: dayToIso(startAt),
+        endAt: laterDayToIso(dayToIso(startAt), endAt),
         message: message || undefined
       })
       onNavigate("borrow-detail", created.id)
@@ -258,7 +259,7 @@ export default function BorrowItemScreen({
               />
             </Field>
             <p className="text-xs text-[#5A6B85]">
-              Borrowing {date(startAt)} → {date(endAt)}.
+              Borrowing {date(dayToIso(startAt))} → {date(dayToIso(endAt))}.
               {item.maxBorrowDays != null ? ` Up to ${item.maxBorrowDays} days.` : ""}
             </p>
             <button type="submit" className={primaryButton()} disabled={busy}>
@@ -276,8 +277,7 @@ export default function BorrowItemScreen({
 }
 
 function isoDay(offset: number) {
-  const date = new Date(Date.now() + offset * 86_400_000)
-  return date.toISOString().slice(0, 10)
+  return localDay(Date.now() + offset * 86_400_000)
 }
 
 function defaultStart() {

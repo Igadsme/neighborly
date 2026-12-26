@@ -460,7 +460,7 @@ jobs:
       PUBLIC_WEB_ORIGIN: http://127.0.0.1:4173
       # Every account here signs up from one address, and the default allows
       # five in fifteen minutes. The security job tests the real limits.
-      RATE_LIMIT_AUTH_REGISTER: 50
+      RATE_LIMIT_AUTH_REGISTER: 100
       # Throwaway storage for the photo a neighbor attaches to a dispute.
       S3_ENDPOINT: http://127.0.0.1:9000
       S3_BUCKET: neighborly-e2e

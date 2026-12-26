@@ -16,6 +16,10 @@ export interface ExploreSearch {
   maxPrice?: string
   free?: boolean
   delivery?: boolean
+  /** Only sellers who confirmed their email. */
+  confirmed?: boolean
+  /** Lowest average rating, such as "4". */
+  rating?: string
 }
 
 const TEXT_KEYS = [
@@ -26,6 +30,7 @@ const TEXT_KEYS = [
   ["condition", "condition"],
   ["minPrice", "min"],
   ["maxPrice", "max"],
+  ["rating", "rating"],
 ] as const
 
 /** Query string without the leading "?". Empty when there is nothing to carry. */
@@ -37,6 +42,7 @@ export function exploreSearchString(search: ExploreSearch): string {
   }
   if (search.free) params.set("free", "1")
   if (search.delivery) params.set("delivery", "1")
+  if (search.confirmed) params.set("confirmed", "1")
   return params.toString()
 }
 
@@ -49,6 +55,7 @@ export function parseExploreSearch(text: string | null | undefined): ExploreSear
   }
   if (params.get("free") === "1") search.free = true
   if (params.get("delivery") === "1") search.delivery = true
+  if (params.get("confirmed") === "1") search.confirmed = true
   return search
 }
 

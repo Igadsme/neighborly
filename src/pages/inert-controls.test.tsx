@@ -64,16 +64,15 @@ describe("controls without a feature behind them", () => {
     expect(document.activeElement).toBe(filters)
   })
 
-  it("offers no collections or price alerts and compares only saved API fields", async () => {
+  it("offers no named collections, and compares only saved API fields", async () => {
     route((url) => {
       if (url.includes("/favorites")) return json([favorite])
       if (url.includes("/saved-searches")) return json([])
       return json([])
     })
     render(<SavedItems onNavigate={() => undefined} />)
-    fireEvent.click(await screen.findByRole("button", { name: "Compare" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Compare: Oak chair" }))
     expect(screen.queryByRole("button", { name: /new collection/i })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Price Alerts" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Compare →" }))
     const region = screen.getByRole("region", { name: "Saved listing comparison" })
     expect(region.textContent).toContain("Oak chair")
@@ -129,7 +128,7 @@ describe("controls without a feature behind them", () => {
     render(<ListingDetail listingId={id} onNavigate={() => undefined} />)
     expect(await screen.findByRole("heading", { name: "Oak chair" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: /video/i })).toBeNull()
-    expect(document.body.textContent).not.toMatch(/AI Summary|buyer protection|\d views|\d saves|Publix|or best offer/i)
+    expect(document.body.textContent).not.toMatch(/AI Summary|buyer protection|\d views|Publix|or best offer/i)
     expect(screen.queryByText(/coming soon/i)).toBeNull()
   })
 })

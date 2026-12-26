@@ -1,3 +1,4 @@
+import { resetSaved } from "../lib/saved"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import ListingDetail from "./ListingDetail"
@@ -313,6 +314,7 @@ describe("Listing detail", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     expect(await screen.findByRole("button", { name: "Saved" })).toBeTruthy()
     unmount()
+    resetSaved()
 
     listingRoutes({ favoriteStatus: 401, favoriteResult: { message: "Unauthorized" } })
     render(<ListingDetail listingId={listingId} onNavigate={onNavigate} />)
@@ -363,8 +365,14 @@ describe("Listing detail", () => {
     render(<ListingDetail listingId={listingId} onNavigate={() => undefined} />)
     expect(await screen.findByRole("button", { name: "Report this listing" })).toBeTruthy()
     fireEvent.click(screen.getAllByRole("button", { name: "Report this listing" })[0])
+    // Nothing is sent until the member says what is wrong.
+    fireEvent.click(screen.getByRole("button", { name: "Send report" }))
+    expect(screen.getByText("Choose a reason.")).toBeTruthy()
+    expect(reportBody.current).toBeNull()
+    fireEvent.change(screen.getByLabelText("What is wrong?"), { target: { value: "SCAM" } })
+    fireEvent.click(screen.getByRole("button", { name: "Send report" }))
     expect((await screen.findAllByText("Report submitted.")).length).toBeGreaterThan(0)
-    expect(reportBody.current).toEqual({ targetType: "LISTING", targetId: listingId, reason: "OTHER" })
+    expect(reportBody.current).toEqual({ targetType: "LISTING", targetId: listingId, reason: "SCAM" })
   })
 
   it("shows not-found for a non-uuid id and does not call the API", () => {

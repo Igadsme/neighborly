@@ -96,10 +96,13 @@ const STATIC_PAGES: Record<string, string> = {
   "/passport/privacy": "passport-privacy",
 }
 
+/** Screens whose query string says what to search for or which post to open. */
+const TAKES_QUERY = new Set(["explore", "create-marketplace", "housing", "services", "jobs", "community"])
+
 export function parsePath(pathname: string): ParsedRoute {
   const path = normalizePath(pathname)
   const staticPage = STATIC_PAGES[path]
-  if (staticPage === "explore" || staticPage === "create-marketplace") {
+  if (staticPage && TAKES_QUERY.has(staticPage)) {
     const query = pathname.split("?")[1]?.split("#")[0]
     return route(staticPage, { query: query || null })
   }
@@ -190,13 +193,13 @@ export function pathFor(page: string, id?: string): string | null {
     case "dashboard":
       return "/dashboard"
     case "housing":
-      return "/housing"
+      return id ? `/housing?${id}` : "/housing"
     case "services":
-      return "/services"
+      return id ? `/services?${id}` : "/services"
     case "jobs":
-      return "/jobs"
+      return id ? `/jobs?${id}` : "/jobs"
     case "community":
-      return "/community"
+      return id ? `/community?${id}` : "/community"
     case "account":
       return "/account"
     case "forgot-password":

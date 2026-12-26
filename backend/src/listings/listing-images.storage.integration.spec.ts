@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { BadRequestException, ForbiddenException } from '@nestjs/common'
 import { ListingsService } from '../listings/listings.service'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { createTestPrisma } from '../common/testing/integration-fixtures'
 import { StorageService } from '../storage/storage.service'
@@ -26,7 +27,7 @@ describe('Listing images end to end against PostgreSQL and object storage', () =
     prisma = createTestPrisma()
     await prisma.$connect()
     storage = storageServiceForTest()
-    listings = new ListingsService(prisma, storage)
+    listings = new ListingsService(prisma, storage, new OutboxWriter(prisma))
     category = '50000000-0000-4000-8000-000000000901'
     await prisma.category.upsert({
       where: { id: category },
@@ -81,7 +82,7 @@ describe('Listing images end to end against PostgreSQL and object storage', () =
     storedKeys.push(image.objectKey)
 
     // A second service instance stands in for a restart or redeploy.
-    const reloaded = new ListingsService(prisma, storageServiceForTest())
+    const reloaded = new ListingsService(prisma, storageServiceForTest(), new OutboxWriter(prisma))
     const detail = await reloaded.getForOwner(seller, listingId)
     expect(detail.images).toHaveLength(1)
 

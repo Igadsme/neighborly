@@ -1,5 +1,7 @@
+import ResendVerification from '../components/ResendVerification'
 import { useEffect, useState } from 'react'
 import { Card, StatCard, Badge, Button, Icon, SectionHeader, TabBar, EmptyState, LoadState } from '../components/ui'
+import { formatDate } from '../components/account-ui'
 import CounterForm from '../components/offers/CounterForm'
 import { api, readError, readStatus } from '../api/client'
 import { acceptLabel, isViewersTurn, theirTerms } from '../lib/offers'
@@ -7,6 +9,7 @@ import type { ApiConversation, ApiTransaction, PublicProfile } from '../api/type
 import { activityItems, unreadConversations, type ActivityItem } from '../lib/activity'
 import {
   dollars,
+  exchangeAmount,
   exchangeTitle,
   firstName,
   listingFromApi,
@@ -15,6 +18,7 @@ import {
   mediaSrc,
   offerBadge,
   offerRowsForUser,
+  personName,
   relativeTime,
   type OfferRow,
 } from '../lib/view'
@@ -118,6 +122,23 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         status: tx.status,
       }
     })
+
+  const meetups = transactions
+    .filter((tx) => ['SCHEDULED', 'IN_PROGRESS'].includes(tx.status))
+    .flatMap((tx) => {
+      const appointment = tx.appointments?.at(-1)
+      if (!appointment) return []
+      const other = tx.participants.find((p) => p.userId !== userId)
+      return [{ tx, appointment, name: personName(other?.user) }]
+    })
+    .sort((a, b) => a.appointment.startsAt.localeCompare(b.appointment.startsAt))
+
+  // What the member agreed to be paid. Neighbors pay each other directly, so
+  // this is never a balance and never proof that money changed hands.
+  const earnedCents = transactions
+    .filter((tx) => tx.status === 'COMPLETED')
+    .filter((tx) => tx.participants.some((p) => p.userId === userId && ['seller', 'offerer'].includes(p.role.toLowerCase())))
+    .reduce((sum, tx) => sum + (exchangeAmount(tx) ?? 0), 0)
 
   const activity: ActivityItem[] = activityItems({
     offers: offerRows,
@@ -272,6 +293,9 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
               </div>
               <div className="flex flex-wrap gap-2 mt-4">
                 <Badge variant={trust?.emailVerified ? 'green' : 'gray'}>{trust == null ? 'Email status unavailable' : trust.emailVerified ? '✓ Email confirmed' : 'Email not confirmed'}</Badge>
+                {trust?.emailVerified === false && (
+                  <ResendVerification className="min-h-8 rounded-lg bg-white px-3 text-xs font-semibold text-[#1B4332] disabled:opacity-60" />
+                )}
                 <Badge variant="blue">{trust?.ratingAverage == null ? 'No reviews yet' : `⭐ ${trust.ratingAverage} star rating`}</Badge>
                 <Badge variant="amber">🏅 {soldLabel}</Badge>
               </div>
@@ -281,7 +305,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
               <StatCard label="Active Listings" value={offersLoading ? '…' : String(Object.values(listingStatus).filter((status) => status === 'PUBLISHED').length)} sub="Published" icon={<Icon name="tag" size={18} />} color="green" />
               <StatCard label="Offers to answer" value={offersLoading ? '…' : String(pendingOffers.length)} sub="Waiting for your reply" icon={<Icon name="dollar" size={18} />} color="blue" />
               <StatCard label="Messages" value={offersLoading ? '…' : String(conversations.length)} sub={offersLoading ? 'In your inbox' : `${unreadConversations(conversations, userId)} unread`} icon={<Icon name="message" size={18} />} color="coral" />
-              <StatCard label="Exchanges" value={offersLoading ? '…' : String(completedExchanges)} sub="Completed" icon={<Icon name="check" size={18} />} color="amber" />
+              <StatCard label="Earned" value={offersLoading ? '…' : `$${dollars(earnedCents)}`} sub={`Agreed prices, ${completedExchanges} completed`} icon={<Icon name="check" size={18} />} color="amber" />
             </div>
 
             <SectionHeader title="Pending offers" subtitle="Offers and counteroffers waiting for your answer" />
@@ -345,6 +369,39 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                 })
               )}
             </div>
+
+            {meetups.length > 0 && (
+              <>
+                <SectionHeader title="Upcoming meetups" />
+                <div className="grid md:grid-cols-2 gap-4 mb-8">
+                  {meetups.map(({ tx, appointment, name }) => (
+                    <Card key={tx.id} className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-[#DDEEFF] flex items-center justify-center flex-shrink-0">
+                        <Icon name="calendar" size={18} className="text-[#4A7FB5]" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-sm text-[#1B2A4A]">{name}</p>
+                        <p className="text-xs text-[#5C6E8A] mt-0.5">{formatDate(appointment.startsAt)}</p>
+                        {appointment.locationNote && (
+                          <p className="flex items-center gap-1 text-xs text-[#5C6E8A] mt-1">
+                            <Icon name="mapPin" size={10} className="text-[#B94C2A]" />
+                            {appointment.locationNote}
+                          </p>
+                        )}
+                        <p className="text-xs text-[#5C6E8A] mt-0.5">Re: {exchangeTitle(tx) ?? 'Exchange'}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('messages', tx.conversationId ?? undefined)}
+                        className="min-h-6 text-xs font-semibold text-[#2B5F8E] flex-shrink-0"
+                      >
+                        Message
+                      </button>
+                    </Card>
+                  ))}
+                </div>
+              </>
+            )}
 
             <SectionHeader title="Reviews to complete" subtitle="Leave reviews for recent transactions" />
             <div className="space-y-3">
@@ -415,7 +472,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                       <Badge variant={listingStatus[listing.id] === 'SOLD' ? 'gray' : ['ARCHIVED', 'RESERVED'].includes(listingStatus[listing.id]) ? 'amber' : listingStatus[listing.id] === 'DRAFT' ? 'blue' : 'green'} size="sm">
                         {listingStatus[listing.id] === 'ARCHIVED' ? 'Paused' : listingStatus[listing.id] === 'SOLD' ? 'Sold' : listingStatus[listing.id] === 'DRAFT' ? 'Draft' : listingStatus[listing.id] === 'RESERVED' ? 'Reserved' : 'Active'}
                       </Badge>
-                      <span className="text-xs text-[#5C6E8A]">Posted {listing.postedAt}</span>
+                      <span className="text-xs text-[#5C6E8A]">Posted {listing.postedAt} · {listing.savedCount} {listing.savedCount === 1 ? 'save' : 'saves'}</span>
                     </div>
                   </div>
                 </div>
@@ -546,6 +603,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-display text-lg font-semibold text-[#1B2A4A]">Rate {reviewing.subjectName ?? 'neighbor'}</h3>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => setReviewing(null)}
                 className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center hover:bg-[#E8E6DF] transition-colors"
               >

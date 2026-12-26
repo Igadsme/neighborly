@@ -18,6 +18,7 @@ import { ServicesService } from '../services/services.service'
 import { TransactionsController } from '../transactions/transactions.controller'
 import { TransactionsService } from '../transactions/transactions.service'
 import { AccountService } from '../users/account.service'
+import { FollowsService } from '../users/follows.service'
 import { UsersController } from '../users/users.controller'
 import { UsersService } from '../users/users.service'
 
@@ -27,18 +28,19 @@ describe('write routes use named rate limits', () => {
   let app: INestApplication
   let baseUrl = ''
   let token = ''
-  const housing = { create: jest.fn(async () => ({ id: 'housing-1' })) }
+  const housing = { create: jest.fn(async () => ({ id: 'housing-1' })), toggleSave: jest.fn(async () => ({ saved: true })) }
   const jobs = { create: jest.fn(async () => ({ id: 'job-1' })) }
   const services = { create: jest.fn(async () => ({ id: 'service-1' })) }
   const community = { createPost: jest.fn(async () => ({ id: 'post-1' })) }
   const transactions = { transition: jest.fn(async () => ({ id: 'tx-1', status: 'SCHEDULED' })) }
   const account = { updateProfile: jest.fn(async () => ({ id: userId })), requestEmailChange: jest.fn(async () => ({ pending: true })) }
+  const follows = { follow: jest.fn(async () => ({ following: true })) }
   const users = { completeOnboarding: jest.fn() }
 
   beforeAll(async () => {
     process.env.JWT_SECRET = testJwtSecret
     process.env.RATE_LIMIT_ENFORCE = '1'
-    for (const name of ['HOUSING', 'JOBS', 'SERVICES', 'COMMUNITY', 'TRANSACTIONS', 'PROFILE', 'ACCOUNT_EMAIL']) {
+    for (const name of ['HOUSING', 'JOBS', 'SERVICES', 'COMMUNITY', 'TRANSACTIONS', 'PROFILE', 'ACCOUNT_EMAIL', 'SAVES']) {
       process.env[`RATE_LIMIT_${name}`] = '1'
     }
     const moduleRef = await Test.createTestingModule({
@@ -59,6 +61,7 @@ describe('write routes use named rate limits', () => {
         { provide: CommunityService, useValue: community },
         { provide: TransactionsService, useValue: transactions },
         { provide: AccountService, useValue: account },
+        { provide: FollowsService, useValue: follows },
         { provide: UsersService, useValue: users },
         {
           provide: PrismaService,
@@ -90,7 +93,7 @@ describe('write routes use named rate limits', () => {
     await app.close()
     resetRateLimitsForTests()
     delete process.env.RATE_LIMIT_ENFORCE
-    for (const name of ['HOUSING', 'JOBS', 'SERVICES', 'COMMUNITY', 'TRANSACTIONS', 'PROFILE', 'ACCOUNT_EMAIL']) {
+    for (const name of ['HOUSING', 'JOBS', 'SERVICES', 'COMMUNITY', 'TRANSACTIONS', 'PROFILE', 'ACCOUNT_EMAIL', 'SAVES']) {
       delete process.env[`RATE_LIMIT_${name}`]
     }
   })
@@ -119,6 +122,14 @@ describe('write routes use named rate limits', () => {
     expect(await second.json()).toMatchObject({ message: 'Too many requests' })
     expect(called).toHaveBeenCalledTimes(1)
   }
+
+  it('counts hearts and follows apart from posts, in one bucket', async () => {
+    const id = '44444444-4444-4444-8444-444444444444'
+    await expectLimited(`/api/v1/housing/${id}/save`, 'POST', {}, housing.toggleSave)
+    const [follow] = await twice(`/api/v1/users/${id}/follow`, 'POST', {})
+    expect(follow.status).toBe(429)
+    expect(follows.follow).not.toHaveBeenCalled()
+  })
 
   it('limits housing, jobs, services, community, transactions, profile, and email writes', async () => {
     await expectLimited('/api/v1/housing', 'POST', {

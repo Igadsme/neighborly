@@ -1,11 +1,16 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { ListingsService } from './listings.service'
 import { stubStorage } from '../common/testing/stub-storage'
 
+const outbox = { provide: OutboxWriter, useValue: { record: async () => true } }
+
 const publicSeller = {
   select: {
+    emailVerifiedAt: true,
+    passportPrivacy: { select: { showTrustSignals: true } },
     id: true,
     profile: {
       select: {
@@ -22,11 +27,11 @@ function expectPublicSeller(seller: unknown) {
   expect(seller).toEqual(publicSeller)
   const serialized = JSON.stringify(seller)
   expect(serialized).not.toContain('passwordHash')
-  expect(serialized).not.toContain('email')
+  expect(serialized).not.toContain('"email"')
   expect(serialized).not.toContain('latitude')
   expect(serialized).not.toContain('longitude')
   expect(serialized).not.toContain('phoneVerified')
-  expect(serialized).not.toContain('emailVerified')
+  expect(serialized).not.toContain('emailVerified"')
   expect(seller).not.toHaveProperty('select.passwordHash')
   expect(seller).not.toHaveProperty('select.status')
 }
@@ -35,7 +40,7 @@ describe('ListingsService public reads', () => {
   it('selects a public seller card for the published listing list', async () => {
     const findMany = jest.fn().mockResolvedValue([])
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, { provide: PrismaService, useValue: { listing: { findMany, count: async () => 1 } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findMany, count: async () => 1 } } }]
     }).compile()
 
     await moduleRef.get(ListingsService).list({ limit: 24, offset: 0 })
@@ -53,7 +58,7 @@ describe('ListingsService public reads', () => {
   it('selects a public seller card for listing detail', async () => {
     const findFirst = jest.fn().mockResolvedValue({ id: 'listing-1' })
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, { provide: PrismaService, useValue: { listing: { findFirst } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst } } }]
     }).compile()
 
     const detail = await moduleRef.get(ListingsService).get('listing-1')
@@ -89,7 +94,7 @@ describe('ListingsService public reads', () => {
       return null
     })
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, { provide: PrismaService, useValue: { listing: { findFirst } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst } } }]
     }).compile()
 
     await expect(moduleRef.get(ListingsService).get('listing-1')).rejects.toBeInstanceOf(NotFoundException)
@@ -107,7 +112,7 @@ describe('ListingsService public reads', () => {
     }
     const findFirst = jest.fn().mockResolvedValue(paused)
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, { provide: PrismaService, useValue: { listing: { findFirst } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst } } }]
     }).compile()
 
     const detail = await moduleRef.get(ListingsService).getForOwner('user-1', 'listing-1')
@@ -122,7 +127,7 @@ describe('ListingsService public reads', () => {
   it('selects a public seller card for favorites', async () => {
     const findMany = jest.fn().mockResolvedValue([])
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, { provide: PrismaService, useValue: { favorite: { findMany } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { favorite: { findMany } } }]
     }).compile()
 
     await moduleRef.get(ListingsService).listFavorites('user-1')
@@ -142,7 +147,7 @@ describe('ListingsService public reads', () => {
   it('can list a seller’s published or sold cards without coordinates', async () => {
     const findMany = jest.fn().mockResolvedValue([])
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, { provide: PrismaService, useValue: { listing: { findMany, count: async () => 1 } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findMany, count: async () => 1 } } }]
     }).compile()
     const service = moduleRef.get(ListingsService)
     const sellerId = '11111111-1111-4111-8111-111111111111'
@@ -160,7 +165,7 @@ describe('ListingsService public reads', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         ListingsService,
-        stubStorage().provider,
+        stubStorage().provider, outbox,
         { provide: PrismaService, useValue: { listing: { findMany: jest.fn(), count: jest.fn() }, $queryRaw: queryRaw } }
       ]
     }).compile()
@@ -180,7 +185,7 @@ describe('ListingsService public reads', () => {
   it('rejects an out-of-range viewer coordinate on the detail read', async () => {
     const findFirst = jest.fn()
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, { provide: PrismaService, useValue: { listing: { findFirst } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { findFirst } } }]
     }).compile()
 
     await expect(moduleRef.get(ListingsService).get('listing-1', { latitude: 91, longitude: 0 })).rejects.toBeInstanceOf(BadRequestException)
@@ -192,7 +197,7 @@ describe('ListingsService public reads', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         ListingsService,
-        stubStorage().provider,
+        stubStorage().provider, outbox,
         { provide: PrismaService, useValue: { listing: { findMany: jest.fn() }, $queryRaw: queryRaw } }
       ]
     }).compile()
@@ -244,7 +249,7 @@ describe('ListingsService owner actions', () => {
     const findUnique = jest.fn().mockResolvedValue(listingRow)
     const prisma = { listing: { findUnique, update, findMany: jest.fn(), groupBy: jest.fn() } }
     return Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, { provide: PrismaService, useValue: prisma }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: prisma }]
     })
       .compile()
       .then((moduleRef) => ({ service: moduleRef.get(ListingsService), update, prisma }))
@@ -299,7 +304,7 @@ describe('ListingsService owner actions', () => {
       { neighborhood: 'Inman Park', _count: { _all: 4 } }
     ])
     const moduleRef = await Test.createTestingModule({
-      providers: [ListingsService, stubStorage().provider, { provide: PrismaService, useValue: { listing: { groupBy } } }]
+      providers: [ListingsService, stubStorage().provider, outbox, { provide: PrismaService, useValue: { listing: { groupBy } } }]
     }).compile()
     await expect(moduleRef.get(ListingsService).neighborhoodCounts()).resolves.toEqual([
       { neighborhood: 'Inman Park', count: 4 },

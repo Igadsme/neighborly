@@ -5,6 +5,7 @@ import NeighborhoodSelect, { useNeighborhoodChoice } from "../components/Neighbo
 import { HOME_CITY } from "../lib/neighborhoods"
 import { CONDITIONS, conditionLabel } from "../lib/view"
 import { api, readError } from "../api/client"
+import { mediaUrl } from '../api/base-url'
 import type { ListingInput, StoredImage } from "../api/types"
 
 type Page = "home" | "listing" | "create-marketplace" | "community"
@@ -567,7 +568,7 @@ export default function CreateListing({ onNavigate }: CreateListingProps) {
               {/* Image */}
               <div className="h-64 bg-[#F5F4EF] overflow-hidden">
                 {uploaded[0]?.url ? (
-                  <img src={uploaded[0].url} alt={title} className="w-full h-full object-cover" />
+                  <img src={mediaUrl(uploaded[0].url)} alt={title} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-sm text-[#5C6E8A]">
                     No photo yet

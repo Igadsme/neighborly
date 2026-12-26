@@ -18,6 +18,8 @@ const mainCategories: Array<{
   desc: string
   image: string
   page: Page
+  /** Tab the community screen opens on. */
+  tab?: string
   /** Filters Explore opens with. */
   search?: ExploreSearch
   /** Listing category the count badge reads. */
@@ -29,7 +31,10 @@ const mainCategories: Array<{
   { emoji: '🔧', label: 'Services', desc: 'Cleaning, moving, repair, tutoring & more', image: 'photo-1527515545081-5db817172677', page: 'services' },
   { emoji: '🚗', label: 'Vehicles', desc: 'Cars, motorcycles, boats & parts', image: 'photo-1494976388531-d1058494cdd8', page: 'explore', search: { category: 'Vehicles' }, category: 'Vehicles' },
   { emoji: '🎁', label: 'Free', desc: 'Things neighbors would rather give than throw away', image: 'photo-1569294617726-f36c4c3b7de0', page: 'explore', search: { free: true } },
-  { emoji: '🌳', label: 'Community', desc: 'Discussions, events, giveaways, lost & found', image: 'photo-1560518883-ce09059eeffa', page: 'community' },
+  { emoji: '🌳', label: 'Community', desc: 'Discussions, announcements & recommendations', image: 'photo-1560518883-ce09059eeffa', page: 'community' },
+  { emoji: '🎭', label: 'Events', desc: 'Local events, markets, workshops & meetups', image: 'photo-1566438480900-0609be27a4be', page: 'community', tab: 'events' },
+  { emoji: '🔍', label: 'Lost & Found', desc: 'Help reunite lost pets, keys, and valuables', image: 'photo-1587300003388-59208cc962cb', page: 'community', tab: 'lost_found' },
+  { emoji: '🤝', label: 'Giveaways', desc: 'Free items neighbors are passing along', image: 'photo-1532629345422-7515f3d16bb6', page: 'community', tab: 'giveaways' },
   { emoji: '🏗️', label: 'Tools & Equipment', desc: 'Hand tools, power tools & gear', image: 'photo-1621905252507-b35492cc74b4', page: 'explore', search: { category: 'Tools & Equipment' }, category: 'Tools & Equipment' },
   { emoji: '🏡', label: 'Home & Garden', desc: 'Plants, decor & everything for the yard', image: 'photo-1416879595882-3373a0480b5b', page: 'explore', search: { category: 'Home & Garden' }, category: 'Home & Garden' },
 ]
@@ -165,7 +170,7 @@ export default function Categories({ onNavigate }: CategoriesProps) {
             return (
             <button
               key={cat.label}
-              onClick={() => onNavigate(cat.page, cat.search ? exploreSearchString(cat.search) : undefined)}
+              onClick={() => onNavigate(cat.page, cat.tab ? `tab=${cat.tab}` : cat.search ? exploreSearchString(cat.search) : undefined)}
               className="group relative overflow-hidden rounded-3xl text-left card-hover border border-[#E8E6DF] h-52"
             >
               {/* Background image */}

@@ -148,8 +148,8 @@ model BorrowAvailabilityWindow {
 /// A two-sided confirmation. A handoff is complete only when both parties
 /// have confirmed, so one side cannot unilaterally move the item.
 model BorrowHandoff {
-  id                  String                 @id @default(uuid()) @db.Uuid
-  borrowRequestId     String                 @db.Uuid
+  id                  String                  @id @default(uuid()) @db.Uuid
+  borrowRequestId     String                  @db.Uuid
   kind                BorrowHandoffKind
   /// Where and when. Private to the two participants.
   scheduledAt         DateTime?
@@ -158,8 +158,8 @@ model BorrowHandoff {
   lenderConfirmedAt   DateTime?
   completedAt         DateTime?
   cancelledAt         DateTime?
-  createdAt           DateTime               @default(now())
-  borrowRequest       BorrowRequest          @relation(fields: [borrowRequestId], references: [id], onDelete: Cascade)
+  createdAt           DateTime                @default(now())
+  borrowRequest       BorrowRequest           @relation(fields: [borrowRequestId], references: [id], onDelete: Cascade)
   conditionReports    BorrowConditionReport[]
 
   @@unique([borrowRequestId, kind])
@@ -423,6 +423,10 @@ model User {
   jobListings                   JobListing[]
   jobApplications               JobApplication[]
   jobSaves                      JobSave[]
+  housingSaves                  HousingSave[]
+  serviceSaves                  ServiceSave[]
+  following                     NeighborFollow[]          @relation("Follower")
+  followers                     NeighborFollow[]          @relation("Followed")
   serviceListings               ServiceListing[]
   serviceQuotes                 ServiceQuote[]
   communityPosts                CommunityPost[]
@@ -728,40 +732,40 @@ model Category {
 }
 
 model Listing {
-  id                  String                     @id @default(uuid()) @db.Uuid
-  sellerId            String                     @db.Uuid
-  categoryId          String                     @db.Uuid
+  id                  String                                @id @default(uuid()) @db.Uuid
+  sellerId            String                                @db.Uuid
+  categoryId          String                                @db.Uuid
   title               String
   description         String
   priceCents          Int?
   condition           String?
-  status              ListingStatus              @default(DRAFT)
+  status              ListingStatus                         @default(DRAFT)
   neighborhood        String?
   city                String?
-  latitude            Decimal?                   @db.Decimal(9, 6)
-  longitude           Decimal?                   @db.Decimal(9, 6)
+  latitude            Decimal?                              @db.Decimal(9, 6)
+  longitude           Decimal?                              @db.Decimal(9, 6)
   /// Kept in sync with latitude/longitude by neighborly_sync_location. Not read by Prisma Client.
   geog                Unsupported("geography(Point,4326)")?
   radiusMiles         Int?
-  pickupAvailable     Boolean                    @default(true)
-  deliveryAvailable   Boolean                    @default(false)
-  shippingAvailable   Boolean                    @default(false)
+  pickupAvailable     Boolean                               @default(true)
+  deliveryAvailable   Boolean                               @default(false)
+  shippingAvailable   Boolean                               @default(false)
   // Milestone 7 borrowing. A listing is a marketplace item first and a
   // borrowable item second; the flag keeps both without a second model.
-  borrowable          Boolean                    @default(false)
+  borrowable          Boolean                               @default(false)
   /// Hard ceiling on how long this item may be out, enforced server side.
   maxBorrowDays       Int?
   /// Hours of notice the lender wants before a pickup.
-  minNoticeHours      Int                        @default(12)
+  minNoticeHours      Int                                   @default(12)
   /// Handed to the borrower with the item. Never contains an address.
   usageInstructions   String?
   /// Stated for transparency only. No payment is ever processed here.
   depositCents        Int?
-  createdAt           DateTime                   @default(now())
-  updatedAt           DateTime                   @updatedAt
+  createdAt           DateTime                              @default(now())
+  updatedAt           DateTime                              @updatedAt
   deletedAt           DateTime?
-  seller              User                       @relation(fields: [sellerId], references: [id])
-  category            Category                   @relation(fields: [categoryId], references: [id])
+  seller              User                                  @relation(fields: [sellerId], references: [id])
+  category            Category                              @relation(fields: [categoryId], references: [id])
   images              ListingImage[]
   favorites           Favorite[]
   offerItems          OfferItem[]
@@ -837,37 +841,37 @@ model SavedSearch {
 }
 
 model NeedRequest {
-  id              String               @id @default(uuid()) @db.Uuid
-  requesterId     String               @db.Uuid
-  categoryId      String               @db.Uuid
+  id              String                                @id @default(uuid()) @db.Uuid
+  requesterId     String                                @db.Uuid
+  categoryId      String                                @db.Uuid
   title           String
   description     String
   /// Single budget figure kept for compatibility with the existing UI. When
   /// budgetFlexible is true the engine also accepts minBudgetCents.
   budgetCents     Int?
   minBudgetCents  Int?
-  budgetFlexible  Boolean              @default(true)
+  budgetFlexible  Boolean                               @default(true)
   /// Structured requirements (dimensions, quantity, condition floor, ...)
   /// stored as JSON so a new field does not need a migration.
   requirements    Json?
-  latitude        Decimal?             @db.Decimal(9, 6)
-  longitude       Decimal?             @db.Decimal(9, 6)
+  latitude        Decimal?                              @db.Decimal(9, 6)
+  longitude       Decimal?                              @db.Decimal(9, 6)
   /// Kept in sync with latitude/longitude by neighborly_sync_location. Not read by Prisma Client.
   geog            Unsupported("geography(Point,4326)")?
   neighborhood    String?
   city            String?
-  radiusMiles     Int                  @default(10)
+  radiusMiles     Int                                   @default(10)
   deadline        DateTime?
   urgency         String?
   mode            ExchangeMode
-  status          RequestStatus        @default(DRAFT)
-  statusChangedAt DateTime             @default(now())
+  status          RequestStatus                         @default(DRAFT)
+  statusChangedAt DateTime                              @default(now())
   fulfilledAt     DateTime?
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
+  createdAt       DateTime                              @default(now())
+  updatedAt       DateTime                              @updatedAt
   deletedAt       DateTime?
-  requester       User                 @relation(fields: [requesterId], references: [id])
-  category        Category             @relation(fields: [categoryId], references: [id])
+  requester       User                                  @relation(fields: [requesterId], references: [id])
+  category        Category                              @relation(fields: [categoryId], references: [id])
   offers          RequestOffer[]
   matches         RequestMatch[]
   statusEvents    RequestStatusEvent[]
@@ -1114,14 +1118,14 @@ model Transaction {
 }
 
 model TransactionParticipant {
-  transactionId String      @db.Uuid
-  userId        String      @db.Uuid
-  role          String
+  transactionId         String      @db.Uuid
+  userId                String      @db.Uuid
+  role                  String
   /// Set when this participant confirms the exchange is complete. The
   /// transaction stays IN_PROGRESS until every participant has a timestamp.
   completionConfirmedAt DateTime?
-  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
-  user          User        @relation(fields: [userId], references: [id])
+  transaction           Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  user                  User        @relation(fields: [userId], references: [id])
 
   @@id([transactionId, userId])
   @@index([userId])
@@ -1327,8 +1331,8 @@ model PriceHistory {
 }
 
 model HousingListing {
-  id           String         @id @default(uuid()) @db.Uuid
-  ownerId      String         @db.Uuid
+  id           String                                @id @default(uuid()) @db.Uuid
+  ownerId      String                                @db.Uuid
   title        String
   description  String
   propertyType String
@@ -1337,25 +1341,26 @@ model HousingListing {
   priceUnit    String?
   beds         Int
   baths        Int
-  sqft         Int            @default(0)
+  sqft         Int                                   @default(0)
   neighborhood String?
   city         String?
   available    String?
   lease        String?
-  pets         Boolean        @default(false)
-  furnished    Boolean        @default(false)
+  pets         Boolean                               @default(false)
+  furnished    Boolean                               @default(false)
   utilities    String?
-  verified     Boolean        @default(false)
-  status       PublishStatus  @default(PUBLISHED)
-  latitude     Decimal?       @db.Decimal(9, 6)
-  longitude    Decimal?       @db.Decimal(9, 6)
+  verified     Boolean                               @default(false)
+  status       PublishStatus                         @default(PUBLISHED)
+  latitude     Decimal?                              @db.Decimal(9, 6)
+  longitude    Decimal?                              @db.Decimal(9, 6)
   /// Kept in sync with latitude/longitude by neighborly_sync_location. Not read by Prisma Client.
   geog         Unsupported("geography(Point,4326)")?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  createdAt    DateTime                              @default(now())
+  updatedAt    DateTime                              @updatedAt
   deletedAt    DateTime?
-  owner        User           @relation(fields: [ownerId], references: [id])
+  owner        User                                  @relation(fields: [ownerId], references: [id])
   images       HousingImage[]
+  saves        HousingSave[]
 
   @@index([status, listingType, createdAt])
   @@index([geog], type: Gist)
@@ -1375,30 +1380,30 @@ model HousingImage {
 }
 
 model JobListing {
-  id               String           @id @default(uuid()) @db.Uuid
-  ownerId          String           @db.Uuid
+  id               String                                @id @default(uuid()) @db.Uuid
+  ownerId          String                                @db.Uuid
   title            String
   company          String
   logoKey          String?
   description      String
-  responsibilities String[]         @default([])
+  responsibilities String[]                              @default([])
   employmentType   String
   level            String
   salary           String
   location         String
   remote           String
   deadline         String?
-  tags             String[]         @default([])
-  verified         Boolean          @default(false)
-  status           PublishStatus    @default(PUBLISHED)
-  latitude         Decimal?         @db.Decimal(9, 6)
-  longitude        Decimal?         @db.Decimal(9, 6)
+  tags             String[]                              @default([])
+  verified         Boolean                               @default(false)
+  status           PublishStatus                         @default(PUBLISHED)
+  latitude         Decimal?                              @db.Decimal(9, 6)
+  longitude        Decimal?                              @db.Decimal(9, 6)
   /// Kept in sync with latitude/longitude by neighborly_sync_location. Not read by Prisma Client.
   geog             Unsupported("geography(Point,4326)")?
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+  createdAt        DateTime                              @default(now())
+  updatedAt        DateTime                              @updatedAt
   deletedAt        DateTime?
-  owner            User             @relation(fields: [ownerId], references: [id])
+  owner            User                                  @relation(fields: [ownerId], references: [id])
   applications     JobApplication[]
   saves            JobSave[]
 
@@ -1431,9 +1436,43 @@ model JobSave {
   @@index([jobId])
 }
 
+model HousingSave {
+  userId    String         @db.Uuid
+  housingId String         @db.Uuid
+  createdAt DateTime       @default(now())
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  housing   HousingListing @relation(fields: [housingId], references: [id], onDelete: Cascade)
+
+  @@id([userId, housingId])
+  @@index([housingId])
+}
+
+model ServiceSave {
+  userId    String         @db.Uuid
+  serviceId String         @db.Uuid
+  createdAt DateTime       @default(now())
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  service   ServiceListing @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, serviceId])
+  @@index([serviceId])
+}
+
+/// A member who wants to hear when another member posts something new.
+model NeighborFollow {
+  followerId String   @db.Uuid
+  followedId String   @db.Uuid
+  createdAt  DateTime @default(now())
+  follower   User     @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
+  followed   User     @relation("Followed", fields: [followedId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, followedId])
+  @@index([followedId])
+}
+
 model ServiceListing {
-  id                 String         @id @default(uuid()) @db.Uuid
-  ownerId            String         @db.Uuid
+  id                 String                                @id @default(uuid()) @db.Uuid
+  ownerId            String                                @db.Uuid
   title              String
   businessName       String
   description        String
@@ -1441,21 +1480,22 @@ model ServiceListing {
   startingPriceCents Int
   location           String
   availability       String
-  tags               String[]       @default([])
+  tags               String[]                              @default([])
   imageKey           String?
-  backgroundCheck    Boolean        @default(false)
-  rating             Decimal?       @db.Decimal(2, 1)
-  reviewCount        Int            @default(0)
-  status             PublishStatus  @default(PUBLISHED)
-  latitude           Decimal?       @db.Decimal(9, 6)
-  longitude          Decimal?       @db.Decimal(9, 6)
+  backgroundCheck    Boolean                               @default(false)
+  rating             Decimal?                              @db.Decimal(2, 1)
+  reviewCount        Int                                   @default(0)
+  status             PublishStatus                         @default(PUBLISHED)
+  latitude           Decimal?                              @db.Decimal(9, 6)
+  longitude          Decimal?                              @db.Decimal(9, 6)
   /// Kept in sync with latitude/longitude by neighborly_sync_location. Not read by Prisma Client.
   geog               Unsupported("geography(Point,4326)")?
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
+  createdAt          DateTime                              @default(now())
+  updatedAt          DateTime                              @updatedAt
   deletedAt          DateTime?
-  owner              User           @relation(fields: [ownerId], references: [id])
+  owner              User                                  @relation(fields: [ownerId], references: [id])
   quotes             ServiceQuote[]
+  saves              ServiceSave[]
 
   @@index([status, category, createdAt])
   @@index([geog], type: Gist)
@@ -1713,16 +1753,16 @@ model RefreshSession {
 /// drainer claims PENDING rows and delivers them through the provider,
 /// transitioning each row to DELIVERED or FAILED with exponential backoff.
 model EmailOutbox {
-  id        String   @id @default(uuid()) @db.Uuid
-  toEmail   String
-  subject   String
-  body      String
-  status    String    @default("PENDING")
-  attempts  Int       @default(0)
-  availableAt DateTime @default(now())
+  id          String    @id @default(uuid()) @db.Uuid
+  toEmail     String
+  subject     String
+  body        String
+  status      String    @default("PENDING")
+  attempts    Int       @default(0)
+  availableAt DateTime  @default(now())
   processedAt DateTime?
-  lastError String?
-  createdAt DateTime @default(now())
+  lastError   String?
+  createdAt   DateTime  @default(now())
 
   @@index([toEmail, createdAt])
   @@index([status, availableAt])

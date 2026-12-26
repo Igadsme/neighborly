@@ -82,6 +82,10 @@ export class UpdateMissionDto {
   description?: string
 
   @IsOptional()
+  @IsEnum(MissionCategory)
+  category?: MissionCategory
+
+  @IsOptional()
   @IsString()
   @MaxLength(80)
   neighborhood?: string

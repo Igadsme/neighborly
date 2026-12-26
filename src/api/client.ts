@@ -14,6 +14,9 @@ import type {
   CommunityEventInput,
   ApiConversation,
   ApiFavorite,
+  ApiFollow,
+  ApiHousingSave,
+  ApiServiceSave,
   ApiGiveaway,
   ApiHousing,
   ApiJob,
@@ -89,15 +92,8 @@ import type {
   ServiceQuery,
   ServiceQuoteInput,
 } from "./types"
+import { API_URL } from "./base-url"
 
-/**
- * Dev may call the local API when `VITE_API_URL` is unset. A production
- * build fails in Vite before this module is emitted without the variable,
- * and the localhost string is not part of that branch (`import.meta.env.DEV`
- * is false), so the shipped bundle does not fall back to localhost.
- */
-const DEV_API_URL = import.meta.env.DEV ? "http://localhost:3000/api/v1" : ""
-const API_URL = (import.meta.env.VITE_API_URL || DEV_API_URL).replace(/\/$/, "")
 /**
  * BL-033: the access token stays in localStorage. Refresh stays in the
  * httpOnly cookie, and logout still clears both. Moving the access token to
@@ -444,6 +440,11 @@ export const api = {
   users: {
     profile: (id: string) => request<PublicProfile>(`/users/${id}/profile`),
     reviews: (id: string) => request<ProfileReview[]>(`/users/${id}/reviews`),
+    following: () => request<ApiFollow[]>("/users/me/following"),
+    suggested: () => request<PublicUserCard[]>("/users/me/suggested-neighbors"),
+    follow: (id: string) => request<{ following: boolean }>(`/users/${id}/follow`, { method: "POST" }),
+    unfollow: (id: string) =>
+      request<{ following: boolean }>(`/users/${id}/follow`, { method: "DELETE" }),
     accountStatus: () => request<AccountStatus>("/users/me/status"),
     updateProfile: (input: AccountProfileInput) =>
       request<CurrentUser>("/users/me/profile", {
@@ -535,7 +536,10 @@ export const api = {
       return request<ListingPage>(`/listings${text ? `?${text}` : ""}`)
     },
     list: (query: ListingQueryParams = {}) => api.listings.search(query),
-    get: (id: string) => request<ApiListing>(`/listings/${id}`),
+    get: (id: string, from?: { latitude: number; longitude: number }) =>
+      request<ApiListing>(
+        `/listings/${id}${from ? `?latitude=${from.latitude}&longitude=${from.longitude}` : ""}`,
+      ),
     /** Owner view: includes drafts the public route deliberately hides. */
     manage: (id: string) => request<ApiListing>(`/listings/${id}/manage`),
     create: (input: ListingInput) =>
@@ -799,6 +803,7 @@ export const api = {
             status: string
             confirmedCount: number
             capacity: number
+            requiresStaffVerification: boolean
             organizer: PublicUserCard
           } | null
         }>
@@ -807,7 +812,12 @@ export const api = {
       request<unknown>(`/missions/staff/${missionId}/moderate`, {
         method: "POST",
         body: JSON.stringify({ action, note })
-      })
+      }),
+    requireStaffVerification: (missionId: string, required: boolean) =>
+      request<{ missionId: string; requiresStaffVerification: boolean }>(
+        `/missions/staff/${missionId}/staff-verification`,
+        { method: "POST", body: JSON.stringify({ required }) }
+      )
   },
 
   borrow: {
@@ -1150,6 +1160,12 @@ export const api = {
     create: (input: HousingCreateInput) =>
       request<ApiHousing>("/housing", { method: "POST", body: JSON.stringify(input) }),
     get: (id: string) => request<ApiHousing>(`/housing/${id}`),
+    update: (id: string, input: Partial<HousingCreateInput>) =>
+      request<ApiHousing>(`/housing/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    remove: (id: string) => request<unknown>(`/housing/${id}`, { method: "DELETE" }),
+    saved: () => request<ApiHousingSave[]>("/housing/saved"),
+    toggleSave: (id: string) =>
+      request<{ saved: boolean }>(`/housing/${id}/save`, { method: "POST" }),
   },
   jobs: {
     list: (query: JobQuery = {}) => request<ApiJob[]>(`/jobs${queryString(query)}`),
@@ -1167,6 +1183,9 @@ export const api = {
     create: (input: JobCreateInput) =>
       request<ApiJob>("/jobs", { method: "POST", body: JSON.stringify(input) }),
     get: (id: string) => request<ApiJob>(`/jobs/${id}`),
+    update: (id: string, input: Partial<JobCreateInput>) =>
+      request<ApiJob>(`/jobs/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    remove: (id: string) => request<unknown>(`/jobs/${id}`, { method: "DELETE" }),
   },
   services: {
     list: (query: ServiceQuery = {}) =>
@@ -1174,6 +1193,12 @@ export const api = {
     create: (input: ServiceCreateInput) =>
       request<ApiServiceListing>("/services", { method: "POST", body: JSON.stringify(input) }),
     get: (id: string) => request<ApiServiceListing>(`/services/${id}`),
+    update: (id: string, input: Partial<ServiceCreateInput>) =>
+      request<ApiServiceListing>(`/services/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    remove: (id: string) => request<unknown>(`/services/${id}`, { method: "DELETE" }),
+    saved: () => request<ApiServiceSave[]>("/services/saved"),
+    toggleSave: (id: string) =>
+      request<{ saved: boolean }>(`/services/${id}/save`, { method: "POST" }),
     requestQuote: (id: string, input: ServiceQuoteInput) =>
       request<ApiServiceQuote>(`/services/${id}/quotes`, {
         method: "POST",
@@ -1195,6 +1220,13 @@ export const api = {
     summary: () => request<CommunitySummary>("/community/summary"),
     posts: (query: CommunityPostQuery = {}) =>
       request<ApiCommunityPost[]>(`/community/posts${queryString(query)}`),
+    post: (id: string) => request<ApiCommunityPost>(`/community/posts/${id}`),
+    updatePost: (id: string, input: Partial<CommunityPostInput>) =>
+      request<ApiCommunityPost>(`/community/posts/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    removePost: (id: string) => request<unknown>(`/community/posts/${id}`, { method: "DELETE" }),
+    /** The reaction the member left on each post. */
+    myReactions: () =>
+      request<Array<{ postId: string; emoji: "👍" | "❤️" | "😮" }>>("/community/reactions/mine"),
     comments: (id: string) =>
       request<ApiCommunityComment[]>(`/community/posts/${id}/comments`),
     comment: (id: string, body: string) =>
@@ -1218,6 +1250,10 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       }),
+    event: (id: string) => request<ApiCommunityEvent>(`/community/events/${id}`),
+    updateEvent: (id: string, input: Partial<CommunityEventInput>) =>
+      request<ApiCommunityEvent>(`/community/events/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    removeEvent: (id: string) => request<unknown>(`/community/events/${id}`, { method: "DELETE" }),
     /** Ids of the events the member said they are going to. */
     attending: () => request<string[]>("/community/events/attending"),
     rsvp: (id: string) =>
@@ -1231,12 +1267,18 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       }),
+    updateLostFound: (id: string, input: Partial<LostFoundInput>) =>
+      request<ApiLostFound>(`/community/lost-found/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    removeLostFound: (id: string) => request<unknown>(`/community/lost-found/${id}`, { method: "DELETE" }),
     giveaways: () => request<ApiGiveaway[]>("/community/giveaways"),
     createGiveaway: (input: GiveawayInput) =>
       request<ApiGiveaway>("/community/giveaways", {
         method: "POST",
         body: JSON.stringify(input),
       }),
+    updateGiveaway: (id: string, input: Partial<GiveawayInput>) =>
+      request<ApiGiveaway>(`/community/giveaways/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    removeGiveaway: (id: string) => request<unknown>(`/community/giveaways/${id}`, { method: "DELETE" }),
     claim: (id: string) =>
       request<{ claimed: boolean; giveaway: ApiGiveaway }>(
         `/community/giveaways/${id}/claim`,

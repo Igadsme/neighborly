@@ -54,6 +54,12 @@ export interface HousingCreateInput {
   state?: string
   latitude?: number
   longitude?: number
+  sqft?: number
+  available?: string
+  lease?: string
+  pets?: boolean
+  furnished?: boolean
+  utilities?: string
 }
 
 export interface JobCreateInput {
@@ -65,6 +71,9 @@ export interface JobCreateInput {
   salary: string
   location: string
   remote: "Remote" | "Hybrid" | "On-site"
+  responsibilities?: string[]
+  tags?: string[]
+  deadline?: string
 }
 
 export interface ServiceCreateInput {
@@ -75,6 +84,7 @@ export interface ServiceCreateInput {
   startingPriceCents: number
   location: string
   availability: string
+  tags?: string[]
 }
 
 export interface NotificationRow {
@@ -198,6 +208,8 @@ export interface ListingQueryParams {
   status?: "PUBLISHED" | "SOLD"
   condition?: string
   deliveryAvailable?: boolean
+  emailVerifiedSeller?: boolean
+  minSellerRating?: number
   minPriceCents?: number
   maxPriceCents?: number
   city?: string
@@ -331,14 +343,20 @@ export interface ApiListing {
       lastName?: string | null
       neighborhood?: string | null
     } | null
+    /** From published reviews only. Null when there are none to show. */
+    rating?: number | null
+    reviewCount?: number
+    emailVerified?: boolean
   } | null
+  savedCount?: number
   createdAt?: string
 }
 
 export interface ApiFavorite {
-  id: string
   createdAt: string
   listing: ApiListing
+  /** The price on the day it was saved, for telling a drop from a rise. */
+  priceWhenSavedCents?: number | null
 }
 
 export interface ApiSavedSearch {
@@ -1026,6 +1044,8 @@ export interface HousingQuery {
   furnished?: boolean
   verified?: boolean
   utilitiesIncluded?: boolean
+  latitude?: number
+  longitude?: number
   sort?: "newest" | "price_asc" | "price_desc" | "beds"
   limit?: number
   offset?: number
@@ -1050,6 +1070,8 @@ export interface ApiHousing {
   furnished: boolean
   utilities?: string | null
   verified: boolean
+  /** Set when the request said where the reader is. */
+  distanceMiles?: number | null
   createdAt: string
   owner: PublicUserCard
   images: Array<{ id?: string; objectKey?: string | null; sortOrder?: number }>
@@ -1081,6 +1103,22 @@ export interface ApiJob {
   verified: boolean
   createdAt: string
   owner: PublicUserCard
+}
+
+/** Someone the member follows. Only the follower can see this list. */
+export interface ApiFollow {
+  createdAt: string
+  person: PublicUserCard
+}
+
+export interface ApiHousingSave {
+  createdAt: string
+  housing: ApiHousing
+}
+
+export interface ApiServiceSave {
+  createdAt: string
+  service: ApiServiceListing
 }
 
 export interface ApiJobSave {

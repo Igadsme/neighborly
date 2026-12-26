@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { StaffRole } from '@prisma/client'
+import { publicRating, ratingsForOwners } from '../common/public-rating'
 import { PrismaService } from '../prisma/prisma.service'
 import { CompleteOnboardingDto } from './dto'
 
@@ -101,18 +102,14 @@ export class UsersService {
     })
     if (!user?.profile) throw new NotFoundException('Profile not found')
 
-    const [rating, soldCount] = await Promise.all([
-      this.prisma.review.aggregate({
-        where: { subjectId: userId },
-        _avg: { rating: true },
-        _count: { _all: true }
-      }),
+    const [ratings, soldCount] = await Promise.all([
+      // The same source as every card: a pending or hidden review counts nowhere.
+      ratingsForOwners(this.prisma, [userId]),
       this.prisma.listing.count({
         where: { sellerId: userId, status: 'SOLD', deletedAt: null }
       })
     ])
-
-    const average = rating._avg.rating
+    const { rating, reviewCount } = publicRating(ratings, userId)
     return {
       id: user.id,
       displayName: user.profile.displayName,
@@ -123,8 +120,8 @@ export class UsersService {
       city: user.profile.city,
       memberSince: user.createdAt,
       emailVerified: user.profile.emailVerified,
-      ratingAverage: average == null ? null : Math.round(average * 10) / 10,
-      reviewCount: rating._count._all,
+      ratingAverage: rating,
+      reviewCount,
       soldCount
     }
   }

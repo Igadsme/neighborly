@@ -11,6 +11,7 @@ import {
   UpdatePrivacyDto,
   UpdateProfileDto
 } from './dto'
+import { FollowsService } from './follows.service'
 import { UsersService } from './users.service'
 
 @ApiTags('users')
@@ -20,12 +21,36 @@ import { UsersService } from './users.service'
 export class UsersController {
   constructor(
     private readonly users: UsersService,
-    private readonly account: AccountService
+    private readonly account: AccountService,
+    private readonly follows: FollowsService
   ) {}
 
   @Get('me')
   me(@Req() req: AuthenticatedRequest) {
     return this.users.me(req.user.id)
+  }
+
+  @Get('me/following')
+  following(@Req() req: AuthenticatedRequest) {
+    return this.follows.listFollowing(req.user.id)
+  }
+
+  @Get('me/suggested-neighbors')
+  suggestedNeighbors(@Req() req: AuthenticatedRequest) {
+    return this.follows.suggestions(req.user.id)
+  }
+
+  @Post(':id/follow')
+  @HttpCode(200)
+  async follow(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    await enforceRateLimit('saves', req.user.id)
+    return this.follows.follow(req.user.id, id)
+  }
+
+  @Delete(':id/follow')
+  async unfollow(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    await enforceRateLimit('saves', req.user.id)
+    return this.follows.unfollow(req.user.id, id)
   }
 
   @Patch('me/onboarding')

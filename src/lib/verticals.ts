@@ -50,9 +50,11 @@ export interface HousingCard {
     reviews: number | null
   }
   ownerId: string
+  distanceMiles: number | null
 }
 
 export interface JobCard {
+  ownerId: string
   id: string
   title: string
   company: string
@@ -73,6 +75,7 @@ export interface JobCard {
 export interface ServiceCard {
   id: string
   title: string
+  description: string
   provider: string
   avatar: string
   providerName: string
@@ -175,6 +178,7 @@ export function housingCard(
     images: row.images.map((image) => image.objectKey || "").filter(Boolean),
     verified: row.verified,
     ownerId: row.owner.id,
+    distanceMiles: row.distanceMiles ?? null,
     seller: {
       avatar: "",
       name: personName(row.owner),
@@ -187,6 +191,7 @@ export function housingCard(
 
 export function jobCard(row: ApiJob): JobCard {
   return {
+    ownerId: row.owner.id,
     id: row.id,
     title: row.title,
     company: row.company,
@@ -209,6 +214,7 @@ export function serviceCard(row: ApiServiceListing): ServiceCard {
   return {
     id: row.id,
     title: row.title,
+    description: row.description,
     provider: row.businessName,
     avatar: "",
     providerName: personName(row.owner, row.businessName),

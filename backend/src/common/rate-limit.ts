@@ -37,6 +37,8 @@ export const rateLimitPolicies = {
   // Reactions, comments, and RSVPs share this bucket with new posts, so the
   // window is a minute rather than an hour.
   community: { env: 'RATE_LIMIT_COMMUNITY', limit: 60, windowMs: 60 * 1000 },
+  // Hearts and follows are quick taps, not posts.
+  saves: { env: 'RATE_LIMIT_SAVES', limit: 60, windowMs: 60 * 1000 },
   transactions: { env: 'RATE_LIMIT_TRANSACTIONS', limit: 30, windowMs: 60 * 60 * 1000 },
   profile: { env: 'RATE_LIMIT_PROFILE', limit: 20, windowMs: 60 * 60 * 1000 },
   accountEmail: { env: 'RATE_LIMIT_ACCOUNT_EMAIL', limit: 5, windowMs: 15 * 60 * 1000 }

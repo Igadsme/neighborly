@@ -137,6 +137,6 @@ describe("Navigation accessibility", () => {
     )
     // These are icon-only, so without aria-label they are unnamed buttons
     // as far as a screen reader is concerned.
-    expect(labels).toEqual(["Home", "Requests", "Explore", "Post", "Messages", "Missions"])
+    expect(labels).toEqual(["Home", "Requests", "Explore", "Post", "Messages", "Profile"])
   })
 })

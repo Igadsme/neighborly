@@ -15,6 +15,7 @@ type Row = {
     status: string
     confirmedCount: number
     capacity: number
+    requiresStaffVerification?: boolean
     organizer: { profile?: { displayName?: string | null; firstName?: string | null } | null }
   } | null
 }
@@ -70,6 +71,25 @@ export default function CommunityModeration({ onNavigate }: { onNavigate: (page:
       await load()
     } catch (cause) {
       setError(readStatus(cause, "That action could not be applied."))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function setVerification(missionId: string, required: boolean) {
+    setBusy(true)
+    setError(null)
+    setNotice("")
+    try {
+      await api.missions.requireStaffVerification(missionId, required)
+      setNotice(
+        required
+          ? "Attendance on this mission now has to be confirmed by staff."
+          : "The organizer can confirm attendance again."
+      )
+      await load()
+    } catch (cause) {
+      setError(readStatus(cause, "That change could not be applied."))
     } finally {
       setBusy(false)
     }
@@ -165,6 +185,18 @@ export default function CommunityModeration({ onNavigate }: { onNavigate: (page:
                       }}
                     >
                       Restore mission
+                    </button>
+                    <button
+                      type="button"
+                      className={secondaryButton()}
+                      disabled={busy}
+                      onClick={() =>
+                        void setVerification(row.mission!.id, !row.mission!.requiresStaffVerification)
+                      }
+                    >
+                      {row.mission.requiresStaffVerification
+                        ? "Let the organizer confirm attendance"
+                        : "Require staff to confirm attendance"}
                     </button>
                     <button
                       type="button"

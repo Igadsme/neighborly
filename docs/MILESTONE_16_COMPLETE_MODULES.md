@@ -17,6 +17,7 @@ Done when each module's main journey passes in a real browser, for both people i
 | Community | `community.spec.ts` | Post, reply, create an event and RSVP, claim a giveaway |
 | Missions | `missions.spec.ts` | Organize, fill, wait, attend, get credit |
 | Passport | `passport.spec.ts` | Appeal a hidden review and a declined verification |
+| All | `editing.spec.ts` | Draft, edit and remove each kind of post. Change an offer or a borrow request. Save, follow, and hear about a price drop |
 
 Members are made through the API except in `two-neighbors.spec.ts`, which covers the sign-up screens. Staff roles are inserted in the database, because nothing in the product grants them.
 
@@ -49,7 +50,5 @@ Each was fixed with a regression test.
 ## Known limits
 
 - Precise coordinates that an API client stored before this milestone were not changed. The web app never sent any.
-- Cancelling an exchange that began with a request leaves the request closed. The requester posts it again.
 - Someone waitlisted for a mission before the consent fix has to leave and rejoin before attendance can be confirmed.
 - Events created before this milestone have only a text date, so they stay listed after they pass.
-- Explore's filter panel, including distance, is not shown on phones.

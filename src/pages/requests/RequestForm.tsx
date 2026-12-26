@@ -9,6 +9,7 @@ import {
   ScreenTitle,
   secondaryButton,
 } from "../../components/account-ui"
+import { dayEndToIso, localDay } from "../../lib/event-time"
 
 interface RequestFormProps {
   onDone: (request: ApiRequestSummary) => void
@@ -60,7 +61,7 @@ export default function RequestForm({
   const [radius, setRadius] = useState(String(existing?.radiusMiles ?? 10))
   const [urgency, setUrgency] = useState(existing?.urgency ?? "none")
   const [deadline, setDeadline] = useState(
-    existing?.deadline ? existing.deadline.slice(0, 10) : "",
+    existing?.deadline ? localDay(existing.deadline) : "",
   )
   const [quantity, setQuantity] = useState("1")
   const [preferredCondition, setPreferredCondition] = useState("")
@@ -91,7 +92,7 @@ export default function RequestForm({
     return null
   }
 
-  function payload(publish: boolean) {
+  function payload() {
     const parsed = budget.trim() === "" ? undefined : Math.round(Number(budget) * 100)
     const parsedMin = minBudget.trim() === "" ? undefined : Math.round(Number(minBudget) * 100)
     return {
@@ -105,12 +106,11 @@ export default function RequestForm({
       urgency,
       ...(neighborhood.trim() ? { neighborhood: neighborhood.trim() } : {}),
       ...(radius ? { radiusMiles: Number(radius) } : {}),
-      ...(deadline ? { deadline: new Date(deadline).toISOString() } : {}),
+      ...(deadline ? { deadline: dayEndToIso(deadline) } : {}),
       requirements: {
         quantity: Number(quantity) || 1,
         ...(preferredCondition.trim() ? { preferredCondition: preferredCondition.trim() } : {}),
       },
-      publish,
     }
   }
 
@@ -127,8 +127,8 @@ export default function RequestForm({
       // A double submit cannot create two requests: the button is disabled
       // while `saving` is true, and the response carries the real row.
       const result = existing
-        ? await api.requests.update(existing.id, payload(true))
-        : await api.requests.create(payload(true) as never)
+        ? await api.requests.update(existing.id, payload())
+        : await api.requests.create({ ...payload(), publish: true } as never)
       onDone(result)
     } catch (cause) {
       setError(readStatus(cause, "That request could not be saved."))
@@ -146,7 +146,7 @@ export default function RequestForm({
     }
     setSaving(true)
     try {
-      const result = await api.requests.saveDraft(payload(false) as never)
+      const result = await api.requests.saveDraft(payload() as never)
       onDone(result)
     } catch (cause) {
       setError(readError(cause, "That draft could not be saved."))

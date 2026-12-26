@@ -721,6 +721,33 @@ describe('Neighborly Borrow against real PostgreSQL', () => {
     expect(afterReports.map(row => row.phase)).toEqual(['BEFORE', 'AFTER'])
   })
 
+  it('lets the borrower set and move the return time after starting the return', async () => {
+    const lender = await makeUser('resched-lender')
+    const borrower = await makeUser('resched-borrower')
+    const item = await makeItem(lender)
+    const { request } = await requestItem(borrower, item.id)
+    await borrow.decide(lender, request.id, 'approve')
+    await borrow.schedulePickup(lender, request.id, { scheduledAt: future(2).toISOString() })
+    await borrow.confirmHandoff(borrower, request.id, BorrowHandoffKind.PICKUP)
+    await borrow.confirmHandoff(lender, request.id, BorrowHandoffKind.PICKUP)
+    await borrow.requestReturn(borrower, request.id)
+
+    for (const day of [4, 5]) {
+      const scheduledAt = future(day).toISOString()
+      await expect(borrow.requestReturn(borrower, request.id, { scheduledAt })).resolves.toMatchObject({
+        status: 'RETURN_REQUESTED'
+      })
+      const handoff = await prisma.borrowHandoff.findUniqueOrThrow({
+        where: { borrowRequestId_kind: { borrowRequestId: request.id, kind: BorrowHandoffKind.RETURN } }
+      })
+      expect(handoff.scheduledAt?.toISOString()).toBe(scheduledAt)
+    }
+    // Moving the time is not a new step in the history.
+    expect(
+      await prisma.borrowStatusEvent.count({ where: { borrowRequestId: request.id, toStatus: 'RETURN_REQUESTED' } })
+    ).toBe(1)
+  })
+
   it('refuses to complete before both sides confirm the return', async () => {
     const lender = await makeUser('early-lender')
     const borrower = await makeUser('early-borrower')

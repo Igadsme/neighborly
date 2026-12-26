@@ -239,12 +239,12 @@ describe("NotificationPreferencesScreen", () => {
     route(/\/notifications\/preferences/, () => preferences)
     render(<NotificationPreferencesScreen onNavigate={() => undefined} />)
 
-    for (const label of ["Messages", "Offers", "Requests and exchanges", "Matches", "Saved searches"]) {
+    for (const label of ["Messages", "Offers", "Requests and exchanges", "Matches", "Saved searches", "Price drops", "People you follow"]) {
       expect(await screen.findByLabelText(label)).toBeTruthy()
     }
     // Nothing sends these, so a switch for them would control nothing.
-    expect(screen.getAllByRole("checkbox")).toHaveLength(5)
-    expect(screen.queryByText(/price drops|new listings|events|community/i)).toBeNull()
+    expect(screen.getAllByRole("checkbox")).toHaveLength(7)
+    expect(screen.queryByText(/events|community/i)).toBeNull()
   })
 
   it("reports a save failure rather than claiming success", async () => {

@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 import { api, readStatus } from '../api/client'
-import type { ApiListing, ProfileReview, PublicProfile } from '../api/types'
+import type { ApiFollow, ApiListing, ProfileReview, PublicProfile } from '../api/types'
 import { Avatar, Badge, Button, Icon, ListingCard, LoadState } from '../components/ui'
+import FollowButton from '../components/FollowButton'
+import ReportDialog from '../components/ReportDialog'
+import { useSaved } from '../lib/saved'
 import { HOME_CITY } from '../lib/neighborhoods'
 import { listingFromApi, memberSince, personName, relativeTime } from '../lib/view'
 
-type Page = 'listing' | 'messages'
+type Page = 'listing' | 'messages' | 'passport-edit' | 'profile'
 
 interface ProfileProps {
   onNavigate: (p: Page, id?: string) => void
@@ -34,8 +37,11 @@ function ratingBreakdown(reviews: ProfileReview[]) {
 export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) {
   // Nobody can message, report or block themselves.
   const own = !userId || userId === viewerId
-  const [activeTab, setActiveTab] = useState<'listings' | 'reviews' | 'sold'>('listings')
+  const [activeTab, setActiveTab] = useState<'listings' | 'reviews' | 'sold' | 'following'>('listings')
   const [profileNote, setProfileNote] = useState('')
+  const [reporting, setReporting] = useState(false)
+  const [following, setFollowing] = useState<ApiFollow[]>([])
+  const follows = useSaved('neighbor')
   const [blocked, setBlocked] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -55,17 +61,6 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
       onNavigate('messages', result.conversation.id)
     } catch (cause: unknown) {
       setProfileNote(readStatus(cause, 'Unable to message this neighbor.'))
-    }
-  }
-
-  const reportProfile = async () => {
-    if (!profile) return
-    setProfileNote('')
-    try {
-      await api.safety.report({ targetType: 'USER', targetId: profile.id, reason: 'OTHER' })
-      setProfileNote('Report submitted.')
-    } catch (cause: unknown) {
-      setProfileNote(readStatus(cause, 'Unable to submit this report.'))
     }
   }
 
@@ -99,6 +94,11 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
       } else if (active) {
         setBlocked(false)
       }
+      if (own) {
+        // Only the member can see who they follow.
+        const rows = await Promise.resolve().then(() => api.users.following()).catch(() => [])
+        if (active) setFollowing(Array.isArray(rows) ? rows : [])
+      }
       const [nextProfile, nextReviews, published, sold] = await Promise.all([
         api.users.profile(id),
         api.users.reviews(id),
@@ -123,8 +123,9 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
     return () => {
       active = false
     }
-  }, [userId])
+  }, [userId, own])
 
+  const stillFollowed = follows.ready ? following.filter(({ person }) => follows.has(person.id)) : following
   const name = profile ? profileName(profile) : ''
   const since = profile ? memberSince(profile.memberSince) : ''
   const area = profile?.neighborhood || profile?.city || HOME_CITY
@@ -177,6 +178,10 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
               </div>
             </div>
             <div className="flex gap-2 pb-2">
+              {!own && userId && !blocked && <FollowButton userId={userId} name={name} />}
+              {own && (
+                <Button variant="outline" size="sm" onClick={() => onNavigate('passport-edit')}>Edit profile</Button>
+              )}
               {!own && (
                 <Button variant="primary" size="sm" onClick={() => void messageProfile()}>
                   <Icon name="message" size={13} />
@@ -234,16 +239,17 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 bg-[#F5F4EF] p-1 rounded-xl mb-6">
+        <div className="flex gap-1 overflow-x-auto scrollbar-hide bg-[#F5F4EF] p-1 rounded-xl mb-6">
           {[
             { id: 'listings', label: `Active Listings (${activeListings.length})` },
             { id: 'reviews', label: `Reviews (${profile.reviewCount})` },
             { id: 'sold', label: `Sold (${soldListings.length})` },
+            ...(own ? [{ id: 'following', label: `Following (${stillFollowed.length})` }] : []),
           ].map(tab => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as 'listings' | 'reviews' | 'sold')}
-              className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-all ${activeTab === tab.id ? 'bg-white text-[#1B2A4A] shadow-sm' : 'text-[#5C6E8A] hover:text-[#1B2A4A]'}`}
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
+              className={`flex-1 whitespace-nowrap px-4 py-2 rounded-lg text-sm font-medium transition-all ${activeTab === tab.id ? 'bg-white text-[#1B2A4A] shadow-sm' : 'text-[#5C6E8A] hover:text-[#1B2A4A]'}`}
             >
               {tab.label}
             </button>
@@ -345,11 +351,33 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
           )
         )}
 
+        {/* Following tab */}
+        {activeTab === 'following' && (
+          stillFollowed.length === 0 ? (
+            <p className="text-sm text-[#5C6E8A] text-center py-8">You are not following anyone yet. Follow a neighbor to hear when they list something.</p>
+          ) : (
+            <ul className="space-y-3">
+              {stillFollowed.map(({ person }) => (
+                <li key={person.id} className="flex items-center gap-3 rounded-2xl border border-[#E8E6DF] bg-white p-4">
+                  <Avatar name={personName(person)} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <button type="button" onClick={() => onNavigate('profile', person.id)} className="min-h-6 text-sm font-semibold text-[#1B2A4A] hover:underline">
+                      {personName(person)}
+                    </button>
+                    <p className="text-xs text-[#5C6E8A]">{person.profile?.neighborhood}</p>
+                  </div>
+                  <FollowButton userId={person.id} name={personName(person)} />
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+
         {/* Report */}
         <div className="text-center mt-8">
           {!own && (
             <button
-              onClick={() => void reportProfile()}
+              onClick={() => { setProfileNote(''); setReporting(true) }}
               className="text-xs font-medium transition-colors text-[#5C6E8A] hover:text-[#5C6E8A]"
             >
               Report this profile
@@ -362,6 +390,14 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
             >
               {blocked ? 'Unblock this profile' : 'Block this profile'}
             </button>
+          )}
+          {reporting && (
+            <ReportDialog
+              target={{ targetType: 'USER', targetId: profile.id }}
+              title="Report this profile"
+              onClose={() => setReporting(false)}
+              onSent={() => { setReporting(false); setProfileNote('Report submitted.') }}
+            />
           )}
           {profileNote && <p className="text-xs text-[#A63D27] mt-2" role="alert">{profileNote}</p>}
         </div>

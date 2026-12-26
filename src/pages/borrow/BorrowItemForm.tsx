@@ -83,12 +83,11 @@ export default function BorrowItemForm({
         maxBorrowDays: Number(maxDays),
         minNoticeHours: Number(noticeHours),
         ...(deposit.trim() !== "" ? { depositCents: Math.round(Number(deposit) * 100) } : {}),
-        ...(neighborhood.trim() ? { neighborhood: neighborhood.trim() } : {}),
-        ...(publish ? { publish: true } : {})
+        ...(neighborhood.trim() ? { neighborhood: neighborhood.trim() } : {})
       }
       const saved = existing
         ? await api.borrow.updateItem(existing.id, payload)
-        : await api.borrow.createItem(payload)
+        : await api.borrow.createItem({ ...payload, ...(publish ? { publish: true } : {}) })
       onDone(saved)
     } catch (cause) {
       setError(readStatus(cause, "That item could not be saved."))

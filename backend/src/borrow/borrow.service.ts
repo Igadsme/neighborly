@@ -856,12 +856,19 @@ export class BorrowService {
     if (!CHECKED_OUT_STATUSES.includes(request.status)) {
       throw new ConflictException(`This borrowing cannot be returned from ${request.status}`)
     }
-    const row = await this.transition(
-      borrowerId,
-      request,
-      BorrowRequestStatus.RETURN_REQUESTED,
-      { event: DOMAIN_EVENTS.borrowReturnRequested, dedupe: [requestId] }
-    )
+    // Once a return is under way, setting or moving its time is not a new step.
+    const rescheduling = request.status === BorrowRequestStatus.RETURN_REQUESTED && Boolean(input.scheduledAt)
+    const row = rescheduling
+      ? this.decorateRequest(
+          await this.prisma.borrowRequest.findUniqueOrThrow({ where: { id: requestId }, select: requestSelect }),
+          borrowerId
+        )
+      : await this.transition(
+          borrowerId,
+          request,
+          BorrowRequestStatus.RETURN_REQUESTED,
+          { event: DOMAIN_EVENTS.borrowReturnRequested, dedupe: [requestId] }
+        )
     if (input.scheduledAt) {
       await this.prisma.borrowHandoff.upsert({
         where: { borrowRequestId_kind: { borrowRequestId: requestId, kind: BorrowHandoffKind.RETURN } },

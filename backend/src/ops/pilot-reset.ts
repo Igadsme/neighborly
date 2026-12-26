@@ -477,6 +477,13 @@ async function buildSteps(db: Tx, emails: string[], userIds: string[]): Promise<
     count: db => db.housingImage.count({ where: housingImageWhere }),
     remove: db => db.housingImage.deleteMany({ where: housingImageWhere }),
   })
+  const housingSaveWhere = { OR: [{ userId: { in: userIds } }, { housingId: { in: housingIds } }] }
+  steps.push({
+    name: 'HousingSave',
+    where: () => housingSaveWhere,
+    count: db => db.housingSave.count({ where: housingSaveWhere }),
+    remove: db => db.housingSave.deleteMany({ where: housingSaveWhere }),
+  })
   const housingWhere = { id: { in: housingIds } }
   steps.push({
     name: 'HousingListing',
@@ -511,6 +518,13 @@ async function buildSteps(db: Tx, emails: string[], userIds: string[]): Promise<
     where: () => serviceQuoteWhere,
     count: db => db.serviceQuote.count({ where: serviceQuoteWhere }),
     remove: db => db.serviceQuote.deleteMany({ where: serviceQuoteWhere }),
+  })
+  const serviceSaveWhere = { OR: [{ userId: { in: userIds } }, { serviceId: { in: serviceIds } }] }
+  steps.push({
+    name: 'ServiceSave',
+    where: () => serviceSaveWhere,
+    count: db => db.serviceSave.count({ where: serviceSaveWhere }),
+    remove: db => db.serviceSave.deleteMany({ where: serviceSaveWhere }),
   })
   const serviceWhere = { id: { in: serviceIds } }
   steps.push({
@@ -558,6 +572,13 @@ async function buildSteps(db: Tx, emails: string[], userIds: string[]): Promise<
   })
 
   // Personal account state and authentication rows.
+  const neighborFollowWhere = { OR: [{ followerId: { in: userIds } }, { followedId: { in: userIds } }] }
+  steps.push({
+    name: 'NeighborFollow',
+    where: () => neighborFollowWhere,
+    count: db => db.neighborFollow.count({ where: neighborFollowWhere }),
+    remove: db => db.neighborFollow.deleteMany({ where: neighborFollowWhere }),
+  })
   for (const [delegate, name] of [
     ['savedSearch', 'SavedSearch'],
     ['notification', 'Notification'],

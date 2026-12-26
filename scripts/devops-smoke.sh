@@ -7,8 +7,10 @@ cleanup() { "${compose[@]}" down --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 "${compose[@]}" up -d postgres redis
+# Over TCP, because the first start briefly runs a private server that only the
+# socket can reach, and then shuts it down.
 for attempt in {1..30}; do
-  if "${compose[@]}" exec -T postgres pg_isready -U neighborly -d neighborly >/dev/null 2>&1 && \
+  if "${compose[@]}" exec -T postgres pg_isready -h 127.0.0.1 -U neighborly -d neighborly >/dev/null 2>&1 && \
      "${compose[@]}" exec -T redis redis-cli ping >/dev/null 2>&1; then
     break
   fi

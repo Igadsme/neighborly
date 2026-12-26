@@ -4,6 +4,7 @@ import { Avatar, Icon } from "./ui"
 import { Menu } from "./a11y"
 import { api } from "../api/client"
 import { exploreSearchString } from "../lib/explore-link"
+import { NEIGHBORHOODS } from "../lib/neighborhoods"
 
 type Page =
   | "landing"
@@ -102,6 +103,7 @@ const NAV_ITEMS: Array<{ label: string; page: Page }> = [
 
 const ACCOUNT_ITEMS: Array<{ label: string; page: Page }> = [
   { label: "My dashboard", page: "dashboard" },
+  { label: "My profile", page: "profile" },
   { label: "My listings", page: "my-listings" },
   { label: "My requests", page: "my-requests" },
   { label: "Saved items", page: "saved" },
@@ -225,6 +227,37 @@ export default function Navigation({
               </span>
             </button>
 
+            {/* Where to browse. It narrows Explore and never changes the profile. */}
+            <Menu
+              label="Browse another area"
+              align="left"
+              className="flex-shrink-0 hidden xl:block"
+              trigger={
+                <span className="flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E8E6DF] px-3 py-2 text-sm font-medium text-[#5C6E8A] transition-colors hover:bg-[#F5F4EF] hover:text-[#1B2A4A]">
+                  <Icon name="mapPin" size={13} className="text-[#B94C2A]" />
+                  Atlanta, GA
+                  <Icon name="chevronDown" size={11} />
+                </span>
+              }
+            >
+              {close =>
+                ["", ...NEIGHBORHOODS].map(name => (
+                  <button
+                    key={name || "all"}
+                    type="button"
+                    onClick={() => {
+                      if (onNavigateRoute) onNavigateRoute("explore", exploreSearchString({ neighborhood: name }))
+                      else onNavigate("explore")
+                      close()
+                    }}
+                    className="w-full text-left px-3 py-2 text-sm rounded-lg hover:bg-[#F5F4EF] text-[#1B2A4A] transition-colors"
+                  >
+                    {name || "All of Atlanta"}
+                  </button>
+                ))
+              }
+            </Menu>
+
             {/* Search entry point */}
             {/*
               min-w-0 lets this shrink below the input's intrinsic width. A
@@ -234,8 +267,13 @@ export default function Navigation({
               which produced a horizontal scrollbar on every screen at those
               widths.
             */}
-            <div className="flex-1 min-w-0 max-w-md">
-              <form role="search" onSubmit={searchFor} className="relative">
+            <div className="relative h-9 flex-1 min-w-0 max-w-md">
+              {/* Beside the links there is only room for the icon, so it opens over them while in use. */}
+              <form
+                role="search"
+                onSubmit={searchFor}
+                className="absolute inset-y-0 left-0 w-full min-w-0 transition-[min-width] focus-within:z-10 focus-within:min-w-72"
+              >
                 <Icon
                   name="search"
                   size={15}
@@ -246,7 +284,7 @@ export default function Navigation({
                   name="q"
                   aria-label="Search listings"
                   placeholder="Search..."
-                  className="w-full h-9 pl-9 pr-4 bg-[#F5F4EF] border border-transparent rounded-full text-sm text-[#1B2A4A] placeholder:text-[#5C6E8A] focus:outline-none focus:bg-white focus:border-[#2D6A4F] transition-all"
+                  className="w-full h-9 pl-9 pr-4 bg-[#F5F4EF] border border-transparent rounded-full text-sm text-[#1B2A4A] placeholder:text-[#5C6E8A] focus:outline-none focus:bg-white focus:border-[#2D6A4F] focus:shadow-md transition-all"
                 />
               </form>
             </div>
@@ -259,7 +297,7 @@ export default function Navigation({
               than wrapping, so the text links are hidden in that range and
               the bottom navigation carries those destinations instead.
             */}
-            <nav aria-label="Main" className="hidden lg:flex items-center xl:gap-1 ml-2">
+            <nav aria-label="Main" className="hidden lg:flex items-center flex-shrink-0 ml-2">
               {NAV_ITEMS.map(({ label, page }) => (
                 <button
                   key={page}
@@ -268,7 +306,7 @@ export default function Navigation({
                   // screen reader; the background alone is visual only.
                   aria-current={isActive(page) ? "page" : undefined}
                   onClick={() => onNavigate(page)}
-                  className={`px-2 xl:px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  className={`px-2 py-2 rounded-lg text-sm font-medium transition-colors ${
                     isActive(page)
                       ? "bg-[#F0FBF3] text-[#2D6A4F]"
                       : "text-[#5C6E8A] hover:text-[#1B2A4A] hover:bg-[#F5F4EF]"
@@ -280,7 +318,7 @@ export default function Navigation({
             </nav>
 
             {/* Right actions */}
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex flex-shrink-0 items-center gap-2 ml-auto">
               {/* Messages */}
               <button
                 type="button"
@@ -332,21 +370,21 @@ export default function Navigation({
               >
                 <Icon name="plus" size={14} />
                 {/* Narrow desktops have no room for the words beside the links. */}
-                <span className="whitespace-nowrap lg:sr-only xl:not-sr-only">Post Listing</span>
+                <span className="whitespace-nowrap lg:sr-only xl:not-sr-only xl:whitespace-nowrap">Post Listing</span>
               </button>
 
               {/* Profile */}
               <Menu
                 label="Account menu"
                 trigger={
-                  <>
+                  <span className="flex items-center gap-2 rounded-full border border-[#E8E6DF] py-1 pl-2 pr-3 transition-colors hover:border-[#C5CCDA]">
                     <Avatar
                       src={viewer?.avatarUrl ?? undefined}
                       name={viewer?.displayName ?? undefined}
                       size="sm"
                     />
                     <Icon name="chevronDown" size={12} className="text-[#5C6E8A]" />
-                  </>
+                  </span>
                 }
               >
                 {close => (
@@ -532,7 +570,7 @@ export default function Navigation({
               special: true,
             },
             { label: "Messages", page: "messages" as Page, icon: "message" },
-            { label: "Missions", page: "missions" as Page, icon: "user" },
+            { label: "Profile", page: "profile" as Page, icon: "user" },
           ].map(({ label, page, icon, special }) => (
             <button
               key={page}

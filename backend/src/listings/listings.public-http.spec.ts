@@ -2,6 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common'
 import { JwtModule, JwtService } from '@nestjs/jwt'
 import { Test } from '@nestjs/testing'
 import { AuthGuard } from '../auth/auth.guard'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { ListingsController } from './listings.controller'
 import { ListingsService } from './listings.service'
@@ -18,7 +19,10 @@ const publicSeller = {
     firstName: 'Ada',
     neighborhood: 'Hayes Valley',
     city: 'San Francisco'
-  }
+  },
+  rating: 4.5,
+  reviewCount: 2,
+  emailVerified: true
 }
 
 const seller = {
@@ -26,6 +30,8 @@ const seller = {
   email: 'seller@example.com',
   passwordHash: 'seller-password-hash',
   status: 'ACTIVE',
+  emailVerifiedAt: new Date('2025-01-02T00:00:00.000Z'),
+  passportPrivacy: null,
   createdAt: new Date('2025-01-01T00:00:00.000Z'),
   updatedAt: new Date('2025-06-01T00:00:00.000Z'),
   deletedAt: null,
@@ -75,6 +81,8 @@ const listing = {
     createdAt: new Date('2025-01-01T00:00:00.000Z')
   },
   seller,
+  _count: { favorites: 3 },
+  priceHistory: [],
   images: [
     {
       id: 'image-1',
@@ -197,7 +205,8 @@ function expectPublicListing(body: unknown) {
   expect(serialized).not.toContain('40.712800')
   expect(serialized).not.toContain('-74.006000')
   expect(serialized).not.toContain('phoneVerified')
-  expect(serialized).not.toContain('emailVerified')
+  expect(serialized).not.toContain('emailVerifiedAt')
+  expect(serialized).not.toContain('passportPrivacy')
   expect(serialized).not.toContain('"email"')
   expect(serialized).not.toContain('"status":"ACTIVE"')
 }
@@ -226,6 +235,9 @@ describe('Public listing HTTP reads', () => {
         deletedAt: null
       }))
     },
+    review: {
+      groupBy: jest.fn(async () => [{ subjectId: 'seller-1', _avg: { rating: 4.46 }, _count: { _all: 2 } }])
+    },
     favorite: {
       findMany: jest.fn(async (args: { select?: SelectSpec; include?: SelectSpec }) => {
         queries.favorites = args as SelectSpec
@@ -245,7 +257,7 @@ describe('Public listing HTTP reads', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [JwtModule.register({})],
       controllers: [ListingsController],
-      providers: [ListingsService, AuthGuard, stubStorage().provider, { provide: PrismaService, useValue: prisma }]
+      providers: [ListingsService, AuthGuard, stubStorage().provider, { provide: OutboxWriter, useValue: { record: async () => true } }, { provide: PrismaService, useValue: prisma }]
     }).compile()
 
     app = moduleRef.createNestApplication({ forceCloseConnections: true })

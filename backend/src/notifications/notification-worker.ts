@@ -71,9 +71,23 @@ function listingOfferIntent(type: string, payload: Record<string, unknown>, even
   }
 }
 
+function dollars(cents: unknown) {
+  const amount = Number(cents) / 100
+  if (amount === 0) return 'free'
+  return `$${amount.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 })}`
+}
+
+/** Everyone an event names, apart from whoever caused it. */
+function recipientsOf(payload: Record<string, unknown>, actorId?: string): string[] {
+  const ids = Array.isArray(payload.recipientIds) ? payload.recipientIds.map(String) : []
+  return [...new Set(ids)].filter(id => id && id !== actorId)
+}
+
 /** Which preference column governs which notification category. */
 const PREFERENCE_BY_TYPE: Record<string, keyof PreferenceFlags> = {
   message: 'messages',
+  price_drop: 'priceDrops',
+  new_listing: 'newListings',
   offer_received: 'offers',
   offer_updated: 'offers',
   offer_accepted: 'offers',
@@ -121,6 +135,8 @@ const PREFERENCE_BY_TYPE: Record<string, keyof PreferenceFlags> = {
 }
 
 export interface PreferenceFlags {
+  newListings: boolean
+  priceDrops: boolean
   messages: boolean
   offers: boolean
   matches: boolean
@@ -303,6 +319,37 @@ export class NotificationWorker implements OnModuleDestroy {
             dedupe: [eventId]
           }
         ].filter(intent => intent.userId && intent.userId !== actorId)
+
+      case DOMAIN_EVENTS.requestReopened:
+        return [
+          {
+            userId: String(payload.requesterId ?? ''),
+            type: 'request_updated',
+            title: `Your request "${payload.requestTitle ?? ''}" is open again`,
+            body: 'The exchange was cancelled, so neighbors can send you offers again.',
+            link: `/requests/${payload.requestId}`,
+            dedupe: [eventId]
+          }
+        ].filter(intent => intent.userId && intent.userId !== actorId)
+
+      case DOMAIN_EVENTS.listingPublished:
+        return recipientsOf(payload, actorId).map(userId => ({
+          userId,
+          type: 'new_listing',
+          title: `${payload.sellerName ?? 'A neighbor'} listed "${payload.listingTitle ?? 'something new'}"`,
+          link: `/listings/${payload.listingId}`,
+          dedupe: [eventId]
+        }))
+
+      case DOMAIN_EVENTS.listingPriceDropped:
+        return recipientsOf(payload, actorId).map(userId => ({
+          userId,
+          type: 'price_drop',
+          title: `Price drop on "${payload.listingTitle ?? 'something you saved'}"`,
+          body: `Now ${dollars(payload.toCents)}, down from ${dollars(payload.fromCents)}.`,
+          link: `/listings/${payload.listingId}`,
+          dedupe: [eventId]
+        }))
 
       case DOMAIN_EVENTS.listingOfferReceived:
       case DOMAIN_EVENTS.listingOfferCountered:

@@ -42,6 +42,13 @@ export class CommunityController {
     return this.community.createPost(request.user.id, input)
   }
 
+  @Get('reactions/mine')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  myReactions(@Req() request: AuthenticatedRequest) {
+    return this.community.listMyReactions(request.user.id)
+  }
+
   @Get('posts/:id')
   getPost(@Param('id', ParseUUIDPipe) id: string) {
     return this.community.getPost(id)

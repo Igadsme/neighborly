@@ -28,6 +28,7 @@ describe('SafetyService', () => {
     conversationParticipant: { findUnique: jest.fn() },
     report: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     blockedUser: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), deleteMany: jest.fn() },
+    neighborFollow: { deleteMany: jest.fn() },
     staffRoleAssignment: { findFirst: jest.fn() },
     moderationAction: { create: jest.fn() },
     $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops))

@@ -39,6 +39,8 @@ describe('Listing draft HTTP', () => {
         return stored
       })
     },
+    neighborFollow: { findMany: jest.fn(async () => []) },
+    $transaction: jest.fn(async (run: (tx: unknown) => Promise<unknown>): Promise<unknown> => run(prisma)),
     savedSearch: {
       create: jest.fn(async (args: { data: Record<string, unknown> }) => ({ id: 'search-1', ...args.data }))
     }

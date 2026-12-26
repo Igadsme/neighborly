@@ -129,6 +129,7 @@ export class MissionsService {
     }
     if (input.startAt !== undefined) data.startAt = input.startAt
     if (input.endAt !== undefined) data.endAt = input.endAt
+    if (input.category !== undefined) data.category = input.category
     if (input.requiresApproval !== undefined) data.requiresApproval = input.requiresApproval
     if (Object.keys(data).length === 0) throw new BadRequestException('Nothing to update')
 
@@ -922,6 +923,7 @@ export class MissionsService {
             startAt: true,
             confirmedCount: true,
             capacity: true,
+            requiresStaffVerification: true,
             organizer: { select: publicUserSelect }
           }
         })

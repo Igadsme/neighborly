@@ -2,15 +2,8 @@ import { useEffect, useState } from "react"
 import { api, readStatus } from "../../api/client"
 import { Alert, Field, inputClass } from "../../components/account-ui"
 import NeighborhoodSelect, { useNeighborhoodChoice } from "../../components/NeighborhoodSelect"
+import { eventLabels } from "../../lib/event-time"
 import { HOME_CITY } from "../../lib/neighborhoods"
-
-/** What everyone sees: the date and time as the organizer entered them. */
-function labels(start: Date) {
-  return {
-    dateLabel: start.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }),
-    timeLabel: start.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
-  }
-}
 
 export default function EventComposer({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const [title, setTitle] = useState("")
@@ -45,7 +38,7 @@ export default function EventComposer({ onClose, onCreated }: { onClose: () => v
         neighborhood,
         city: HOME_CITY,
         startsAt: start.toISOString(),
-        ...labels(start),
+        ...eventLabels(start),
       })
       onCreated()
     } catch (cause) {

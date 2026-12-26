@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, type FormEvent } from "react"
 import { api, readStatus } from "../../api/client"
-import type { BorrowRequest, BorrowRequestStatus } from "../../api/types"
+import type { BorrowHandoff, BorrowRequest, BorrowRequestStatus } from "../../api/types"
 import {
   Alert,
   Field,
@@ -9,7 +9,31 @@ import {
   primaryButton,
   secondaryButton
 } from "../../components/account-ui"
+import { dayToIso, laterDayToIso, localDay } from "../../lib/event-time"
 import { date } from "./BorrowMarketplace"
+
+const CONDITIONS = [
+  { value: "like_new", label: "Like new" },
+  { value: "good", label: "Good" },
+  { value: "fair", label: "Fair" },
+  { value: "worn", label: "Worn" },
+  { value: "damaged", label: "Damaged" }
+]
+
+/** Once the item is booked, either person may put its condition on record. */
+const REPORTABLE: BorrowRequestStatus[] = [
+  "APPROVED",
+  "PICKUP_SCHEDULED",
+  "CHECKED_OUT",
+  "RETURN_REQUESTED",
+  "OVERDUE",
+  "RETURNED",
+  "DISPUTED"
+]
+
+function dateTime(value: string) {
+  return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+}
 
 interface BorrowDetailProps {
   requestId: string
@@ -32,6 +56,8 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
   const [locationNote, setLocationNote] = useState("")
   const [condition, setCondition] = useState("good")
   const [conditionNotes, setConditionNotes] = useState("")
+  const [editing, setEditing] = useState(false)
+  const [returnAt, setReturnAt] = useState("")
   const [extensionEnd, setExtensionEnd] = useState("")
   const [disputeSummary, setDisputeSummary] = useState("")
   const [disputeReason, setDisputeReason] = useState("DAMAGE")
@@ -159,14 +185,29 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
                 />
               </>
             ) : (
-              <Action
-                label="Withdraw my request"
-                danger
-                disabled={busy}
-                onClick={() => act(() => api.borrow.cancel(record.id), "Request withdrawn.")}
-              />
+              <>
+                {!editing && <Action label="Change my request" disabled={busy} onClick={() => setEditing(true)} />}
+                <Action
+                  label="Withdraw my request"
+                  danger
+                  disabled={busy}
+                  onClick={() => act(() => api.borrow.cancel(record.id), "Request withdrawn.")}
+                />
+              </>
             )}
           </div>
+          {!isLender && editing && (
+            <EditRequest
+              record={record}
+              onCancel={() => setEditing(false)}
+              onSaved={() => {
+                setEditing(false)
+                setError(null)
+                setNotice("Request updated.")
+                void load()
+              }}
+            />
+          )}
         </section>
       )}
 
@@ -176,7 +217,7 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
           <h2 className="font-display text-lg font-semibold text-[#1B2A4A]">Pickup</h2>
           {pickup?.scheduledAt && (
             <p className="text-sm text-[#5A6B85]">
-              Scheduled for {date(pickup.scheduledAt)}.
+              Scheduled for {dateTime(pickup.scheduledAt)}.
               {/* Only the two participants ever see the meeting point. */}
               {pickup.locationNote ? ` Meet at: ${pickup.locationNote}` : ""}
             </p>
@@ -259,11 +300,11 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
       {/* ------------------------------------------------------ while it is out */}
       {(status === "CHECKED_OUT" || status === "RETURN_REQUESTED" || status === "OVERDUE") && (
         <section className="space-y-3">
-          <h2 className="font-display text-lg font-semibold text-[#1B2A4A]">While you have it</h2>
+          <h2 className="font-display text-lg font-semibold text-[#1B2A4A]">{isLender ? "While it is out" : "While you have it"}</h2>
           {status === "OVERDUE" && (
             <Alert tone="error">
-              This borrowing is past its due date of {date(record.endAt)}. Bring it back as soon as you
-              can.
+              This borrowing is past its due date of {date(record.endAt)}.
+              {isLender ? "" : " Bring it back as soon as you can."}
             </Alert>
           )}
           {!isLender && status !== "RETURN_REQUESTED" && (
@@ -274,20 +315,37 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
             />
           )}
           {!isLender && status === "RETURN_REQUESTED" && (
-            <Action
-              label="Schedule the return"
-              disabled={busy}
-              onClick={() =>
-                act(
-                  () =>
-                    api.borrow.requestReturn(
-                      record.id,
-                      new Date(Date.now() + 86_400_000).toISOString()
-                    ),
+            <form
+              className="space-y-2 rounded-xl border border-[#D8DED8] p-3"
+              onSubmit={event => {
+                event.preventDefault()
+                if (!returnAt) {
+                  setError("Choose a return time.")
+                  return
+                }
+                void act(
+                  () => api.borrow.requestReturn(record.id, new Date(returnAt).toISOString()),
                   "Return scheduled."
                 )
-              }
-            />
+              }}
+              noValidate
+            >
+              <Field id="return-at" label="Return time">
+                <input
+                  id="return-at"
+                  type="datetime-local"
+                  value={returnAt}
+                  onChange={event => setReturnAt(event.target.value)}
+                  className={inputClass(null)}
+                />
+              </Field>
+              <button type="submit" className={secondaryButton()} disabled={busy}>
+                {returned?.scheduledAt ? "Reschedule the return" : "Schedule the return"}
+              </button>
+            </form>
+          )}
+          {returned?.scheduledAt && !returned.completedAt && (
+            <p className="text-sm text-[#5A6B85]">Return planned for {dateTime(returned.scheduledAt)}.</p>
           )}
 
           <ConfirmPanel
@@ -321,7 +379,7 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
                 void act(
                   () =>
                     api.borrow.requestExtension(record.id, {
-                      requestedEndAt: new Date(extensionEnd).toISOString()
+                      requestedEndAt: laterDayToIso(record.endAt, extensionEnd)
                     }),
                   "Extension requested."
                 )
@@ -334,7 +392,7 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
                   id="extension-end"
                   type="date"
                   value={extensionEnd}
-                  min={record.endAt.slice(0, 10)}
+                  min={localDay(record.endAt)}
                   onChange={event => setExtensionEnd(event.target.value)}
                   className={inputClass(null)}
                 />
@@ -491,6 +549,18 @@ export default function BorrowDetail({ requestId, onNavigate }: BorrowDetailProp
         </section>
       )}
 
+      {REPORTABLE.includes(status) && (
+        <ConditionForm
+          requestId={record.id}
+          returning={["RETURN_REQUESTED", "OVERDUE", "RETURNED", "DISPUTED"].includes(status)}
+          onSaved={() => {
+            setError(null)
+            setNotice("Condition report added.")
+            void load()
+          }}
+        />
+      )}
+
       {record.events && record.events.length > 0 && (
         <details className="rounded-xl border border-[#D8DED8] bg-white p-4">
           <summary className="cursor-pointer text-sm font-medium text-[#1B2A4A]">
@@ -531,7 +601,7 @@ function ConfirmPanel({
   body: string
   record: BorrowRequest
   kind: "PICKUP" | "RETURN"
-  handoff?: { borrowerConfirmedAt?: string | null; lenderConfirmedAt?: string | null; completedAt?: string | null }
+  handoff?: BorrowHandoff
   condition: string
   notes: string
   onCondition: (value: string) => void
@@ -561,19 +631,20 @@ function ConfirmPanel({
           ? `${isLender ? "The borrower" : "The lender"} has confirmed.`
           : `Waiting on the ${isLender ? "borrower" : "lender"}.`}
       </p>
-      {kind === "PICKUP" && (
+      {!mine && (
         <div className="grid gap-2 sm:grid-cols-2">
-          <Field id={`${kind}-condition`} label="Condition at pickup">
+          <Field id={`${kind}-condition`} label={kind === "PICKUP" ? "Condition at pickup" : "Condition at return"}>
             <select
               id={`${kind}-condition`}
               value={condition}
               onChange={event => onCondition(event.target.value)}
               className={inputClass(null)}
             >
-              <option value="like_new">Like new</option>
-              <option value="good">Good</option>
-              <option value="fair">Fair</option>
-              <option value="worn">Worn</option>
+              {CONDITIONS.map(row => (
+                <option key={row.value} value={row.value}>
+                  {row.label}
+                </option>
+              ))}
             </select>
           </Field>
           <Field id={`${kind}-notes`} label="Notes (optional)">
@@ -597,6 +668,181 @@ function ConfirmPanel({
         </button>
       )}
     </div>
+  )
+}
+
+/** The borrower may change the dates or the message until the lender decides. */
+function EditRequest({
+  record,
+  onSaved,
+  onCancel
+}: {
+  record: BorrowRequest
+  onSaved: () => void
+  onCancel: () => void
+}) {
+  const [start, setStart] = useState(localDay(record.startAt))
+  const [end, setEnd] = useState(localDay(record.endAt))
+  const [message, setMessage] = useState(record.message ?? "")
+  const [problem, setProblem] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (!start || !end || end <= start) {
+      setProblem("The return date must be after the pickup date.")
+      return
+    }
+    setSaving(true)
+    setProblem(null)
+    try {
+      const startAt = start === localDay(record.startAt) ? record.startAt : dayToIso(start)
+      await api.borrow.updateRequest(record.id, {
+        startAt,
+        endAt: laterDayToIso(startAt, end),
+        message: message.trim()
+      })
+      onSaved()
+    } catch (cause) {
+      setProblem(readStatus(cause, "Your request could not be changed."))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form
+      aria-label="Change my request"
+      onSubmit={save}
+      className="space-y-3 rounded-xl border border-[#D8DED8] bg-white p-4"
+      noValidate
+    >
+      {problem && <Alert tone="error">{problem}</Alert>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field id="edit-start" label="Pick up on">
+          <input
+            id="edit-start"
+            type="date"
+            value={start}
+            min={localDay(Date.now())}
+            onChange={event => setStart(event.target.value)}
+            className={inputClass(null)}
+          />
+        </Field>
+        <Field id="edit-end" label="Return by">
+          <input
+            id="edit-end"
+            type="date"
+            value={end}
+            min={start}
+            onChange={event => setEnd(event.target.value)}
+            className={inputClass(null)}
+          />
+        </Field>
+      </div>
+      <Field id="edit-message" label="Message to the lender">
+        <textarea
+          id="edit-message"
+          rows={2}
+          maxLength={1000}
+          value={message}
+          onChange={event => setMessage(event.target.value)}
+          className={inputClass(null)}
+        />
+      </Field>
+      <div className="flex gap-2">
+        <button type="submit" className={primaryButton()} disabled={saving}>
+          {saving ? "Saving…" : "Save changes"}
+        </button>
+        <button type="button" className={secondaryButton()} onClick={onCancel}>
+          Keep it as it is
+        </button>
+      </div>
+    </form>
+  )
+}
+
+/** Adds a condition report at any point, separate from confirming a handoff. */
+function ConditionForm({
+  requestId,
+  returning,
+  onSaved
+}: {
+  requestId: string
+  returning: boolean
+  onSaved: () => void
+}) {
+  const [phase, setPhase] = useState(returning ? "AFTER" : "BEFORE")
+  const [condition, setCondition] = useState("good")
+  const [notes, setNotes] = useState("")
+  const [problem, setProblem] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setProblem(null)
+    try {
+      await api.borrow.recordCondition(requestId, { phase, condition, notes: notes.trim() || undefined })
+      setNotes("")
+      onSaved()
+    } catch (cause) {
+      setProblem(readStatus(cause, "That report could not be saved."))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <details className="rounded-xl border border-[#D8DED8] bg-white p-4">
+      <summary className="cursor-pointer text-sm font-medium text-[#1B2A4A]">Add a condition report</summary>
+      <form onSubmit={save} className="mt-3 space-y-3" noValidate>
+        <p className="text-xs text-[#5A6B85]">
+          Both of you can read these reports. They cannot be changed afterwards.
+        </p>
+        {problem && <Alert tone="error">{problem}</Alert>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id="report-phase" label="When">
+            <select
+              id="report-phase"
+              value={phase}
+              onChange={event => setPhase(event.target.value)}
+              className={inputClass(null)}
+            >
+              <option value="BEFORE">At pickup</option>
+              <option value="AFTER">At return</option>
+            </select>
+          </Field>
+          <Field id="report-condition" label="Condition">
+            <select
+              id="report-condition"
+              value={condition}
+              onChange={event => setCondition(event.target.value)}
+              className={inputClass(null)}
+            >
+              {CONDITIONS.map(row => (
+                <option key={row.value} value={row.value}>
+                  {row.label}
+                </option>
+              ))}
+              <option value="not_returned">Not returned</option>
+            </select>
+          </Field>
+        </div>
+        <Field id="report-notes" label="What you see (optional)">
+          <textarea
+            id="report-notes"
+            rows={2}
+            maxLength={2000}
+            value={notes}
+            onChange={event => setNotes(event.target.value)}
+            className={inputClass(null)}
+          />
+        </Field>
+        <button type="submit" className={secondaryButton()} disabled={saving}>
+          {saving ? "Saving…" : "Save report"}
+        </button>
+      </form>
+    </details>
   )
 }
 

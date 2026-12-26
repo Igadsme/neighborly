@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode, type ButtonHTMLAttributes } from "react"
-import { api, ApiError } from "../api/client"
+import { readStatus } from "../api/client"
 import { hasDisplayableRating } from "../lib/ratings"
-import { mediaSrc, priceLabel } from "../lib/view"
+import { useSaved, type SavedKind } from "../lib/saved"
+import { distanceLabel, mediaSrc, priceLabel } from "../lib/view"
 
 // ─── Button ────────────────────────────────────────────────────────────────────
 
@@ -487,6 +488,79 @@ export function Chip({
   )
 }
 
+// ─── SaveButton ────────────────────────────────────────────────────────────────
+
+const SAVE_LABELS: Record<SavedKind, string> = {
+  listing: "Save listing",
+  housing: "Save home",
+  service: "Save service",
+  job: "Save job",
+  neighbor: "Follow",
+}
+
+/** The heart on a card. Every one shows the member's own saved list. */
+export function SaveButton({
+  kind,
+  id,
+  name,
+  fallback = false,
+  className = "absolute top-2 right-2 w-8 h-8 bg-white/90 backdrop-blur-sm shadow-sm",
+}: {
+  kind: SavedKind
+  id: string
+  /** What is being saved, so several hearts on one page can be told apart. */
+  name: string
+  /** Shown until the saved list is known. */
+  fallback?: boolean
+  className?: string
+}) {
+  const list = useSaved(kind)
+  const [error, setError] = useState("")
+  const saved = list.ready ? list.has(id) : fallback
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          setError("")
+          list.toggle(id).catch((cause: unknown) => {
+            setError(readStatus(cause, "Saving is unavailable right now."))
+          })
+        }}
+        title={saved ? "Remove from saved items" : SAVE_LABELS[kind]}
+        // `title` alone is not an accessible name that every screen reader
+        // reliably announces, and the control is icon-only.
+        aria-label={`${saved ? "Remove from saved items" : SAVE_LABELS[kind]}: ${name}`}
+        aria-pressed={saved}
+        className={`rounded-full flex items-center justify-center hover:scale-110 transition-transform ${className}`}
+      >
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill={saved ? "#E8694A" : "none"}
+          stroke={saved ? "#E8694A" : "#5C6E8A"}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+        </svg>
+      </button>
+      {error && (
+        <span
+          role="alert"
+          className="absolute top-11 right-2 max-w-40 rounded-lg bg-[#FFF5F2] px-2 py-1 text-[10px] leading-tight text-[#C4512D] shadow-sm"
+        >
+          {error}
+        </span>
+      )}
+    </>
+  )
+}
+
 // ─── ListingCard ───────────────────────────────────────────────────────────────
 
 interface ListingCardProps {
@@ -507,21 +581,21 @@ interface ListingCardProps {
       verified: boolean
     }
     saved: boolean
+    distanceMiles?: number | null
   }
   onClick?: () => void
-  onSavedChange?: (saved: boolean) => void
   compact?: boolean
+  /** Leaves the top left corner of the photo free for a control. */
+  hideCondition?: boolean
 }
 
 export function ListingCard({
   listing,
   onClick,
-  onSavedChange,
   compact,
+  hideCondition,
 }: ListingCardProps) {
-  const [saved, setSaved] = useState(listing.saved)
   const [imgErr, setImgErr] = useState(false)
-  const [saveError, setSaveError] = useState("")
 
   return (
     <div
@@ -557,65 +631,15 @@ export function ListingCard({
             </svg>
           </div>
         )}
-        {/* Save button */}
-        <button
-          onClick={async (e) => {
-            e.stopPropagation()
-            const nextSaved = !saved
-            setSaved(nextSaved)
-            setSaveError("")
-            if (onSavedChange) {
-              onSavedChange(nextSaved)
-              return
-            }
-            try {
-              const result = await api.listings.toggleFavorite(listing.id)
-              setSaved(result.saved)
-            } catch (cause: unknown) {
-              setSaved(saved)
-              setSaveError(
-                cause instanceof ApiError
-                  ? cause.message
-                  : "Saving this listing is unavailable.",
-              )
-            }
-          }}
-          title={saveError || (saved ? "Remove from saved items" : "Save listing")}
-          // `title` alone is not an accessible name that every screen reader
-          // reliably announces, and the control is icon-only, so the state is
-          // stated explicitly and the listing is named so the button is
-          // distinguishable when several are on one page.
-          aria-label={`${saved ? "Remove from saved items" : "Save listing"}: ${listing.title}`}
-          aria-pressed={saved}
-          className="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center shadow-sm hover:scale-110 transition-transform"
-        >
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill={saved ? "#E8694A" : "none"}
-            stroke={saved ? "#E8694A" : "#5C6E8A"}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-          </svg>
-        </button>
-        {saveError && (
-          <span className="absolute top-11 right-2 max-w-40 rounded-lg bg-[#FFF5F2] px-2 py-1 text-[10px] leading-tight text-[#C4512D] shadow-sm">
-            {saveError}
-          </span>
-        )}
+        <SaveButton kind="listing" id={listing.id} name={listing.title} fallback={listing.saved} />
         {/* Free badge */}
-        {listing.isFree && (
+        {listing.isFree && !hideCondition && (
           <div className="absolute top-2 left-2">
             <Badge variant="green">Free</Badge>
           </div>
         )}
         {/* Condition */}
-        {listing.condition === "Like New" && !listing.isFree && (
+        {listing.condition === "Like New" && !listing.isFree && !hideCondition && (
           <div className="absolute top-2 left-2">
             <Badge variant="blue">Like New</Badge>
           </div>
@@ -657,7 +681,9 @@ export function ListingCard({
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
             <circle cx="12" cy="10" r="3" />
           </svg>
-          {listing.neighborhood} · {listing.postedAt}
+          {[listing.neighborhood, distanceLabel(listing.distanceMiles), listing.postedAt]
+            .filter(Boolean)
+            .join(" · ")}
         </div>
 
         {!compact && (
@@ -701,12 +727,13 @@ export function TabBar({
   onChange: (t: string) => void
 }) {
   return (
-    <div className="flex gap-1 bg-[#F5F4EF] p-1 rounded-xl">
+    <div className="flex gap-1 overflow-x-auto scrollbar-hide bg-[#F5F4EF] p-1 rounded-xl">
       {tabs.map((tab) => (
         <button
           key={tab}
+          aria-pressed={active === tab}
           onClick={() => onChange(tab)}
-          className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+          className={`flex-1 whitespace-nowrap px-4 py-2 rounded-lg text-sm font-medium transition-all ${
             active === tab
               ? "bg-white text-[#1B2A4A] shadow-sm"
               : "text-[#5C6E8A] hover:text-[#1B2A4A]"

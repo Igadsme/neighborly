@@ -117,6 +117,7 @@ export const envValidationSchema = Joi.object({
   // quietly never be scheduled.
   BORROW_OVERDUE_POLL_MS: optionalPositiveInt,
   RATE_LIMIT_REPORTS: rateLimit,
+  RATE_LIMIT_SAVES: rateLimit,
   RATE_LIMIT_HOUSING: rateLimit,
   RATE_LIMIT_JOBS: rateLimit,
   RATE_LIMIT_SERVICES: rateLimit,

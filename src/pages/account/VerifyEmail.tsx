@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react"
 import { api, readError } from "../../api/client"
+import ResendVerification from "../../components/ResendVerification"
 import { Alert, primaryButton, ScreenTitle, secondaryButton } from "../../components/account-ui"
 
 interface VerifyEmailProps {
   token: string | null
   onDone: () => void
-  onResend: () => void
 }
 
 type Phase = "verifying" | "success" | "error"
@@ -14,7 +14,7 @@ type Phase = "verifying" | "success" | "error"
  * Consumes a verification token exactly once. The token is sent to the API
  * and then dropped from component state; it is never persisted.
  */
-export default function VerifyEmail({ token, onDone, onResend }: VerifyEmailProps) {
+export default function VerifyEmail({ token, onDone }: VerifyEmailProps) {
   const [phase, setPhase] = useState<Phase>(token ? "verifying" : "error")
   const [message, setMessage] = useState(
     token ? "" : "This verification link is missing or has already been used.",
@@ -54,11 +54,9 @@ export default function VerifyEmail({ token, onDone, onResend }: VerifyEmailProp
       {phase === "error" && (
         <>
           <Alert tone="error">{message}</Alert>
-          <button type="button" className={primaryButton()} onClick={onResend}>
-            Send a new link
-          </button>
+          <ResendVerification />
           <button type="button" className={secondaryButton()} onClick={onDone}>
-            Back to sign in
+            {api.auth.hasSession() ? "Back to Neighborly" : "Back to sign in"}
           </button>
         </>
       )}

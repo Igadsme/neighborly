@@ -24,6 +24,10 @@ export interface Listing {
   description: string
   seller: Seller
   saved: boolean
+  /** How many members saved it. */
+  savedCount: number
+  /** From the reader's own neighborhood, when both ends are known. */
+  distanceMiles: number | null
   pickupAvailable: boolean
   deliveryAvailable: boolean
   shippingAvailable: boolean

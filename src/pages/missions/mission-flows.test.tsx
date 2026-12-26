@@ -640,4 +640,35 @@ describe("CommunityModeration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
     expect(await screen.findByRole("alert")).toBeTruthy()
   })
+
+  it("lets staff take over confirming attendance", async () => {
+    const queue = [
+      {
+        id: "rep1",
+        targetType: "MISSION",
+        reason: "FRAUD",
+        details: null,
+        createdAt: "2026-10-05T00:00:00.000Z",
+        reporter: { profile: { firstName: "Ada" } },
+        mission: {
+          id: missionId,
+          title: "Riverside park cleanup",
+          status: "PUBLISHED",
+          confirmedCount: 2,
+          capacity: 4,
+          requiresStaffVerification: false,
+          organizer: { profile: { firstName: "Bo" } }
+        }
+      }
+    ]
+    route(/\/staff\/queue/, () => queue)
+    route(/\/staff-verification$/, () => {
+      queue[0].mission.requiresStaffVerification = true
+      return { missionId, requiresStaffVerification: true }
+    })
+    render(<CommunityModeration onNavigate={() => undefined} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Require staff to confirm attendance" }))
+    expect(await screen.findByRole("button", { name: "Let the organizer confirm attendance" })).toBeTruthy()
+    expect(calls.find(entry => entry.url.includes("/staff-verification"))!.body).toEqual({ required: true })
+  })
 })

@@ -1,3 +1,4 @@
+import { mediaUrl } from "../api/base-url"
 import type { Listing } from "../data"
 import { HOME_CITY } from "./neighborhoods"
 import type {
@@ -19,14 +20,20 @@ export function isUuid(value: string | null | undefined) {
 
 export function mediaSrc(image: string | undefined, unsplashParams: string) {
   if (!image) return null
-  if (/^https?:\/\//i.test(image)) return image
+  if (/^(https?:\/)?\//i.test(image)) return mediaUrl(image)
   return `https://images.unsplash.com/${image}?${unsplashParams}`
 }
 
-function displayableImage(value: string) {
-  if (/^https?:\/\//i.test(value)) return value
-  if (/^photo-/i.test(value)) return value
-  return ""
+/** An uploaded photo has a `url`; one that is only a stock photo id does not. */
+function displayableImage(image: { url?: string; objectKey?: string }) {
+  if (image.url) return mediaUrl(image.url)
+  return image.objectKey && /^(https?:\/\/|photo-)/i.test(image.objectKey) ? image.objectKey : ""
+}
+
+/** "1.2 mi", or nothing when either end has no known place. */
+export function distanceLabel(miles: number | null | undefined) {
+  if (miles == null) return ""
+  return miles < 0.5 ? "under 1 mi" : `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`
 }
 
 export function memberSince(iso: string | undefined) {
@@ -107,21 +114,23 @@ export function listingFromApi(listing: ApiListing, saved = false): Listing {
     postedAt: relativeTime(listing.createdAt),
     images:
       listing.images
-        ?.map((image) => displayableImage(image.url ?? image.objectKey ?? ""))
+        ?.map(displayableImage)
         .filter(Boolean) ?? [],
     description: listing.description,
     seller: {
       id: listing.seller?.id ?? "unknown",
       name: sellerName,
       avatar: "",
-      rating: 0,
-      reviews: 0,
-      verified: false,
+      rating: listing.seller?.rating ?? 0,
+      reviews: listing.seller?.reviewCount ?? 0,
+      verified: listing.seller?.emailVerified === true,
       memberSince: "",
       neighborhood:
         listing.seller?.profile?.neighborhood ?? "",
     },
     saved,
+    savedCount: listing.savedCount ?? 0,
+    distanceMiles: listing.distanceMiles ?? null,
     pickupAvailable: listing.pickupAvailable ?? false,
     deliveryAvailable: listing.deliveryAvailable ?? false,
     shippingAvailable: listing.shippingAvailable ?? false,

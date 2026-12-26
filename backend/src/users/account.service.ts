@@ -203,6 +203,10 @@ export class AccountService {
       // Personal, non-shared state.
       await tx.favorite.deleteMany({ where: { userId } })
       await tx.savedSearch.deleteMany({ where: { userId } })
+      await tx.jobSave.deleteMany({ where: { userId } })
+      await tx.housingSave.deleteMany({ where: { userId } })
+      await tx.serviceSave.deleteMany({ where: { userId } })
+      await tx.neighborFollow.deleteMany({ where: { OR: [{ followerId: userId }, { followedId: userId }] } })
       await tx.userPreference.deleteMany({ where: { userId } })
       await tx.notificationPreference.deleteMany({ where: { userId } })
       await tx.blockedUser.deleteMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] } })

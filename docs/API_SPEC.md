@@ -74,7 +74,7 @@ Guarded.
 - `GET /users/me` — user without `passwordHash`, plus `profile`, `preference`, `notificationPreference`, and `staffRoles`. `staffRoles` is `StaffRole[]` (`MODERATOR`, `ADMIN`) from `StaffRoleAssignment`, sorted, and `[]` when the caller has no assignment. It is informational. `GET` and `POST` under `/moderation/**` still return 403 unless the server finds a `StaffRoleAssignment` for that caller.
 - `PATCH /users/me/onboarding` — optional `neighborhood`, `city`, `state`, `interests[]`, `capabilities[]`, `newListings`, `priceDrops`, `messages`, `events`, `community`. Upserts preference (`completedAt` set) and notification preference. Returns the same shape as `GET /users/me`.
 
-Not implemented: `PATCH /users/me/profile`. The Profile screen has no edit control. Follow stays local. Message on another profile calls `POST /conversations`. Report and block call `/safety` (see Safety).
+Message on another profile calls `POST /conversations`. Report and block call `/safety` (see Safety).
 
 ### Public profile
 
@@ -129,7 +129,20 @@ The Create Listing `<select>` uses a shorter hardcoded name list and resolves `c
 
 Listing detail uses the routes above. It does not add endpoints. For a UUID id, the page calls `GET /listings/:id` and does not fill the main body from `src/data` fixtures. Similar cards call `GET /listings` with `categoryId` when the listing has one (`limit` 8). If that category has no other published row, the client calls `GET /listings?limit=8` and drops the current id. The seller block uses the public seller card on the listing (`id`, display name or first name, neighborhood). It does not render email, `passwordHash`, last name, or coordinates. `POST /listings/:id/favorite` still toggles save for a signed-in caller. A 401 on that toggle shows "Sign in to continue." Make an offer and Reserve use the listing offer routes below.
 
-Not implemented on this module: image presign and a price-drop feed.
+`GET /listings` also takes `emailVerifiedSeller=true` and `minSellerRating` (1 to 5). Rows carry `savedCount`, `distanceMiles` when the search has a center, and the seller's `rating`, `reviewCount` and `emailVerified`. `GET /listings/favorites` rows carry `priceWhenSavedCents`.
+
+#### Following and saving
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| `GET` | `/users/me/following` | People the caller follows. Private: nobody else can read it and the followed person is not told. |
+| `GET` | `/users/me/suggested-neighbors` | Active sellers the caller does not follow yet. |
+| `POST`, `DELETE` | `/users/:id/follow` | Follow or stop following. |
+| `GET` | `/housing/saved`, `/services/saved` | The caller's saved homes and services. |
+| `POST` | `/housing/:id/save`, `/services/:id/save` | Toggle. |
+| `GET` | `/community/reactions/mine` | Which posts the caller reacted to, and how. |
+
+Lowering a price notifies the people who saved the listing, and a new listing notifies followers. Both follow the recipient's notification preferences. Stored in `HousingSave`, `ServiceSave` and `NeighborFollow` (migration `0019`).
 
 ### Listing offers
 
@@ -476,6 +489,7 @@ Counted in Redis when `REDIS_URL` is set. Otherwise the API process keeps the wi
 | `POST /listings` and `POST /listings/drafts` | `RATE_LIMIT_LISTINGS` | 20 | 1 hour | caller id |
 | `POST /requests/:id/offers` and `POST /requests/offers/:id/counter` | `RATE_LIMIT_OFFERS` | 30 | 1 hour | caller id |
 | `POST /safety/reports` | `RATE_LIMIT_REPORTS` | 10 | 1 hour | caller id |
+| Following and saving | `RATE_LIMIT_SAVES` | 60 | 1 minute | caller id |
 
 The client address is the first `X-Forwarded-For` hop, then the socket address. The edge proxy must set that header. A failed login still counts.
 

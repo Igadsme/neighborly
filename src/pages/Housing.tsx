@@ -1,17 +1,25 @@
 import { useEffect, useState } from 'react'
-import { Badge, Avatar, StarRating, Button, Icon, LoadState, InlineAlert } from '../components/ui'
+import { Badge, Avatar, StarRating, Button, Icon, LoadState, InlineAlert, SaveButton } from '../components/ui'
+import PostEditor from '../components/PostEditor'
+import { HousingDetail, TourRequest } from '../components/HousingDetail'
 import { hasDisplayableRating } from '../lib/ratings'
 import { api, readStatus } from '../api/client'
-import { mediaSrc } from '../lib/view'
+import type { ApiHousing } from '../api/types'
+import { useHomeCenter } from '../lib/home-center'
+import { distanceLabel, mediaSrc } from '../lib/view'
 import { housingCard, type HousingCard } from '../lib/verticals'
 
-type Page = 'map' | 'messages'
+type Page = 'map' | 'messages' | 'profile' | 'create-marketplace'
 
 interface HousingProps {
+  /** `open=<id>` shows one home, as linked from a share or a saved item. */
+  query?: string | null
+  viewerId?: string | null
   onNavigate: (p: Page, id?: string) => void
 }
 
-export default function Housing({ onNavigate }: HousingProps) {
+export default function Housing({ query, viewerId = null, onNavigate }: HousingProps) {
+  const center = useHomeCenter()
   const [listingType, setListingType] = useState<'rent' | 'sale'>('rent')
   const [type, setType] = useState('Any')
   const [minBeds, setMinBeds] = useState(0)
@@ -20,15 +28,37 @@ export default function Housing({ onNavigate }: HousingProps) {
   const [furnished, setFurnished] = useState(false)
   const [utilitiesIncluded, setUtilitiesIncluded] = useState(false)
   const [sort, setSort] = useState('newest')
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<ApiHousing | null>(null)
+  const [touring, setTouring] = useState<ApiHousing | null>(null)
+  const [editing, setEditing] = useState<ApiHousing | null>(null)
   const [searchNonce, setSearchNonce] = useState(0)
-  const [rows, setRows] = useState<HousingCard[]>([])
+  const [rows, setRows] = useState<ApiHousing[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionNote, setActionNote] = useState('')
+  const [notice, setNotice] = useState('')
   const [messagingId, setMessagingId] = useState<string | null>(null)
 
   useEffect(() => {
+    const id = new URLSearchParams(query ?? '').get('open')
+    if (!id) return
+    let active = true
+    api.housing
+      .get(id)
+      .then((row) => {
+        if (active) setSelected(row)
+      })
+      .catch((cause: unknown) => {
+        if (active) setActionNote(readStatus(cause, 'That home is no longer listed.'))
+      })
+    return () => {
+      active = false
+    }
+  }, [query])
+
+  useEffect(() => {
+    // Waiting for the neighborhood avoids loading the list twice.
+    if (center === undefined) return
     let active = true
     setLoading(true)
     setError('')
@@ -43,10 +73,11 @@ export default function Housing({ onNavigate }: HousingProps) {
         furnished: furnished || undefined,
         utilitiesIncluded: utilitiesIncluded || undefined,
         sort: sort as 'newest' | 'price_asc' | 'price_desc' | 'beds',
+        ...(center ? { latitude: center.latitude, longitude: center.longitude } : {}),
         limit: 100,
       })
       .then((list) => {
-        if (active) setRows(list.map(housingCard))
+        if (active) setRows(list)
       })
       .catch((cause: unknown) => {
         if (active) setError(readStatus(cause, 'Homes could not be loaded.'))
@@ -57,7 +88,7 @@ export default function Housing({ onNavigate }: HousingProps) {
     return () => {
       active = false
     }
-  }, [listingType, type, minBeds, maxPrice, pets, furnished, utilitiesIncluded, sort, searchNonce])
+  }, [listingType, type, minBeds, maxPrice, pets, furnished, utilitiesIncluded, sort, searchNonce, center])
 
   const messageOwner = async (property: HousingCard) => {
     if (!property.ownerId) {
@@ -174,6 +205,9 @@ export default function Housing({ onNavigate }: HousingProps) {
               Utilities included
             </label>
             <div className="ml-auto flex items-center gap-2">
+              <button onClick={() => onNavigate('create-marketplace', 'housing')} className="text-xs font-semibold text-[#2D6A4F] hover:underline">
+                List your home
+              </button>
               <button onClick={() => onNavigate('map')} className="flex items-center gap-1.5 text-xs font-semibold text-[#4A7FB5] hover:underline">
                 <Icon name="map" size={13} />
                 Map view
@@ -204,17 +238,20 @@ export default function Housing({ onNavigate }: HousingProps) {
         </div>
 
         <InlineAlert message={error || actionNote} />
+        {notice && <p role="status" className="mb-4 text-sm font-semibold text-[#2D6A4F]">{notice}</p>}
 
         {loading ? (
           <LoadState loading loadingLabel="Loading homes…" />
         ) : error ? null : (
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {rows.map(property => {
+            {rows.map(row => {
+              const property = housingCard(row)
+              const mine = property.ownerId === viewerId
               const photo = mediaSrc(property.images[0], 'w=600&h=400&fit=crop&auto=format')
               return (
                 <div
                   key={property.id}
-                  onClick={() => setSelected(selected === property.id ? null : property.id)}
+                  onClick={() => setSelected(row)}
                   className="bg-white rounded-3xl border border-[#E8E6DF] overflow-hidden cursor-pointer card-hover"
                 >
                   {/* Image */}
@@ -233,7 +270,12 @@ export default function Housing({ onNavigate }: HousingProps) {
                       </Badge>
                       {property.verified && <Badge variant="green">✓ Verified</Badge>}
                     </div>
-                    {/* Save */}
+                    <SaveButton
+                      kind="housing"
+                      id={property.id}
+                      name={property.title}
+                      className="absolute top-3 right-3 w-8 h-8 bg-white/90 backdrop-blur-sm shadow-sm"
+                    />
                     {/* Available */}
                     <div className="absolute bottom-3 left-3 bg-white/90 backdrop-blur-sm text-xs font-semibold text-[#2D6A4F] px-2.5 py-1 rounded-full">
                       Available {property.available}
@@ -244,7 +286,9 @@ export default function Housing({ onNavigate }: HousingProps) {
                   <div className="p-4">
                     {/* Price + type */}
                     <div className="flex items-start justify-between gap-2 mb-1.5">
-                      <h3 className="font-semibold text-[#1B2A4A] text-sm leading-snug line-clamp-2 flex-1">{property.title}</h3>
+                      <h3 className="font-semibold text-[#1B2A4A] text-sm leading-snug line-clamp-2 flex-1">
+                        <button type="button" className="text-left">{property.title}</button>
+                      </h3>
                       <div className="text-right flex-shrink-0">
                         <p className="font-bold text-[#1B2A4A]">
                           ${property.price.toLocaleString()}
@@ -256,7 +300,7 @@ export default function Housing({ onNavigate }: HousingProps) {
                     {/* Location */}
                     <p className="text-xs text-[#5C6E8A] mb-3 flex items-center gap-1">
                       <Icon name="mapPin" size={10} className="text-[#B94C2A]" />
-                      {property.neighborhood}
+                      {[property.neighborhood, distanceLabel(property.distanceMiles)].filter(Boolean).join(' · ')}
                     </p>
 
                     {/* Stats */}
@@ -299,7 +343,14 @@ export default function Housing({ onNavigate }: HousingProps) {
                         </div>
                       </div>
                       <div className="flex gap-1.5">
+                        {mine ? (
+                          <button onClick={e => { e.stopPropagation(); setEditing(row) }} className="text-xs font-semibold text-[#2D6A4F] bg-[#F0FBF3] px-3 py-1.5 rounded-lg hover:bg-[#D8F3DC] transition-colors">Edit</button>
+                        ) : (
+                          <>
+                        <button onClick={e => { e.stopPropagation(); setTouring(row) }} className="text-xs font-semibold text-[#2B5F8E] bg-[#DDEEFF] px-3 py-1.5 rounded-lg hover:bg-[#90BEE5]/30 transition-colors">Tour</button>
                         <button disabled={messagingId === property.id} onClick={e => { e.stopPropagation(); void messageOwner(property) }} className="text-xs font-semibold text-[#2D6A4F] bg-[#F0FBF3] px-3 py-1.5 rounded-lg hover:bg-[#D8F3DC] transition-colors disabled:opacity-40">{messagingId === property.id ? 'Sending...' : 'Message'}</button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -317,6 +368,28 @@ export default function Housing({ onNavigate }: HousingProps) {
           </div>
         )}
       </div>
+
+      {selected && (
+        <HousingDetail
+          row={selected}
+          mine={selected.owner.id === viewerId}
+          onClose={() => setSelected(null)}
+          onMessage={() => void messageOwner(housingCard(selected))}
+          onTour={() => { setTouring(selected); setSelected(null) }}
+          onEdit={() => { setEditing(selected); setSelected(null) }}
+          onOwner={() => onNavigate('profile', selected.owner.id)}
+        />
+      )}
+      {touring && (
+        <TourRequest row={touring} onClose={() => setTouring(null)} onSent={id => onNavigate('messages', id)} />
+      )}
+      {editing && (
+        <PostEditor
+          post={{ kind: 'housing', row: editing }}
+          onClose={() => setEditing(null)}
+          onDone={message => { setEditing(null); setNotice(message); setSearchNonce(n => n + 1) }}
+        />
+      )}
     </div>
   )
 }
