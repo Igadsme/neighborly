@@ -1,5 +1,7 @@
 # Email Delivery
 
+> Updated for launch prep (milestones 17 to 20): see "Choosing a provider" at the end. `EMAIL_PROVIDER` now picks the transport; `EMAIL_SENDER=resend` still works.
+
 Milestone 3 adds verification and password-recovery email. This document
 states exactly what is delivered, what is **not** delivered in this
 repository, and what a production deployment must supply.
@@ -112,3 +114,24 @@ Both are validated in `backend/src/common/config/env.validation.ts`.
 ## Notification emails (milestone 22)
 
 The notification worker also queues an email for notifications that ask someone to act, only for verified accounts with the email switch on. They use the same outbox and sender, so they are delivered only once a provider key is set. See `MILESTONE_21_22_FIXES_AND_NOTIFICATIONS.md`.
+
+## Choosing a provider (launch prep)
+
+| Variable | Effect |
+| --- | --- |
+| `EMAIL_PROVIDER` | `resend`, `smtp` or `none`. When unset, a `RESEND_API_KEY` picks Resend, then an `SMTP_URL` picks SMTP, otherwise nothing is sent |
+| `RESEND_API_KEY` | Resend API key. Placeholder values are refused in production |
+| `SMTP_URL` | Any SMTP service, for example `smtps://user:pass@smtp.example.com:465` |
+| `EMAIL_FROM` | Sender address on a domain verified with the provider. Required whenever a provider is set |
+| `PUBLIC_API_URL` | Public API address used in one-click unsubscribe links. Defaults to `PUBLIC_WEB_ORIGIN/api/v1` |
+
+With no provider, the drainer leaves messages `PENDING`, logs one warning, and
+sends them once a provider is configured and the API restarts. Production
+refuses to start with no provider unless `EMAIL_PROVIDER=none` is written out,
+so mail is never held by accident.
+
+Notification emails carry a signed unsubscribe link and the
+`List-Unsubscribe` / `List-Unsubscribe-Post` headers, so mail apps can offer
+one-click unsubscribe. The link only turns off notification emails; account
+emails (verification, password reset) always send. Tokens are HMACs keyed from
+`JWT_SECRET`, so rotating that secret invalidates old links.

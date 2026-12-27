@@ -127,7 +127,7 @@ export const PRIVACY: LegalDocument = {
         "Account: your email address, your name, and a scrambled form of your password (we never store the password itself).",
         "Profile: what you choose to add, such as a display name, photo, short bio, neighborhood and interests.",
         "What you post and send: listings, requests, offers, messages, reviews, event and group activity, borrow requests, applications and quotes, and the photos you attach.",
-        "Locations: when a post has a location, we round it to about half a mile before saving it. We never ask for or store your street address.",
+        "Locations: when a post has a location, we round it to a grid about two-thirds of a mile (one kilometer) across before saving it. We never ask for or store your street address.",
         "Safety records: reports you make or that are made about you, blocks, and moderator decisions.",
         "Settings: your notification choices and saved searches.",
         "Technical records: when you sign in, the device type and network address of each session, and server logs of requests, kept to run and secure the service.",

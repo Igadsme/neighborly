@@ -115,7 +115,7 @@ describe("draft legal pages", () => {
   it("says nothing the app does not do", () => {
     render(<Privacy />)
     const text = document.body.textContent ?? ""
-    expect(text).toMatch(/about half a mile/)
+    expect(text).toMatch(/about two-thirds of a mile/)
     expect(text).toMatch(/do not take payments/)
   })
 })

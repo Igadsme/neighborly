@@ -60,8 +60,21 @@ services:
       # Verification and password-reset links start with this origin.
       PUBLIC_WEB_ORIGIN: ${PUBLIC_WEB_ORIGIN:?Set PUBLIC_WEB_ORIGIN}
       EMAIL_SENDER: ${EMAIL_SENDER:-outbox}
-      RESEND_API_KEY: ${RESEND_API_KEY:?Set RESEND_API_KEY}
+      # Email switches on with a key: RESEND_API_KEY, or SMTP_URL for any
+      # SMTP provider. The API refuses to start in production with neither,
+      # unless EMAIL_PROVIDER=none says on purpose that mail should wait.
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_URL: ${SMTP_URL:-}
       EMAIL_FROM: ${EMAIL_FROM:?Set EMAIL_FROM}
+      # Where the one-click unsubscribe link in emails points. Defaults to
+      # PUBLIC_WEB_ORIGIN/api/v1, which the edge sends to the API.
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-}
+      # Milestone 19 private beta: invite-only unless set to open.
+      SIGNUP_MODE: ${SIGNUP_MODE:-invite}
+      # Empty while the terms and privacy policy are drafts. Set it to the
+      # reviewed version's date and sign-up asks people to accept it.
+      LEGAL_TERMS_VERSION: ${LEGAL_TERMS_VERSION:-}
       # All four or none. The API refuses to start with a partial set.
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_BUCKET: ${S3_BUCKET:-}
