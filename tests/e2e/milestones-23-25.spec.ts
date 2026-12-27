@@ -35,9 +35,10 @@ test('a misspelled search finds a home and a service, not only items for sale', 
     title: service,
     businessName: 'Lena Woodworks',
     description: 'Fixing wobbly oak bookcases and shelves.',
-    category: 'Handyman',
-    priceCents: 6000,
-    neighborhood: 'Midtown',
+    category: 'Repair',
+    startingPriceCents: 6000,
+    location: 'Midtown, Atlanta',
+    availability: 'Weekdays',
   })
 
   const omar = await browse(browser, seeker, '/explore')
@@ -63,6 +64,7 @@ test('staff see what was reported, dismiss one report and take a home down, and 
 }) => {
   const owner = await member(request, `safety-${stamp}`, 'Ines', 'Midtown')
   const neighbor = await member(request, `safety-${stamp}`, 'Paul', 'Midtown')
+  const second = await member(request, `safety-${stamp}`, 'Quinn', 'Midtown')
   const staff = await member(request, `safety-${stamp}`, 'Rosa')
   await makeStaff(staff)
   const title = `Too good to be true ${stamp}`
@@ -84,8 +86,8 @@ test('staff see what was reported, dismiss one report and take a home down, and 
   await paul.page.getByLabel('What is wrong?').selectOption('SCAM')
   await paul.page.getByRole('button', { name: 'Send report' }).click()
   await expect(paul.page.getByText(/Report sent/)).toBeVisible()
-  // A second report that staff will dismiss.
-  await neighbor.post('/safety/reports', { targetType: 'HOUSING', targetId: home.id, reason: 'SPAM', details: `Duplicate ${stamp}` })
+  // A second report, from another neighbor, that staff will dismiss.
+  await second.post('/safety/reports', { targetType: 'HOUSING', targetId: home.id, reason: 'SPAM', details: `Duplicate ${stamp}` })
 
   const rosa = await browse(browser, staff, '/staff')
   const reports = rosa.page.getByRole('listitem').filter({ hasText: title })
@@ -99,11 +101,11 @@ test('staff see what was reported, dismiss one report and take a home down, and 
   await rosa.page.getByRole('listitem').filter({ hasText: title }).getByRole('button', { name: 'Hide' }).click()
   await expect(rosa.page.getByRole('listitem').filter({ hasText: title })).toHaveCount(0)
 
-  await rosa.page.getByRole('button', { name: /Closed|Dismissed|Resolved/ }).first().click()
+  await rosa.page.getByRole('navigation', { name: 'Report status' }).getByRole('button', { name: 'Resolved' }).click()
   await expect(rosa.page.getByRole('listitem').filter({ hasText: title }).filter({ hasText: 'Dismissed' })).toHaveCount(1)
 
   const ines = await browse(browser, owner, '/notifications')
-  await expect(ines.page.getByText(`Your home "${title}" was taken down`)).toBeVisible()
+  await expect(ines.page.getByText(`Your home listing "${title}" was taken down`)).toBeVisible()
   await closeAll(paul, rosa, ines)
 })
 
@@ -149,8 +151,6 @@ test('Post Listing opens the event and lost and found forms, and prices show a d
     categoryId,
     priceCents: 4500,
     condition: 'good',
-    neighborhood: 'Midtown',
-    publish: true,
   })
   const vera = await browse(browser, seller, '/create')
   await vera.page.getByRole('button', { name: /Event/ }).click()

@@ -20,7 +20,7 @@ import {
 } from "../../components/account-ui"
 import PhotoPicker, { uploadEach } from "../../components/PhotoPicker"
 import NeighborhoodSelect, { useNeighborhoodChoice } from "../../components/NeighborhoodSelect"
-import { HOME_CITY, HOME_STATE } from "../../lib/neighborhoods"
+import { HOME_CITY } from "../../lib/neighborhoods"
 import { SERVICE_CATEGORIES } from "../../lib/verticals"
 
 /**
@@ -158,7 +158,6 @@ export default function CreateListingFlow({ onDone, onNavigate, initialDomain }:
           baths: Number(baths) || 0,
           neighborhood,
           city: HOME_CITY,
-          state: HOME_STATE,
           ...filledIn(housingExtras(extras)),
         })
         const note = await uploadEach(photos, file => api.housing.addPhoto(created.id, file))

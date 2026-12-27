@@ -243,6 +243,9 @@ describe("CreateListingFlow", () => {
       priceUnit: "/mo",
       neighborhood: "Decatur",
     })
+    // The API refuses any field it does not know, so a stray "state" made
+    // every home posted from this form fail with a 400.
+    expect(Object.keys(create.body as object)).not.toContain("state")
   })
 
   it("routes jobs and services to their own contracts", async () => {

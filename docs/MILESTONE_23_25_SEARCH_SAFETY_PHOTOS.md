@@ -33,6 +33,7 @@ Search never shows drafts, deleted posts or posts by a suspended member.
 | My listings showed prices without a dollar sign | Prices read "$45", "Free" or "No price set" | `marketplace.test.tsx`, `tests/e2e/milestones-23-25.spec.ts` |
 | Requests showed raw map coordinates | Requests and items to lend show the area name | `request-flows.test.tsx`, `borrow-flows.test.tsx` |
 | The API accepted a title of only spaces | `@HasText` replaces `@MinLength` on every title and description that had a minimum | `has-text.spec.ts`, `tests/e2e/milestones-23-25.spec.ts` |
+| Posting a home from the form always failed (found while testing photos) | The form no longer sends a `state` field the API refuses, and the upload guard now lets multipart through on the four new photo routes, matched exactly, as well as the two older ones | `marketplace.test.tsx`, `uploads.spec.ts`, `tests/e2e/milestones-23-25.spec.ts` |
 
 How photos are kept safe:
 

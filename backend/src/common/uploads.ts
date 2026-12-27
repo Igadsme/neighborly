@@ -9,6 +9,16 @@ const LISTING_IMAGE_UPLOAD = /^\/api\/v1\/listings\/[0-9a-f-]{36}\/images$/i
  * /borrow" would let a file be posted to endpoints that expect JSON.
  */
 const BORROW_EVIDENCE_UPLOAD = /^\/api\/v1\/borrow\/disputes\/[0-9a-f-]{36}\/evidence$/i
+/**
+ * Milestone 25 adds one photo route per kind of post and one for a profile
+ * picture, each matched exactly, for the same reason.
+ */
+const POST_PHOTO_UPLOADS = [
+  /^\/api\/v1\/housing\/[0-9a-f-]{36}\/photos$/i,
+  /^\/api\/v1\/services\/[0-9a-f-]{36}\/photo$/i,
+  /^\/api\/v1\/requests\/[0-9a-f-]{36}\/photo$/i,
+  /^\/api\/v1\/users\/me\/avatar$/i
+]
 const DEFAULT_MAX_MB = 5
 
 export function allowedImageTypes(raw = process.env.ALLOWED_IMAGE_TYPES) {
@@ -34,7 +44,7 @@ export function assertImageUpload(file: { mimetype?: string; size?: number }) {
 }
 
 /**
- * Multipart is accepted only on the two declared upload routes. Every other
+ * Multipart is accepted only on the declared upload routes. Every other
  * route still refuses it, so the JSON body parser limits and the upload
  * path limits cannot be bypassed by posting a file to an unrelated endpoint.
  */
@@ -45,11 +55,14 @@ export function allowMultipartForListingImages(req: Request, res: Response, next
 
   const path = (req.originalUrl ?? req.url ?? '').split('?')[0]
   const allowed =
-    req.method === 'POST' && (LISTING_IMAGE_UPLOAD.test(path) || BORROW_EVIDENCE_UPLOAD.test(path))
+    req.method === 'POST' &&
+    (LISTING_IMAGE_UPLOAD.test(path) ||
+      BORROW_EVIDENCE_UPLOAD.test(path) ||
+      POST_PHOTO_UPLOADS.some(route => route.test(path)))
   if (!allowed) {
     res.status(415).json({
       statusCode: 415,
-      message: 'File uploads are only accepted for listing images and dispute evidence',
+      message: 'File uploads are only accepted for photos and dispute evidence',
       error: 'Unsupported Media Type'
     })
     return

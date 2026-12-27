@@ -51,7 +51,6 @@ export interface HousingCreateInput {
   baths: number
   neighborhood: string
   city?: string
-  state?: string
   latitude?: number
   longitude?: number
   sqft?: number
