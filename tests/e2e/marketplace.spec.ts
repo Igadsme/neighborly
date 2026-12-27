@@ -234,7 +234,9 @@ test('a neighbor posts an item with a photo from a phone', async ({ browser, req
     await expect(page.getByRole('button', { name: 'Remove photo 1' })).toBeVisible()
   })
 
-  await test.step('they publish, and the listing goes live with its photo', async () => {
+  await test.step('they preview it, publish, and the listing goes live with its photo', async () => {
+    await page.getByRole('button', { name: 'Continue →' }).click()
+    await expect(page.getByRole('heading', { name: 'Preview your listing' })).toBeVisible()
     await page.getByRole('button', { name: 'Continue to publish →' }).click()
     await page.getByRole('button', { name: /Publish now/ }).click()
     await expect(page.getByRole('heading', { name: 'Listing published!' })).toBeVisible()
