@@ -43,14 +43,14 @@ test('a misspelled search finds a home and a service, not only items for sale', 
 
   const omar = await browse(browser, seeker, '/explore')
   // Plural, reordered words and a one-letter typo all still match.
-  await omar.page.getByLabel('Search listings').fill(`bookcases oak ${stamp}`)
-  await omar.page.getByLabel('Search listings').press('Enter')
+  await omar.page.getByPlaceholder('Search listings...').fill(`bookcases oak ${stamp}`)
+  await omar.page.getByPlaceholder('Search listings...').press('Enter')
   const also = omar.page.getByRole('region', { name: 'Also on Neighborly' })
   await expect(also.getByText(home)).toBeVisible()
   await expect(also.getByText(service)).toBeVisible()
 
-  await omar.page.getByLabel('Search listings').fill(`bookcse ${stamp}`)
-  await omar.page.getByLabel('Search listings').press('Enter')
+  await omar.page.getByPlaceholder('Search listings...').fill(`bookcse ${stamp}`)
+  await omar.page.getByPlaceholder('Search listings...').press('Enter')
   await expect(also.getByText(home)).toBeVisible()
   await also.getByRole('button', { name: new RegExp(home) }).click()
   await expect(omar.page).toHaveURL(/\/housing/)
@@ -89,7 +89,7 @@ test('staff see what was reported, dismiss one report and take a home down, and 
   // A second report, from another neighbor, that staff will dismiss.
   await second.post('/safety/reports', { targetType: 'HOUSING', targetId: home.id, reason: 'SPAM', details: `Duplicate ${stamp}` })
 
-  const rosa = await browse(browser, staff, '/staff')
+  const rosa = await browse(browser, staff, '/reports')
   const reports = rosa.page.getByRole('listitem').filter({ hasText: title })
   await expect(reports).toHaveCount(2)
   // Staff can judge it without leaving the queue.
@@ -122,7 +122,8 @@ test('a home posted with photos shows them, and a member adds a profile picture'
   await tara.page.getByLabel('Photos of the home (optional)').setInputFiles([photo('front.png'), photo('garden.png')])
   await expect(tara.page.getByRole('button', { name: 'Remove garden.png' })).toBeVisible()
   await tara.page.getByRole('button', { name: 'Post housing' }).click()
-  await expect(tara.page.getByText(`"${title}" was created.`)).toBeVisible()
+  // The notice is also read out by a live region, so take the visible one.
+  await expect(tara.page.getByText(`"${title}" was created.`).first()).toBeVisible()
   await expect(tara.page.getByText(/did not upload/)).toHaveCount(0)
 
   const umar = await browse(browser, renter, '/housing')
@@ -132,7 +133,7 @@ test('a home posted with photos shows them, and a member adds a profile picture'
   // The photo really loads for a neighbor, not just its address.
   await expect.poll(() => card.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
 
-  await tara.page.goto('/settings')
+  await tara.page.goto('/account')
   await tara.page.getByLabel('Profile picture').setInputFiles(photo('me.png'))
   await expect(tara.page.getByText('Profile picture saved.')).toBeVisible()
   await expect(tara.page.locator('img[src*="/api/v1/media/avatars/"]').first()).toBeVisible()
