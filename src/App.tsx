@@ -70,6 +70,10 @@ const PassportView = lazy(() => import("./pages/passport/PassportView"))
 const StaffQueue = lazy(() => import("./pages/passport/StaffQueue"))
 const ReportQueue = lazy(() => import("./pages/safety/ReportQueue"))
 const ExchangeDisputes = lazy(() => import("./pages/safety/ExchangeDisputes"))
+const BetaInvites = lazy(() => import("./pages/staff/BetaInvites"))
+const Terms = lazy(() => import("./pages/legal/Terms"))
+const Privacy = lazy(() => import("./pages/legal/Privacy"))
+const Unsubscribe = lazy(() => import("./pages/notifications/Unsubscribe"))
 const Applicants = lazy(() => import("./pages/jobs/Applicants"))
 const Quotes = lazy(() => import("./pages/services/Quotes"))
 const NotificationCenter = lazy(() => import("./pages/notifications/NotificationCenter"))
@@ -118,6 +122,10 @@ type Page =
   | "report-queue"
   | "staff-queue"
   | "exchange-disputes"
+  | "beta-invites"
+  | "terms"
+  | "privacy"
+  | "unsubscribe"
   | "job-applicants"
   | "service-quotes"
   | "borrow"
@@ -297,6 +305,9 @@ const PUBLIC_PAGES = new Set<Page>([
   "forgot-password",
   "reset-password",
   "verify-email",
+  "terms",
+  "privacy",
+  "unsubscribe",
   "not-found",
   "missions",
   "mission-detail",
@@ -743,6 +754,14 @@ export default function App() {
         {page === "report-queue" && isSignedIn && <ReportQueue onNavigate={navigate} />}
 
         {page === "exchange-disputes" && isSignedIn && <ExchangeDisputes onNavigate={navigate} />}
+
+        {page === "beta-invites" && isSignedIn && <BetaInvites />}
+
+        {page === "terms" && <Terms />}
+
+        {page === "privacy" && <Privacy />}
+
+        {page === "unsubscribe" && <Unsubscribe key={routeQuery ?? ""} query={routeQuery} onNavigate={navigate} />}
 
         {page === "job-applicants" && isSignedIn && <Applicants onNavigate={navigate} />}
 

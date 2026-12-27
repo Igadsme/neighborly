@@ -1,7 +1,7 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button, ProgressBar, Toggle, Icon } from "../components/ui"
 import { emailProblem, passwordProblem } from "../components/account-ui"
-import { api, ApiError } from "../api/client"
+import { api, ApiError, type SignupConfig } from "../api/client"
 import { ALL_NOTIFICATIONS_ON, NOTIFICATION_CHOICES } from "../lib/notification-choices"
 import { HOME_CITY, HOME_STATE, NEIGHBORHOODS } from "../lib/neighborhoods"
 
@@ -27,6 +27,14 @@ const nextSteps = [
   { page: "explore", emoji: "🔍", label: "Browse listings", tile: "bg-[#F0F7FF]", text: "text-[#1B4C72]" },
 ]
 
+/** Anything the server did not clearly say means open sign-up with nothing to accept. */
+function readSignupConfig(config: Partial<SignupConfig> | null | undefined): SignupConfig {
+  return {
+    signupMode: config?.signupMode === "invite" ? "invite" : "open",
+    termsVersion: typeof config?.termsVersion === "string" && config.termsVersion ? config.termsVersion : null,
+  }
+}
+
 export default function Onboarding({ onComplete }: OnboardingProps) {
   const [step, setStep] = useState(0)
   const [emailOpen, setEmailOpen] = useState(false)
@@ -38,6 +46,25 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   const [notifications, setNotifications] = useState(ALL_NOTIFICATIONS_ON)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
+  const [inviteCode, setInviteCode] = useState("")
+  const [acceptTerms, setAcceptTerms] = useState(false)
+  // Sign-up stays open, with nothing to agree to, until the server says
+  // otherwise: a beta can require an invite code, and once the terms and
+  // privacy policy are final the server names the version to accept.
+  const [signup, setSignup] = useState<SignupConfig>({ signupMode: "open", termsVersion: null })
+
+  useEffect(() => {
+    let live = true
+    api.auth
+      .signupConfig()
+      .then((config) => {
+        if (live) setSignup(readSignupConfig(config))
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [])
 
   const steps = ["Account", "Neighborhood", "Interests", "Notifications", "Done!"]
 
@@ -58,7 +85,9 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
       const problem =
         emailProblem(email) ??
         passwordProblem(password) ??
-        (!firstName || lastNameParts.length === 0 ? "Enter your first and last name." : null)
+        (!firstName || lastNameParts.length === 0 ? "Enter your first and last name." : null) ??
+        (signup.signupMode === "invite" && !inviteCode.trim() ? "Enter the invite code you were given." : null) ??
+        (signup.termsVersion && !acceptTerms ? "Please agree to the terms and privacy policy to continue." : null)
       if (problem) {
         setError(problem)
         return
@@ -70,9 +99,19 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
           password,
           firstName,
           lastName: lastNameParts.join(" "),
+          ...(signup.signupMode === "invite" ? { inviteCode: inviteCode.trim() } : {}),
+          ...(signup.termsVersion ? { acceptTerms, termsVersion: signup.termsVersion } : {}),
         })
         setStep(1)
       } catch (cause) {
+        // The rules may have changed since this page loaded, for example a
+        // beta that started requiring codes. Show what the server now wants.
+        if (cause instanceof ApiError && (cause.status === 403 || cause.status === 400)) {
+          void api.auth
+            .signupConfig()
+            .then((config) => setSignup(readSignupConfig(config)))
+            .catch(() => undefined)
+        }
         setError(
           cause instanceof ApiError
             ? cause.message
@@ -278,10 +317,55 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
                         className="w-full h-12 px-4 bg-white border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F] transition-all"
                       />
                     </div>
+                    {signup.signupMode === "invite" && (
+                      <div>
+                        <label htmlFor="signup-invite" className="block text-xs font-semibold text-[#5C6E8A] uppercase tracking-wide mb-1.5">
+                          Invite code
+                        </label>
+                        <input
+                          id="signup-invite"
+                          type="text"
+                          autoComplete="off"
+                          autoCapitalize="characters"
+                          spellCheck={false}
+                          placeholder="NB-XXXX-XXXX-XXXX"
+                          value={inviteCode}
+                          onChange={(e) => setInviteCode(e.target.value)}
+                          aria-describedby="signup-invite-hint"
+                          className="w-full h-12 px-4 bg-white border border-[#E8E6DF] rounded-xl text-sm text-[#1B2A4A] focus:outline-none focus:border-[#2D6A4F] transition-all"
+                        />
+                        <p id="signup-invite-hint" className="text-xs text-[#5C6E8A] mt-1.5">
+                          Neighborly is in a private beta. The code is in the
+                          message that invited you.
+                        </p>
+                      </div>
+                    )}
                     <p className="text-xs text-[#5C6E8A]">
                       Your email address is only for signing in and account
                       messages. Neighbors never see it.
                     </p>
+                    {signup.termsVersion && (
+                      <div className="flex items-start gap-3">
+                        <input
+                          id="signup-terms"
+                          type="checkbox"
+                          checked={acceptTerms}
+                          onChange={(e) => setAcceptTerms(e.target.checked)}
+                          className="mt-0.5 h-5 w-5 accent-[#2D6A4F]"
+                        />
+                        <label htmlFor="signup-terms" className="text-sm text-[#1B2A4A]">
+                          I agree to the{" "}
+                          <a href="/terms" target="_blank" rel="noopener" className="font-semibold text-[#2D6A4F] underline">
+                            Terms of Service
+                          </a>{" "}
+                          and{" "}
+                          <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-[#2D6A4F] underline">
+                            Privacy Policy
+                          </a>
+                          .
+                        </label>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
