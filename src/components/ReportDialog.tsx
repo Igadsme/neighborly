@@ -84,3 +84,40 @@ export default function ReportDialog({
     </Modal>
   )
 }
+
+/**
+ * A report button and its dialog for a page. The page renders `dialog` at its
+ * top level, outside any other dialog, and hears when a report was sent.
+ */
+export function useReport(onSent: (message: string) => void) {
+  const [target, setTarget] = useState<{ target: ReportTarget; title: string } | null>(null)
+  const dialog = target ? (
+    <ReportDialog
+      target={target.target}
+      title={target.title}
+      onClose={() => setTarget(null)}
+      onSent={() => {
+        setTarget(null)
+        onSent("Report sent. Neighborly staff will review it.")
+      }}
+    />
+  ) : null
+  return { report: (next: ReportTarget, title: string) => setTarget({ target: next, title }), dialog }
+}
+
+export function ReportButton({ label, onClick, compact = false }: { label: string; onClick: () => void; compact?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className={
+        compact
+          ? "min-h-8 px-2 text-xs text-[#5C6E8A] hover:text-[#1B2A4A]"
+          : "w-full text-center text-sm text-[#5C6E8A] underline hover:text-[#1B2A4A]"
+      }
+    >
+      Report
+    </button>
+  )
+}

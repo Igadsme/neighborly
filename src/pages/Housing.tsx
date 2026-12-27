@@ -9,6 +9,7 @@ import { useHomeCenter } from '../lib/home-center'
 import { distanceLabel, mediaSrc } from '../lib/view'
 import { housingCard, type HousingCard } from '../lib/verticals'
 import { ShowMore, useLoadMore } from '../lib/load-more'
+import { useReport } from '../components/ReportDialog'
 
 type Page = 'map' | 'messages' | 'profile' | 'create-marketplace'
 
@@ -35,6 +36,7 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
   const [searchNonce, setSearchNonce] = useState(0)
   const [actionNote, setActionNote] = useState('')
   const [notice, setNotice] = useState('')
+  const reporting = useReport(setNotice)
   const [messagingId, setMessagingId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -103,6 +105,7 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
 
   return (
     <div className="min-h-screen bg-[#FAFAF7] pb-24 md:pb-0">
+      {reporting.dialog}
       {/* Housing hero */}
       <div className="relative h-52 md:h-64 overflow-hidden">
         <img
@@ -371,6 +374,11 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
           onTour={() => { setTouring(selected); setSelected(null) }}
           onEdit={() => { setEditing(selected); setSelected(null) }}
           onOwner={() => onNavigate('profile', selected.owner.id)}
+          onReport={() => {
+            setNotice('')
+            reporting.report({ targetType: 'HOUSING', targetId: selected.id }, 'Report this home')
+            setSelected(null)
+          }}
         />
       )}
       {touring && (

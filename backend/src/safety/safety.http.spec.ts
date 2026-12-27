@@ -46,7 +46,7 @@ describe('Safety HTTP', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [JwtModule.register({})],
       controllers: [SafetyController, ModerationController],
-      providers: [SafetyService, AuthGuard, { provide: PrismaService, useValue: prisma }]
+      providers: [SafetyService, AuthGuard, { provide: PrismaService, useValue: prisma }, { provide: OutboxWriter, useValue: { record: jest.fn() } }]
     }).compile()
     app = moduleRef.createNestApplication({ forceCloseConnections: true })
     app.setGlobalPrefix('api/v1')

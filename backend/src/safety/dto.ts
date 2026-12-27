@@ -1,6 +1,17 @@
 import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator'
 
-export const reportTargetTypes = ['LISTING', 'USER', 'MESSAGE', 'COMMUNITY_POST'] as const
+export const reportTargetTypes = [
+  'LISTING',
+  'USER',
+  'MESSAGE',
+  'COMMUNITY_POST',
+  'HOUSING',
+  'JOB',
+  'SERVICE',
+  'COMMUNITY_EVENT',
+  'LOST_FOUND',
+  'GIVEAWAY'
+] as const
 export const reportReasons = ['SPAM', 'SCAM', 'HARASSMENT', 'INAPPROPRIATE', 'OTHER'] as const
 export const reportStatuses = ['OPEN', 'REVIEWING', 'RESOLVED', 'DISMISSED'] as const
 export const moderationKinds = ['DISMISS', 'RESOLVE', 'HIDE', 'SUSPEND_USER', 'RESTORE_USER'] as const

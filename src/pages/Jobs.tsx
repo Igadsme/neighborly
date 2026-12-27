@@ -7,6 +7,7 @@ import { useSaved } from '../lib/saved'
 import { api, ApiError, readStatus } from '../api/client'
 import { mediaSrc } from '../lib/view'
 import { jobCard } from '../lib/verticals'
+import { ReportButton, useReport } from '../components/ReportDialog'
 
 const jobTypes = ['All', 'Full-time', 'Part-time', 'Freelance', 'Internship']
 const levels = ['Any level', 'Entry', 'Mid', 'Senior', 'Executive']
@@ -26,6 +27,7 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
   const saves = useSaved('job')
   const [editing, setEditing] = useState<ApiJob | null>(null)
   const [notice, setNotice] = useState('')
+  const reporting = useReport(setNotice)
   const [activeType, setActiveType] = useState('All')
   const [activeLevel, setActiveLevel] = useState('Any level')
   const [remoteFilter, setRemoteFilter] = useState<'all' | 'remote' | 'hybrid' | 'onsite'>('all')
@@ -150,6 +152,7 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
 
   return (
     <div className="min-h-screen bg-[#FAFAF7] pb-24 md:pb-0">
+      {reporting.dialog}
 
       {/* Hero */}
       <div className="bg-[#1B2A4A] text-white py-12 px-4 md:px-6">
@@ -449,6 +452,14 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
                 </p>
                 </>
                 )
+                )}
+                {!mine && (
+                  <div className="mt-3">
+                    <ReportButton
+                      label={`Report this job: ${selectedJob.title}`}
+                      onClick={() => { setNotice(''); reporting.report({ targetType: 'JOB', targetId: selectedJob.id }, 'Report this job') }}
+                    />
+                  </div>
                 )}
               </div>
             </div>

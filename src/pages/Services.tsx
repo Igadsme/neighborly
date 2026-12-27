@@ -9,6 +9,7 @@ import { api, readStatus } from '../api/client'
 import { mediaSrc } from '../lib/view'
 import { serviceCard, type ServiceCard } from '../lib/verticals'
 import { ShowMore, useLoadMore } from '../lib/load-more'
+import { ReportButton, useReport } from '../components/ReportDialog'
 
 interface ServicesProps {
   /** `open=<id>` shows one service, as linked from a share or a saved item. */
@@ -34,6 +35,7 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
   const [selected, setSelected] = useState<ApiServiceListing | null>(null)
   const [editing, setEditing] = useState<ApiServiceListing | null>(null)
   const [notice, setNotice] = useState('')
+  const reporting = useReport(setNotice)
   const [activeCategory, setActiveCategory] = useState<string | null>(null)
   const [searchDraft, setSearchDraft] = useState('')
   const [query, setQuery] = useState('')
@@ -204,6 +206,7 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
 
   return (
     <div className="min-h-screen bg-[#FAFAF7] pb-24 md:pb-0">
+      {reporting.dialog}
 
       {/* Hero */}
       <div className="bg-gradient-to-br from-[#1B2A4A] to-[#2D6A4F] py-12 px-4 md:px-6 text-center">
@@ -411,6 +414,16 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
                   <Button variant="outline" fullWidth onClick={() => void messageProvider(svc)}>Message</Button>
                   <Button variant="primary" fullWidth onClick={() => { setSelected(null); openBooking(svc) }}>Request quote</Button>
                 </div>
+              )}
+              {svc.ownerId !== viewerId && (
+                <ReportButton
+                  label={`Report this service: ${svc.title}`}
+                  onClick={() => {
+                    setNotice('')
+                    reporting.report({ targetType: 'SERVICE', targetId: selected.id }, 'Report this service')
+                    setSelected(null)
+                  }}
+                />
               )}
             </div>
           </Modal>

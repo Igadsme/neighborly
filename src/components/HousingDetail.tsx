@@ -7,6 +7,7 @@ import { Modal } from "./a11y"
 import { Alert, Field, inputClass, primaryButton } from "./account-ui"
 import ShareButton from "./ShareButton"
 import { Badge, Button, SaveButton } from "./ui"
+import { ReportButton } from "./ReportDialog"
 
 /** Everything the owner wrote about a home. The card has room for only part of it. */
 export function HousingDetail({
@@ -17,6 +18,7 @@ export function HousingDetail({
   onTour,
   onEdit,
   onOwner,
+  onReport,
 }: {
   row: ApiHousing
   mine: boolean
@@ -25,6 +27,8 @@ export function HousingDetail({
   onTour: () => void
   onEdit: () => void
   onOwner: () => void
+  /** Closes the detail and opens the report dialog in its place. */
+  onReport?: () => void
 }) {
   const home = housingCard(row)
   const [photoIndex, setPhotoIndex] = useState(0)
@@ -105,6 +109,7 @@ export function HousingDetail({
             </Button>
           </div>
         )}
+        {!mine && onReport && <ReportButton label={`Report this home: ${home.title}`} onClick={onReport} />}
       </div>
     </Modal>
   )

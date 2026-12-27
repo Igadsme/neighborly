@@ -168,6 +168,7 @@ const PREFERENCE_BY_TYPE: Record<string, keyof PreferenceFlags> = {
  * busy listing does not turn into a busy inbox.
  */
 export const EMAILED_TYPES = new Set([
+  'content_hidden',
   'giveaway_claimed',
   'giveaway_withdrawn',
   'event_changed',
@@ -875,6 +876,21 @@ export class NotificationWorker implements OnModuleDestroy {
           link: '/community?tab=events',
           dedupe: [eventId, userId]
         }))
+
+      // ------------------------------------------------ moderation (M24)
+      case DOMAIN_EVENTS.moderationContentHidden: {
+        const label = String(payload.label ?? 'post')
+        const title = payload.title ? `Your ${label} "${String(payload.title)}"` : `Your ${label}`
+        return [
+          {
+            userId: String(payload.ownerId ?? ''),
+            type: 'content_hidden',
+            title: `${title} was taken down`,
+            body: `Neighborly staff reviewed a report about it for ${String(payload.reason ?? 'breaking the community rules')} and removed it, so neighbors no longer see it.`,
+            dedupe: [eventId]
+          }
+        ].filter(intent => intent.userId && intent.userId !== actorId)
+      }
 
       case DOMAIN_EVENTS.matchFound:
         // Handled by the saved-search alert worker, which evaluates the

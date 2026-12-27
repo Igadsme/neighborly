@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { SafetyService } from './safety.service'
 
@@ -21,23 +22,26 @@ describe('SafetyService', () => {
     updatedAt: new Date('2026-09-23T12:00:00.000Z')
   }
   const prisma = {
-    listing: { findFirst: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
-    user: { findFirst: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
-    message: { findUnique: jest.fn(), updateMany: jest.fn() },
-    communityPost: { findFirst: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
+    listing: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+    user: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+    message: { findUnique: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+    communityPost: { findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
     conversationParticipant: { findUnique: jest.fn() },
     report: { findUnique: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     blockedUser: { findUnique: jest.fn(), findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), deleteMany: jest.fn() },
     neighborFollow: { deleteMany: jest.fn() },
     staffRoleAssignment: { findFirst: jest.fn(), count: jest.fn() },
     moderationAction: { create: jest.fn() },
-    $transaction: jest.fn(async (ops: Array<Promise<unknown>>) => Promise.all(ops))
+    $transaction: jest.fn()
   }
+  const outbox = { record: jest.fn() }
+  const runTransaction = async (ops: unknown) =>
+    typeof ops === 'function' ? (ops as (tx: unknown) => unknown)(prisma) : Promise.all(ops as Array<Promise<unknown>>)
   let service: SafetyService
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      providers: [SafetyService, { provide: PrismaService, useValue: prisma }]
+      providers: [SafetyService, { provide: PrismaService, useValue: prisma }, { provide: OutboxWriter, useValue: outbox }]
     }).compile()
     service = moduleRef.get(SafetyService)
   })
@@ -45,7 +49,11 @@ describe('SafetyService', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     prisma.staffRoleAssignment.count.mockResolvedValue(0)
-    prisma.$transaction.mockImplementation(async (ops: Array<Promise<unknown>>) => Promise.all(ops))
+    prisma.$transaction.mockImplementation(runTransaction)
+    // Every account a test names exists and is active unless it says otherwise.
+    prisma.user.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
+      where.id.in.map(id => ({ id, status: 'ACTIVE', profile: { displayName: 'Ada', firstName: 'Ada' } }))
+    )
   })
 
   it('stores a listing report for someone else and only lists the caller’s reports', async () => {
@@ -124,6 +132,9 @@ describe('SafetyService', () => {
 
     prisma.staffRoleAssignment.findFirst.mockResolvedValue({ role: 'MODERATOR' })
     prisma.report.findUnique.mockResolvedValue({ id: reportId, status: 'OPEN', targetType: 'LISTING', targetId: listingId })
+    prisma.listing.findMany.mockResolvedValue([
+      { id: listingId, sellerId: ownerId, title: 'Oak bookcase', description: 'Solid oak', status: 'PUBLISHED', deletedAt: null, borrowable: false }
+    ])
     prisma.listing.updateMany.mockResolvedValue({ count: 1 })
     prisma.report.update.mockResolvedValue({ ...report, status: 'RESOLVED' })
     prisma.moderationAction.create.mockResolvedValue({ id: 'action-1' })
@@ -136,6 +147,43 @@ describe('SafetyService', () => {
     expect(prisma.moderationAction.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ kind: 'HIDE', note: 'spam', actorId: moderatorId })
     })
+    // The seller is told it came down, and the staff note stays with staff.
+    expect(outbox.record).toHaveBeenCalledWith(
+      'moderation.content_hidden',
+      expect.objectContaining({ ownerId, label: 'listing', title: 'Oak bookcase' }),
+      expect.objectContaining({ actorId: moderatorId }),
+      prisma
+    )
+    expect(JSON.stringify(outbox.record.mock.calls[0][1])).not.toContain('spam')
+  })
+
+  it('does not tell the owner again when the post was already down', async () => {
+    prisma.staffRoleAssignment.findFirst.mockResolvedValue({ role: 'MODERATOR' })
+    prisma.report.findUnique.mockResolvedValue({ id: reportId, status: 'OPEN', targetType: 'LISTING', targetId: listingId })
+    prisma.listing.findMany.mockResolvedValue([
+      { id: listingId, sellerId: ownerId, title: 'Oak bookcase', description: '', status: 'ARCHIVED', deletedAt: new Date(), borrowable: false }
+    ])
+    prisma.listing.updateMany.mockResolvedValue({ count: 0 })
+    prisma.report.update.mockResolvedValue({ ...report, status: 'RESOLVED' })
+    await service.act(moderatorId, reportId, { kind: 'HIDE' })
+    expect(outbox.record).not.toHaveBeenCalled()
+  })
+
+  it('shows staff what was reported in the queue itself', async () => {
+    prisma.staffRoleAssignment.findFirst.mockResolvedValue({ role: 'MODERATOR' })
+    prisma.report.findMany.mockResolvedValue([{ ...report, reporter: null }])
+    prisma.listing.findMany.mockResolvedValue([
+      { id: listingId, sellerId: ownerId, title: 'Oak bookcase', description: 'Solid oak, pick up tonight', status: 'PUBLISHED', deletedAt: null, borrowable: false }
+    ])
+    const queue = await service.listQueue(moderatorId)
+    expect(queue[0].preview).toEqual(expect.objectContaining({
+      kind: 'listing',
+      title: 'Oak bookcase',
+      excerpt: 'Solid oak, pick up tonight',
+      ownerId,
+      ownerName: 'Ada',
+      hidden: false
+    }))
   })
 
   it('suspends the reported user and will not let staff suspend themselves', async () => {

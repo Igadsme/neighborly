@@ -365,6 +365,13 @@ enum ReportTargetType {
   /// moderation reuses the same tables rather than inventing a queue.
   MISSION
   MISSION_PARTICIPANT
+  /// Milestone 24: every kind of post can be reported where it is shown.
+  HOUSING
+  JOB
+  SERVICE
+  COMMUNITY_EVENT
+  LOST_FOUND
+  GIVEAWAY
 }
 
 enum ReportReason {

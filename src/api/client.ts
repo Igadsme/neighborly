@@ -360,6 +360,30 @@ function queryString(query: object) {
   return text ? `?${text}` : ""
 }
 
+/** What staff see of a reported thing, read when the queue loads. */
+export interface ReportPreview {
+  /** The page that shows it, named as site-wide search names it. */
+  kind: string | null
+  title: string | null
+  excerpt: string | null
+  ownerId: string | null
+  ownerName: string | null
+  hidden: boolean
+  status?: string
+}
+
+export type ReportTargetType =
+  | "LISTING"
+  | "USER"
+  | "MESSAGE"
+  | "COMMUNITY_POST"
+  | "HOUSING"
+  | "JOB"
+  | "SERVICE"
+  | "COMMUNITY_EVENT"
+  | "LOST_FOUND"
+  | "GIVEAWAY"
+
 export interface StaffReport {
   id: string
   targetType: string
@@ -375,6 +399,7 @@ export interface StaffReport {
       firstName?: string | null
     } | null
   } | null
+  preview?: ReportPreview | null
 }
 
 export const api = {
@@ -523,7 +548,7 @@ export const api = {
   },
   safety: {
     report: (input: {
-      targetType: "LISTING" | "USER" | "MESSAGE" | "COMMUNITY_POST"
+      targetType: ReportTargetType
       targetId: string
       reason: "SPAM" | "SCAM" | "HARASSMENT" | "INAPPROPRIATE" | "OTHER"
       details?: string
@@ -546,7 +571,7 @@ export const api = {
   moderation: {
     reports: (status?: "OPEN" | "RESOLVED" | "DISMISSED") =>
       request<StaffReport[]>(`/moderation/reports${status ? `?status=${status}` : ""}`),
-    report: (id: string) => request<StaffReport & { preview?: unknown }>(`/moderation/reports/${id}`),
+    report: (id: string) => request<StaffReport>(`/moderation/reports/${id}`),
     act: (
       id: string,
       input: {

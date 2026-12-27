@@ -4,7 +4,7 @@ import { Avatar, Badge, Button, Icon, SectionHeader, InlineAlert, LoadState } fr
 import { api, readStatus } from '../api/client'
 import type { ApiCommunityComment, ApiCommunityEvent, ApiCommunityPost, ApiGiveaway, ApiLostFound } from '../api/types'
 import PostEditor, { type EditablePost } from '../components/PostEditor'
-import ReportDialog, { type ReportTarget } from '../components/ReportDialog'
+import ReportDialog, { ReportButton, type ReportTarget } from '../components/ReportDialog'
 import ShareButton from '../components/ShareButton'
 import EventComposer from './community/EventComposer'
 import NeighborhoodSelect, { useNeighborhoodChoice } from '../components/NeighborhoodSelect'
@@ -418,7 +418,7 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
       {reporting && (
         <ReportDialog
           target={reporting}
-          title="Report this post"
+          title={reporting.targetType === 'COMMUNITY_EVENT' ? 'Report this event' : reporting.targetType === 'LOST_FOUND' ? 'Report this lost and found post' : reporting.targetType === 'GIVEAWAY' ? 'Report this giveaway' : 'Report this post'}
           onClose={() => setReporting(null)}
           onSent={() => { setReporting(null); setNotice('Report submitted.') }}
         />
@@ -694,7 +694,9 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                               {going ? '✓ Going!' : 'RSVP'}
                             </button>
                             <div className="mt-2 flex items-center justify-end gap-1">
-                              {row.organizer.id === viewerId && editButton({ kind: 'event', row }, event.title)}
+                              {row.organizer.id === viewerId ? editButton({ kind: 'event', row }, event.title) : (
+                                <ReportButton compact label={`Report: ${event.title}`} onClick={() => { setNotice(''); setReporting({ targetType: 'COMMUNITY_EVENT', targetId: event.id }) }} />
+                              )}
                               <ShareButton compact path={`/community?tab=events&open=${event.id}`} name={event.title} />
                             </div>
                           </div>
@@ -742,9 +744,12 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                               <Icon name="mapPin" size={10} className="inline text-[#B94C2A]" /> {item.neighborhood} · Posted by {item.contact}
                             </p>
                             {item.authorId === viewerId ? editButton({ kind: 'lostFound', row }, item.item) : (
-                            <Button variant="outline" size="xs" disabled={contactingId === item.id} onClick={() => void contactAuthor(item.id, item.authorId, item.item)}>
-                              {contactingId === item.id ? 'Contacting...' : `Contact ${item.contact}`}
-                            </Button>
+                            <div className="flex items-center gap-1">
+                              <Button variant="outline" size="xs" disabled={contactingId === item.id} onClick={() => void contactAuthor(item.id, item.authorId, item.item)}>
+                                {contactingId === item.id ? 'Contacting...' : `Contact ${item.contact}`}
+                              </Button>
+                              <ReportButton compact label={`Report: ${item.item}`} onClick={() => { setNotice(''); setReporting({ targetType: 'LOST_FOUND', targetId: item.id }) }} />
+                            </div>
                             )}
                           </div>
                         </div>
@@ -791,7 +796,9 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                             <div className="flex items-center gap-2">
                               <Badge variant="green" size="sm">🎁 Free</Badge>
                               {giveaway.claimed && <Badge variant="gray" size="sm">Claimed</Badge>}
-                              {mine && editButton({ kind: 'giveaway', row }, giveaway.item)}
+                              {mine ? editButton({ kind: 'giveaway', row }, giveaway.item) : (
+                                <ReportButton compact label={`Report: ${giveaway.item}`} onClick={() => { setNotice(''); setReporting({ targetType: 'GIVEAWAY', targetId: giveaway.id }) }} />
+                              )}
                               {!mine && !giveaway.claimed && (
                                 <button onClick={() => void claimGiveaway(giveaway.id)} className="ml-2 text-sm font-semibold text-[#2D6A4F] hover:underline">
                                   I&apos;ll take it! →
