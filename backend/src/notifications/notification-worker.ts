@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { audit } from '../common/logger'
 import { PrismaService } from '../prisma/prisma.service'
 import { publicWebOrigin } from '../auth/email-links'
+import { unsubscribeHeaders, unsubscribeLinks } from './email-unsubscribe'
 import { MessagingGateway } from '../messaging/messaging.gateway'
 import { DOMAIN_EVENTS } from '../events/domain-events'
 import { OutboxRow, OutboxTable, drainOutbox, dueOutboxRows } from '../events/outbox-queue'
@@ -37,9 +38,15 @@ export function notificationEmail(to: string, intent: NotificationIntent) {
   if (intent.link) lines.push(`Open it in Neighborly: ${origin}${intent.link}`, '')
   lines.push(
     'Neighborly emails you only about updates that need you.',
-    `To stop these emails, change your notification settings: ${origin}/notifications/preferences`
+    `To stop these emails: ${unsubscribeLinks(intent.userId).page}`,
+    `Or choose which ones you get: ${origin}/notifications/preferences`
   )
-  return { toEmail: to, subject: intent.title.slice(0, 200), body: lines.join('\n') }
+  return {
+    toEmail: to,
+    subject: intent.title.slice(0, 200),
+    body: lines.join('\n'),
+    headers: unsubscribeHeaders(intent.userId)
+  }
 }
 
 /** Plain wording for an exchange update, so nobody reads an enum name. */

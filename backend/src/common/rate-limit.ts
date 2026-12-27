@@ -50,7 +50,9 @@ export const rateLimitPolicies = {
   saves: { env: 'RATE_LIMIT_SAVES', limit: 60, windowMs: 60 * 1000 },
   transactions: { env: 'RATE_LIMIT_TRANSACTIONS', limit: 30, windowMs: 60 * 60 * 1000 },
   profile: { env: 'RATE_LIMIT_PROFILE', limit: 20, windowMs: 60 * 60 * 1000 },
-  accountEmail: { env: 'RATE_LIMIT_ACCOUNT_EMAIL', limit: 5, windowMs: 15 * 60 * 1000 }
+  accountEmail: { env: 'RATE_LIMIT_ACCOUNT_EMAIL', limit: 5, windowMs: 15 * 60 * 1000 },
+  // By caller. A link only works for the member it names.
+  emailUnsubscribe: { env: 'RATE_LIMIT_EMAIL_UNSUBSCRIBE', limit: 20, windowMs: 15 * 60 * 1000 }
 } as const
 
 export type RateLimitScope = keyof typeof rateLimitPolicies

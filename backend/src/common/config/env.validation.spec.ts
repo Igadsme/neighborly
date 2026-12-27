@@ -33,7 +33,9 @@ describe('envValidationSchema', () => {
       CORS_ORIGIN: 'https://app.example.com',
       JWT_SECRET: 'prod-jwt-secret-value-7f3c9a1e2b4d6f80',
       REDIS_URL: 'rediss://cache.example.com:6380',
-      TRUST_PROXY: '1'
+      TRUST_PROXY: '1',
+      RESEND_API_KEY: 're_test_key_9f8e7d6c5b4a3',
+      EMAIL_FROM: 'Neighborly <no-reply@example.com>'
     }
     expect(envValidationSchema.validate(production, { allowUnknown: true }).error).toBeUndefined()
     expect(envValidationSchema.validate({ ...production, REDIS_URL: '' }, { allowUnknown: true }).error).toBeDefined()
@@ -117,7 +119,9 @@ describe('production cookie and transport safety', () => {
     JWT_REFRESH_SECRET: '9e8d7c6b5a4938271605f4e3d2c1b0a99887766554433221100ffeeddccbbaa',
     CORS_ORIGIN: 'https://app.example.com',
     TRUST_PROXY: '1',
-    COOKIE_SECURE: '1'
+    COOKIE_SECURE: '1',
+    RESEND_API_KEY: 're_test_key_9f8e7d6c5b4a3',
+    EMAIL_FROM: 'no-reply@example.com'
   }
   const validate = (env: Record<string, unknown>) =>
     envValidationSchema.validate(env, { allowUnknown: true }).error
@@ -160,6 +164,30 @@ describe('production cookie and transport safety', () => {
 
   it('refuses a wildcard CORS origin', () => {
     expect(validate({ ...production, CORS_ORIGIN: '*' })).toBeDefined()
+  })
+
+  it('refuses production with no way to send email, unless email is switched off on purpose', () => {
+    const noEmail = { ...production, RESEND_API_KEY: '', EMAIL_FROM: '' }
+    expect(validate(noEmail)).toBeDefined()
+    expect(validate({ ...noEmail, EMAIL_PROVIDER: 'none' })).toBeUndefined()
+  })
+
+  it('accepts SMTP as the email provider when a URL and from address are set', () => {
+    const smtp = { ...production, RESEND_API_KEY: '', EMAIL_PROVIDER: 'smtp', SMTP_URL: 'smtps://user:pass@smtp.example.com:465' }
+    expect(validate(smtp)).toBeUndefined()
+    expect(validate({ ...smtp, SMTP_URL: '' })).toBeDefined()
+    expect(validate({ ...smtp, SMTP_URL: 'https://smtp.example.com' })).toBeDefined()
+    expect(validate({ ...smtp, EMAIL_FROM: 'not an address' })).toBeDefined()
+  })
+
+  it('refuses a placeholder Resend key', () => {
+    expect(validate({ ...production, RESEND_API_KEY: 'replace-with-your-resend-key' })).toBeDefined()
+  })
+
+  it('checks the sign-up mode and terms version', () => {
+    expect(validate({ ...production, SIGNUP_MODE: 'invite', LEGAL_TERMS_VERSION: '2027-01-15' })).toBeUndefined()
+    expect(validate({ ...production, SIGNUP_MODE: 'closed' })).toBeDefined()
+    expect(validate({ ...production, LEGAL_TERMS_VERSION: 'two words' })).toBeDefined()
   })
 
   it('still allows COOKIE_SECURE=0 outside production, for local HTTP', () => {

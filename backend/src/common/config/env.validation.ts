@@ -57,10 +57,19 @@ export const envValidationSchema = Joi.object({
   // `outbox` persists messages for a delivery provider to drain and is the
   // only value allowed in production. `console` is local development only.
   EMAIL_SENDER: Joi.string().valid('outbox', 'console', 'resend').default('outbox'),
-  // Provider credentials for the `resend` sender. Required when EMAIL_SENDER is
-  // `resend`; ignored while the outbox adapter is in use.
+  // Which provider delivers email. Left empty, a Resend key means Resend, an
+  // SMTP URL means SMTP, and neither means emails wait in the outbox.
+  // Production refuses to start with no provider. See docs/EMAIL_DELIVERY.md.
+  EMAIL_PROVIDER: Joi.string().valid('', 'resend', 'smtp', 'none').optional(),
   RESEND_API_KEY: Joi.string().optional().allow(''),
+  // smtp://user:password@host:587 (STARTTLS) or smtps://user:password@host:465.
+  SMTP_URL: Joi.string().uri({ scheme: ['smtp', 'smtps'] }).optional().allow(''),
   EMAIL_FROM: Joi.string().optional().allow(''),
+  // `invite` makes sign-up need a beta invite code. See docs/PRIVATE_BETA.md.
+  SIGNUP_MODE: Joi.string().valid('open', 'invite').default('open'),
+  // The terms and privacy version people agree to at sign-up. Empty while the
+  // policies are drafts, so nobody is asked to agree to a draft.
+  LEGAL_TERMS_VERSION: Joi.string().pattern(/^[A-Za-z0-9._-]{1,40}$/).optional().allow(''),
   // Overrides Secure on auth cookies. Defaults to Secure in production.
   //
   // Production must not be allowed to opt out: the session and refresh
@@ -126,6 +135,10 @@ export const envValidationSchema = Joi.object({
   RATE_LIMIT_TRANSACTIONS: rateLimit,
   RATE_LIMIT_PROFILE: rateLimit,
   RATE_LIMIT_ACCOUNT_EMAIL: rateLimit,
+  RATE_LIMIT_EMAIL_UNSUBSCRIBE: rateLimit,
+  // Where mail apps reach the API for one-click unsubscribe. Defaults to
+  // PUBLIC_WEB_ORIGIN + /api/v1, which is right when the edge serves both.
+  PUBLIC_API_URL: Joi.string().uri({ scheme: ['http', 'https'] }).optional().allow(''),
   SLOW_QUERY_LOG: Joi.string().valid('0', '1').optional().allow(''),
   SLOW_QUERY_MS: Joi.number().integer().min(1).optional()
 }).custom((value, helpers) => {
@@ -134,22 +147,49 @@ export const envValidationSchema = Joi.object({
   if (value.NODE_ENV === 'production' && value.EMAIL_SENDER === 'console') {
     return helpers.error('any.invalid')
   }
-  // The Resend sender refuses to boot without a usable provider key and from
-  // address, so a half-wired production environment can never attempt
-  // delivery to an unconfigured sender.
-  if (value.EMAIL_SENDER === 'resend') {
+  // Whichever provider is chosen has to be usable: a real key or SMTP URL
+  // and a from address. A half-wired environment never sends with a blank key.
+  const provider = emailProviderOf(value)
+  if (provider === 'resend') {
     const resendKey = String(value.RESEND_API_KEY ?? '').trim()
     if (resendKey.length === 0 || isPlaceholderSecret(resendKey)) {
       return helpers.error('any.invalid')
     }
-    const rawFrom = String(value.EMAIL_FROM ?? '').trim()
-    const fromAddress = rawFrom.includes('<') && rawFrom.includes('>') ? rawFrom.slice(rawFrom.indexOf('<') + 1, rawFrom.lastIndexOf('>')) : rawFrom
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromAddress)) {
-      return helpers.error('any.invalid')
-    }
+  }
+  if (provider === 'smtp' && !String(value.SMTP_URL ?? '').trim()) {
+    return helpers.error('any.invalid')
+  }
+  if (provider !== 'none' && !isEmailAddress(fromAddressOf(value.EMAIL_FROM))) {
+    return helpers.error('any.invalid')
+  }
+  // Production needs real delivery: without it nobody can confirm an email
+  // address, and posting and messaging need a confirmed one. Only an explicit
+  // EMAIL_PROVIDER=none, as in the local Compose staging rehearsal, lets a
+  // production build start with emails held in the outbox.
+  if (value.NODE_ENV === 'production' && provider === 'none' && String(value.EMAIL_PROVIDER ?? '').trim() !== 'none') {
+    return helpers.error('any.invalid')
   }
   const s3 = [value.S3_ENDPOINT, value.S3_BUCKET, value.S3_ACCESS_KEY, value.S3_SECRET_KEY].map((item: string | undefined) => item?.trim() ?? '')
   const set = s3.filter(Boolean).length
   if (set !== 0 && set !== s3.length) return helpers.error('any.invalid')
   return value
 })
+
+/** Mirrors `emailProvider` in auth/email-sender.ts, on validated values. */
+function emailProviderOf(value: Record<string, unknown>): 'resend' | 'smtp' | 'none' {
+  const named = String(value.EMAIL_PROVIDER ?? '').trim().toLowerCase()
+  if (named === 'resend' || named === 'smtp' || named === 'none') return named
+  if (value.EMAIL_SENDER === 'resend') return 'resend'
+  if (String(value.RESEND_API_KEY ?? '').trim()) return 'resend'
+  if (String(value.SMTP_URL ?? '').trim()) return 'smtp'
+  return 'none'
+}
+
+function fromAddressOf(raw: unknown) {
+  const from = String(raw ?? '').trim()
+  return from.includes('<') && from.includes('>') ? from.slice(from.indexOf('<') + 1, from.lastIndexOf('>')) : from
+}
+
+function isEmailAddress(value: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+}

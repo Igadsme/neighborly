@@ -1,5 +1,5 @@
 import { registerDecorator } from 'class-validator'
-import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator'
+import { IsBoolean, IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator'
 
 /**
  * Password strength rules enforced identically on both sides of the wire.
@@ -76,6 +76,25 @@ export class RegisterDto {
   @IsString()
   @MaxLength(40)
   state?: string
+
+  /** Needed only while sign-up is invite-only (SIGNUP_MODE=invite). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  inviteCode?: string
+
+  /**
+   * Needed only once LEGAL_TERMS_VERSION is set: the person ticked the box
+   * for that version of the terms and privacy policy.
+   */
+  @IsOptional()
+  @IsBoolean()
+  acceptTerms?: boolean
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  termsVersion?: string
 }
 
 export class LoginDto {

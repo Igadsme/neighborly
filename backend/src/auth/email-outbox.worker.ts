@@ -1,13 +1,14 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { OutboxTable, drainOutbox, dueOutboxRows } from '../events/outbox-queue'
 import { PrismaService } from '../prisma/prisma.service'
-import { EMAIL_DELIVERY, EmailSender } from './email-sender'
+import { EMAIL_DELIVERY, EmailDelivery, EmailSender } from './email-sender'
 
 export interface OutboxEmailRow {
   id: string
   toEmail: string
   subject: string
   body: string
+  headers?: unknown
   status: string
   attempts: number
   availableAt: Date
@@ -33,11 +34,12 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
   private running = false
   private stopping = false
   private timer?: NodeJS.Timeout
+  private warnedUnconfigured = false
   private readonly pollMs = Number(process.env.EMAIL_OUTBOX_POLL_MS ?? 5_000)
 
   constructor(
     private readonly prisma: PrismaService,
-    @Inject(EMAIL_DELIVERY) private readonly sender: EmailSender
+    @Inject(EMAIL_DELIVERY) private readonly sender: EmailSender & Partial<Pick<EmailDelivery, 'provider'>>
   ) {}
 
   onModuleInit() {
@@ -79,6 +81,17 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
    */
   async drain(limit = 50): Promise<number> {
     if (this.running) return 0
+    // With no provider set, every message stays PENDING with its attempts
+    // untouched, so it goes out once a key is added instead of being used
+    // up against a blank one.
+    if (this.sender.provider === 'none') {
+      if (!this.warnedUnconfigured) {
+        this.warnedUnconfigured = true
+        const waiting = await this.prisma.emailOutbox.count({ where: { status: 'PENDING' } })
+        this.logger.warn(`No email provider is configured. ${waiting} email(s) are waiting in the outbox. See docs/EMAIL_DELIVERY.md.`)
+      }
+      return 0
+    }
     this.running = true
     try {
       return await drainOutbox<OutboxEmailRow>({
@@ -89,6 +102,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
             to: row.toEmail,
             subject: row.subject,
             body: row.body,
+            headers: stringHeaders(row.headers),
             idempotencyKey: `email-outbox/${row.id}`
           }),
         onFailure: (row, attempts, error) =>
@@ -111,6 +125,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
           toEmail: true,
           subject: true,
           body: true,
+          headers: true,
           status: true,
           attempts: true,
           availableAt: true
@@ -118,4 +133,13 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
       }),
     updateMany: args => this.prisma.emailOutbox.updateMany(args)
   }
+}
+
+/** Only plain string headers are passed on, whatever the column holds. */
+function stringHeaders(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const entries = Object.entries(value as Record<string, unknown>).filter(
+    (entry): entry is [string, string] => typeof entry[1] === 'string' && /^[A-Za-z0-9-]+$/.test(entry[0])
+  )
+  return entries.length ? Object.fromEntries(entries) : undefined
 }

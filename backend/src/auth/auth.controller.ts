@@ -18,10 +18,21 @@ import { AuthenticatedRequest } from './auth.types'
 import { AuthGuard } from './auth.guard'
 import { hashToken, parseRefreshCookieValue } from './token-crypto'
 
+import { signupConfig } from './signup-policy'
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  /**
+   * What the sign-up page needs to show before anyone has an account:
+   * whether an invite code is required, and which terms version (if any) to
+   * ask the person to accept.
+   */
+  @Get('signup-config')
+  signupConfig() {
+    return signupConfig()
+  }
 
   @Post('register')
   async register(
