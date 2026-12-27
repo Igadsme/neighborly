@@ -85,6 +85,7 @@ const cases: Record<string, Case> = {
   'GET /health': { access: 'public' },
   'GET /ready': { access: 'public' },
   'GET /categories': { access: 'public' },
+  'GET /search': { access: 'public', path: () => '/search?q=bike' },
   'GET /neighborhoods': { access: 'public' },
   'GET /media/:kind/:listingId/:file': { access: 'public', path: w => `/media/${w.image.objectKey}` },
 
@@ -370,6 +371,7 @@ const cases: Record<string, Case> = {
   'PATCH /jobs/:id': { access: 'involved', path: w => `/jobs/${w.job.id}`, body: text('title') },
   'DELETE /jobs/:id': { access: 'involved', path: w => `/jobs/${w.job.id}` },
   'GET /services': { access: 'public' },
+  'GET /services/category-counts': { access: 'public' },
   'GET /services/:id': { access: 'public', path: w => `/services/${w.service.id}` },
   'GET /services/quotes/mine': { access: 'member' },
   'GET /services/mine': { access: 'member' },

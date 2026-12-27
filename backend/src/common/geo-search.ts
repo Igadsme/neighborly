@@ -133,46 +133,48 @@ export function round1(value: number) {
  * rows, archived rows, and suspended sellers are excluded by the WHERE clause, not by a later filter.
  * COUNT(*) OVER() is the full match count on each returned row. A page
  * past the last row has no row to carry it, so that case runs a count.
+ *
+ * With no origin the same query pages every matching row, newest first unless
+ * an order is given. Text searches use that path so the forgiving word match
+ * in text-search.ts, which Prisma's filters cannot express, applies to every
+ * sort and not only to radius searches.
  */
 export async function pageWithinRadius(
   prisma: PrismaService,
   table: RadiusTable,
-  origin: RadiusOrigin,
+  origin: RadiusOrigin | null,
   extra: Prisma.Sql,
   limit: number,
   offset: number,
   order?: Prisma.Sql
 ): Promise<RadiusPage> {
   const from = TABLES[table]
-  const meters = origin.radiusMiles * METERS_PER_MILE
+  const point = origin
+    ? Prisma.sql`ST_SetSRID(ST_MakePoint(CAST(${origin.longitude} AS double precision), CAST(${origin.latitude} AS double precision)), 4326)::geography`
+    : null
   const where = () => Prisma.sql`
     row."deletedAt" IS NULL
     AND owner.status = 'ACTIVE'
     AND owner."deletedAt" IS NULL
-    AND row.geog IS NOT NULL
-    AND ST_DWithin(
-      row.geog,
-      ST_SetSRID(ST_MakePoint(CAST(${origin.longitude} AS double precision), CAST(${origin.latitude} AS double precision)), 4326)::geography,
-      ${meters}
-    )
+    ${point && origin ? Prisma.sql`AND row.geog IS NOT NULL AND ST_DWithin(row.geog, ${point}, ${origin.radiusMiles * METERS_PER_MILE})` : Prisma.empty}
     AND ${extra}
   `
-  const rows = await prisma.$queryRaw<Array<{ id: string; distance_miles: number | string; total: number | string }>>(Prisma.sql`
+  const distance = point ? Prisma.sql`(ST_Distance(row.geog, ${point}) / ${METERS_PER_MILE})` : Prisma.sql`NULL::double precision`
+  const fallback = point ? Prisma.sql`distance_miles ASC` : Prisma.sql`row."createdAt" DESC`
+  const rows = await prisma.$queryRaw<Array<{ id: string; distance_miles: number | string | null; total: number | string }>>(Prisma.sql`
     SELECT row.id::text AS id,
-           (ST_Distance(
-             row.geog,
-             ST_SetSRID(ST_MakePoint(CAST(${origin.longitude} AS double precision), CAST(${origin.latitude} AS double precision)), 4326)::geography
-           ) / ${METERS_PER_MILE}) AS distance_miles,
+           ${distance} AS distance_miles,
            (COUNT(*) OVER())::int AS total
     ${from}
     WHERE ${where()}
-    ORDER BY ${order ?? Prisma.sql`distance_miles ASC`}, row.id ASC
+    ORDER BY ${order ?? fallback}, row.id ASC
     LIMIT ${limit} OFFSET ${offset}
   `)
   const distances = new Map<string, number>()
   const ids: string[] = []
   for (const row of rows) {
     ids.push(row.id)
+    if (row.distance_miles === null) continue
     const miles = Number(row.distance_miles)
     distances.set(row.id, Number.isFinite(miles) ? round1(miles) : 0)
   }

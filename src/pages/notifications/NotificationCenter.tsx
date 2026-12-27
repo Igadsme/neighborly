@@ -5,6 +5,9 @@ import { subscribeRealtime } from "../../lib/realtime"
 import { Alert, ScreenTitle, primaryButton, secondaryButton } from "../../components/account-ui"
 import { routeFor } from "../../lib/routes"
 
+/** Notifications load in pages of this size. */
+const NOTIFICATION_PAGE = 50
+
 interface NotificationCenterProps {
   onNavigate: (page: string, id?: string) => void
 }
@@ -23,22 +26,40 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
   const [counts, setCounts] = useState<UnreadCounts | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // How many the member has asked to see. A refetch reloads all of them, so
+  // "Show older" survives a realtime refresh.
+  const [wanted, setWanted] = useState(NOTIFICATION_PAGE)
+  const [total, setTotal] = useState(0)
+  const [loadingOlder, setLoadingOlder] = useState(false)
 
   const load = useCallback(async () => {
     try {
-      const [page, totals] = await Promise.all([
-        api.notifications.list({ limit: 50 }),
-        api.notifications.unreadCount()
+      const pageCount = Math.ceil(wanted / NOTIFICATION_PAGE)
+      const [totals, ...pages] = await Promise.all([
+        api.notifications.unreadCount(),
+        ...Array.from({ length: pageCount }, (_, index) =>
+          api.notifications.list({ limit: NOTIFICATION_PAGE, offset: index * NOTIFICATION_PAGE })
+        )
       ])
-      setRows(page.items)
-      setUnread(page.unread)
+      const seen = new Set<string>()
+      const items = pages.flatMap(page => page.items).filter(row => (seen.has(row.id) ? false : (seen.add(row.id), true)))
+      setRows(items)
+      setUnread(pages[0]?.unread ?? 0)
+      setTotal(pages[0]?.total ?? items.length)
       setCounts(totals)
       setError(null)
     } catch (cause) {
       setError(readError(cause, "Notifications could not be loaded."))
-      setRows([])
+      setRows(current => current ?? [])
+    } finally {
+      setLoadingOlder(false)
     }
-  }, [])
+  }, [wanted])
+
+  function showOlder() {
+    setLoadingOlder(true)
+    setWanted(count => count + NOTIFICATION_PAGE)
+  }
 
   useEffect(() => {
     void load()
@@ -131,6 +152,17 @@ export default function NotificationCenter({ onNavigate }: NotificationCenterPro
             </li>
           ))}
         </ul>
+      )}
+
+      {rows && rows.length > 0 && rows.length < total && (
+        <div className="mt-4 flex flex-col items-center gap-2">
+          <p className="text-xs text-[#5C6E8A]">
+            Showing {rows.length} of {total}
+          </p>
+          <button type="button" className={secondaryButton()} onClick={showOlder} disabled={loadingOlder}>
+            {loadingOlder ? "Loading…" : "Show older"}
+          </button>
+        </div>
       )}
     </section>
   )

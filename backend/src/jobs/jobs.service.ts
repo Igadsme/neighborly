@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { assertNotBlocked } from '../common/blocks'
 import { activeAccountWhere } from '../common/active-account'
 import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { rankedOrder, searchTerms, textMatchSql } from '../common/text-search'
 import { centerFor, coarsen } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
@@ -63,8 +64,18 @@ export class JobsService {
 
   async list(query: ListJobsQuery) {
     const origin = assertGeoQuery(query)
-    if (origin) {
-      const page = await pageWithinRadius(this.prisma, 'JobListing', origin, jobRadiusExtra(query), query.limit, query.offset)
+    // A text search goes through SQL so words match in any order, in the
+    // singular, or with a small typo (common/text-search.ts).
+    if (origin || searchTerms(query.query).length > 0) {
+      const page = await pageWithinRadius(
+        this.prisma,
+        'JobListing',
+        origin,
+        jobRadiusExtra(query),
+        query.limit,
+        query.offset,
+        rankedOrder(JOB_PRIMARY, JOB_SECONDARY, query.query, Boolean(origin))
+      )
       if (page.ids.length === 0) return []
       const rows = await this.prisma.jobListing.findMany({
         where: { id: { in: page.ids } },
@@ -72,7 +83,6 @@ export class JobsService {
       })
       return orderByIds(rows, page.ids).map(presentJob)
     }
-    const search = query.query?.trim()
     const rows = await this.prisma.jobListing.findMany({
       where: {
         status: 'PUBLISHED',
@@ -80,16 +90,7 @@ export class JobsService {
         owner: activeAccountWhere,
         ...(query.type ? { employmentType: query.type } : {}),
         ...(query.level ? { level: { contains: query.level, mode: 'insensitive' } } : {}),
-        ...(query.remote ? { remote: query.remote } : {}),
-        ...(search
-          ? {
-              OR: [
-                { title: { contains: search, mode: 'insensitive' } },
-                { company: { contains: search, mode: 'insensitive' } },
-                { description: { contains: search, mode: 'insensitive' } }
-              ]
-            }
-          : {})
+        ...(query.remote ? { remote: query.remote } : {})
       },
       select: publicJobSelect,
       orderBy: { createdAt: 'desc' },
@@ -256,16 +257,13 @@ function jobRadiusExtra(query: ListJobsQuery): Prisma.Sql {
   if (query.type) parts.push(Prisma.sql`row."employmentType" = ${query.type}`)
   if (query.level) parts.push(ilikeContains('row.level', query.level))
   if (query.remote) parts.push(Prisma.sql`row.remote = ${query.remote}`)
-  const search = query.query?.trim()
-  if (search) {
-    parts.push(Prisma.sql`(
-      ${ilikeContains('row.title', search)}
-      OR ${ilikeContains('row.company', search)}
-      OR ${ilikeContains('row.description', search)}
-    )`)
-  }
+  const match = textMatchSql([...JOB_PRIMARY, ...JOB_SECONDARY], query.query)
+  if (match) parts.push(match)
   return Prisma.join(parts, ' AND ')
 }
+
+const JOB_PRIMARY = ['row.title', 'row.company']
+const JOB_SECONDARY = ['row.description', 'row.location', 'row."employmentType"']
 
 /**
  * Coordinates from the free-text location: a known neighborhood, the city, or

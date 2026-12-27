@@ -8,6 +8,7 @@ import { hasDisplayableRating } from '../lib/ratings'
 import { api, readStatus } from '../api/client'
 import { mediaSrc } from '../lib/view'
 import { serviceCard, type ServiceCard } from '../lib/verticals'
+import { ShowMore, useLoadMore } from '../lib/load-more'
 
 interface ServicesProps {
   /** `open=<id>` shows one service, as linked from a share or a saved item. */
@@ -45,10 +46,7 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
   const [bookingSent, setBookingSent] = useState(false)
   const [bookingError, setBookingError] = useState('')
   const [sending, setSending] = useState(false)
-  const [rows, setRows] = useState<ApiServiceListing[]>([])
   const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({})
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [actionNote, setActionNote] = useState('')
   const [messagingId, setMessagingId] = useState<string | null>(null)
   const [providerOpen, setProviderOpen] = useState(false)
@@ -81,35 +79,35 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
     }
   }, [routeQuery])
 
+  // Counted on the server across every published service, not the first page.
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError('')
     api.services
-      .list({
-        query: query.trim() || undefined,
-        category: activeCategory || undefined,
-        limit: 100,
+      .categoryCounts()
+      .then(counts => {
+        if (active) setCategoryCounts(counts)
       })
-      .then((list) => {
-        if (!active) return
-        setRows(list)
-        if (!activeCategory && !query.trim()) {
-          const next: Record<string, number> = {}
-          for (const row of list) next[row.category] = (next[row.category] ?? 0) + 1
-          setCategoryCounts(next)
-        }
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(readStatus(cause, 'Services could not be loaded.'))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+      .catch(() => undefined)
     return () => {
       active = false
     }
-  }, [activeCategory, query, reloadKey])
+  }, [reloadKey])
+
+  const list = useLoadMore<ApiServiceListing>(
+    async (offset, limit) => ({
+      items: await api.services.list({
+        query: query.trim() || undefined,
+        category: activeCategory || undefined,
+        limit,
+        offset,
+      }),
+    }),
+    [activeCategory, query, reloadKey],
+    { errorMessage: 'Services could not be loaded.' }
+  )
+  const rows = list.items
+  const loading = list.loading
+  const error = list.error
 
   const messageProvider = async (svc: ServiceCard) => {
     setMessagingId(svc.id)
@@ -363,6 +361,8 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
             })}
           </div>
         )}
+
+        <ShowMore state={list} label="Show more services" />
 
         {/* Become a provider CTA */}
         <div className="mt-10 bg-gradient-to-r from-[#FDE8E0] to-[#FFF5F2] border border-[#E8694A]/20 rounded-3xl p-8 text-center">

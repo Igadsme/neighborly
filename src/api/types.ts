@@ -1333,3 +1333,43 @@ export interface ApiMyGiveaway extends ApiGiveaway {
 export interface ApiClaimedGiveaway extends ApiGiveaway {
   conversationId: string | null
 }
+
+/** Every kind of post the site-wide search returns. */
+export type SearchKind =
+  | "listing"
+  | "borrow"
+  | "housing"
+  | "job"
+  | "service"
+  | "request"
+  | "post"
+  | "event"
+  | "lost_found"
+  | "giveaway"
+  | "mission"
+
+export interface SearchQueryParams {
+  q?: string
+  kinds?: SearchKind[]
+  limit?: number
+  offset?: number
+}
+
+export interface ApiSearchHit {
+  kind: SearchKind
+  id: string
+  title: string
+  snippet: string | null
+  neighborhood: string | null
+  city: string | null
+  priceCents: number | null
+  createdAt: string
+}
+
+export interface ApiSearchPage {
+  items: ApiSearchHit[]
+  total: number
+  counts: Partial<Record<SearchKind, number>>
+  limit: number
+  offset: number
+}

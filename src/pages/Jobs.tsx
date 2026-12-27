@@ -19,6 +19,8 @@ interface JobsProps {
   onNavigate?: (page: string, id?: string) => void
 }
 
+const JOB_PAGE_SIZE = 24
+
 export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) {
   const openId = new URLSearchParams(query ?? '').get('open')
   const saves = useSaved('job')
@@ -34,6 +36,10 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
   const [rows, setRows] = useState<ApiJob[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // Jobs load a page at a time, so a long list can be read to the end.
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [fetched, setFetched] = useState(0)
   const [actionError, setActionError] = useState('')
   const [acting, setActing] = useState(false)
   const [applicationNote, setApplicationNote] = useState('')
@@ -49,7 +55,7 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
       type: activeType === 'All' ? undefined : activeType,
       level: activeLevel === 'Any level' ? undefined : activeLevel,
       remote: remoteQuery[remoteFilter],
-      limit: 100,
+      limit: JOB_PAGE_SIZE,
     }
     let unauthorized = false
     const swallow = (promise: Promise<{ job: { id: string } }[]>) =>
@@ -68,6 +74,8 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
         if (!active) return
         const jobs = linked ? [linked, ...found] : found
         setRows(jobs)
+        setHasMore(found.length >= JOB_PAGE_SIZE)
+        setFetched(found.length)
         setApplied(applications.map((row) => row.job.id))
         setSelected((current) => (jobs.some((job) => job.id === current) ? current : jobs[0]?.id ?? ''))
         if (unauthorized) setActionError('Sign in to continue.')
@@ -82,6 +90,28 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
       active = false
     }
   }, [activeType, activeLevel, remoteFilter, searchQuery, searchNonce, openId])
+
+  const loadMoreJobs = async () => {
+    if (loadingMore) return
+    setLoadingMore(true)
+    try {
+      const next = await api.jobs.list({
+        query: searchQuery.trim() || undefined,
+        type: activeType === 'All' ? undefined : activeType,
+        level: activeLevel === 'Any level' ? undefined : activeLevel,
+        remote: remoteQuery[remoteFilter],
+        limit: JOB_PAGE_SIZE,
+        offset: fetched,
+      })
+      setRows(current => [...current, ...next.filter(job => !current.some(row => row.id === job.id))])
+      setHasMore(next.length >= JOB_PAGE_SIZE)
+      setFetched(count => count + next.length)
+    } catch (cause: unknown) {
+      setActionError(readStatus(cause, 'More jobs could not be loaded.'))
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   const cards = rows.map(jobCard)
   const selectedJob = cards.find(j => j.id === selected)
@@ -213,7 +243,7 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
           {/* Job list */}
           <div className={`flex-1 md:block md:w-80 md:flex-shrink-0 ${detailOpen ? 'hidden' : ''}`}>
             <p className="text-sm text-[#5C6E8A] mb-4">
-              {loading ? 'Loading jobs…' : error ? 'Jobs could not be loaded.' : <><span className="font-bold text-[#1B2A4A]">{rows.length}</span> jobs in Atlanta</>}
+              {loading ? 'Loading jobs…' : error ? 'Jobs could not be loaded.' : <><span className="font-bold text-[#1B2A4A]">{rows.length}{hasMore ? '+' : ''}</span> jobs in Atlanta</>}
             </p>
             {loading ? (
               <LoadState loading loadingLabel="Loading jobs…" />
@@ -264,6 +294,19 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
                     </div>
                   )
                 })}
+              </div>
+            )}
+
+            {!loading && !error && hasMore && (
+              <div className="mt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => void loadMoreJobs()}
+                  disabled={loadingMore}
+                  className="min-h-11 rounded-xl border border-[#E8E6DF] bg-white px-5 text-sm font-semibold text-[#1B2A4A] hover:border-[#2D6A4F] disabled:opacity-60"
+                >
+                  {loadingMore ? 'Loading…' : 'Show more jobs'}
+                </button>
               </div>
             )}
 

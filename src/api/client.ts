@@ -93,6 +93,8 @@ import type {
   ReviewInput,
   ServiceQuery,
   ServiceQuoteInput,
+  ApiSearchPage,
+  SearchQueryParams,
 } from "./types"
 import { API_URL } from "./base-url"
 import { accessToken, clearSession, hasSession, needsRenewal, storeSession } from "./session"
@@ -1026,6 +1028,11 @@ export const api = {
     markSavedSearchAlertRead: (id: string) =>
       request<unknown>(`/notifications/saved-search-alerts/${id}/read`, { method: "PATCH" }),
   },
+  /** One search across every kind of post: items, homes, jobs, services and more. */
+  search: (query: SearchQueryParams) =>
+    request<ApiSearchPage>(
+      `/search${queryString({ q: query.q, kinds: query.kinds?.join(","), limit: query.limit, offset: query.offset })}`
+    ),
   categories: {
     list: () =>
       request<
@@ -1227,6 +1234,7 @@ export const api = {
   services: {
     list: (query: ServiceQuery = {}) =>
       request<ApiServiceListing[]>(`/services${queryString(query)}`),
+    categoryCounts: () => request<Record<string, number>>("/services/category-counts"),
     create: (input: ServiceCreateInput) =>
       request<ApiServiceListing>("/services", { method: "POST", body: JSON.stringify(input) }),
     get: (id: string) => request<ApiServiceListing>(`/services/${id}`),
@@ -1281,7 +1289,8 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ emoji }),
       }),
-    events: () => request<ApiCommunityEvent[]>("/community/events"),
+    events: (page: { limit?: number; offset?: number } = {}) =>
+      request<ApiCommunityEvent[]>(`/community/events${queryString(page)}`),
     createEvent: (input: CommunityEventInput) =>
       request<ApiCommunityEvent>("/community/events", {
         method: "POST",
@@ -1298,7 +1307,8 @@ export const api = {
         `/community/events/${id}/rsvp`,
         { method: "POST" },
       ),
-    lostFound: () => request<ApiLostFound[]>("/community/lost-found"),
+    lostFound: (page: { limit?: number; offset?: number } = {}) =>
+      request<ApiLostFound[]>(`/community/lost-found${queryString(page)}`),
     createLostFound: (input: LostFoundInput) =>
       request<ApiLostFound>("/community/lost-found", {
         method: "POST",
@@ -1307,7 +1317,8 @@ export const api = {
     updateLostFound: (id: string, input: Partial<LostFoundInput>) =>
       request<ApiLostFound>(`/community/lost-found/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     removeLostFound: (id: string) => request<unknown>(`/community/lost-found/${id}`, { method: "DELETE" }),
-    giveaways: () => request<ApiGiveaway[]>("/community/giveaways"),
+    giveaways: (page: { limit?: number; offset?: number } = {}) =>
+      request<ApiGiveaway[]>(`/community/giveaways${queryString(page)}`),
     myGiveaways: () => request<ApiMyGiveaway[]>("/community/giveaways/mine"),
     myClaims: () => request<ApiClaimedGiveaway[]>("/community/giveaways/claimed"),
     createGiveaway: (input: GiveawayInput) =>

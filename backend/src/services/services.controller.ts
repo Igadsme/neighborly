@@ -17,6 +17,12 @@ export class ServicesController {
     return this.services.list(query)
   }
 
+  /** How many published services each category has, for the filter chips. */
+  @Get('category-counts')
+  categoryCounts() {
+    return this.services.categoryCounts()
+  }
+
   @Get('quotes/mine')
   @ApiBearerAuth()
   @UseGuards(AuthGuard)

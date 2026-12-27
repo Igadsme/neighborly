@@ -2,18 +2,28 @@ import { useEffect, useState } from 'react'
 import { ListingCard, Chip, Badge, Button, Icon, Toggle } from '../components/ui'
 import type { Listing } from '../data'
 import { api, readError, readStatus } from '../api/client'
-import type { ListingQueryParams } from '../api/types'
+import type { ApiSearchHit, ListingQueryParams, SearchKind } from '../api/types'
+import { KIND_LABELS, SearchHitList } from '../components/SearchHits'
 import { parseExploreSearch } from '../lib/explore-link'
 import { NEIGHBORHOODS } from '../lib/neighborhoods'
 import { CONDITIONS, conditionLabel, distanceLabel, listingFromApi, mediaSrc, priceLabel } from '../lib/view'
 
-type Page = 'listing' | 'map'
-
 interface ExploreProps {
   /** Filters carried in the address, as written by exploreSearchString. */
   search?: string | null
-  onNavigate: (p: Page, id?: string) => void
+  /** Any page: a search result can be a home, a job, an event and so on. */
+  onNavigate: (p: string, id?: string) => void
 }
+
+/**
+ * Homes, jobs and services are posts of their own, not items for sale, so
+ * these category chips show those posts rather than an empty item list.
+ */
+const VERTICAL_KINDS: Record<string, SearchKind> = { housing: 'housing', jobs: 'job', services: 'service' }
+
+/** What a text search also looks through, beyond items for sale. */
+const OTHER_KINDS: SearchKind[] = ['housing', 'job', 'service', 'borrow', 'request', 'post', 'event', 'lost_found', 'giveaway', 'mission']
+const OTHER_PAGE = 6
 
 const PAGE_SIZE = 24
 const DEFAULT_DISTANCE = 10
@@ -51,7 +61,7 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
-  const [categoryOptions, setCategoryOptions] = useState<Array<{ id: string; name: string }>>([])
+  const [categoryOptions, setCategoryOptions] = useState<Array<{ id: string; name: string; slug?: string }>>([])
   // A linked category arrives as a name or an id, and only the loaded list can
   // turn it into a filter. Searching before that would show every category.
   const [categoriesReady, setCategoriesReady] = useState(!initial.category && !initial.categoryId)
@@ -106,7 +116,70 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
     }
   }, [])
 
-  const selectedCategoryId = categoryOptions.find(option => option.name === category)?.id
+  const selectedOption = categoryOptions.find(option => option.name === category)
+  const selectedCategoryId = selectedOption?.id
+  const verticalKind = selectedOption?.slug ? VERTICAL_KINDS[selectedOption.slug] : undefined
+
+  // Posts that are not items for sale: every kind for a text search, or one
+  // kind when a Housing, Jobs or Services chip is chosen.
+  const [hits, setHits] = useState<ApiSearchHit[]>([])
+  const [hitsTotal, setHitsTotal] = useState(0)
+  const [hitCounts, setHitCounts] = useState<Partial<Record<SearchKind, number>>>({})
+  const [hitsLoading, setHitsLoading] = useState(false)
+  const [hitsError, setHitsError] = useState('')
+  const hitsPage = verticalKind ? PAGE_SIZE : OTHER_PAGE
+
+  useEffect(() => {
+    if (!categoriesReady) return
+    const text = submitted.trim()
+    if (!verticalKind && !text) {
+      setHits([])
+      setHitsTotal(0)
+      setHitCounts({})
+      return
+    }
+    let active = true
+    setHitsLoading(true)
+    setHitsError('')
+    api
+      .search({ q: text || undefined, kinds: verticalKind ? [verticalKind] : OTHER_KINDS, limit: hitsPage })
+      .then(found => {
+        if (!active) return
+        setHits(Array.isArray(found?.items) ? found.items : [])
+        setHitsTotal(Number(found?.total) || 0)
+        setHitCounts(found?.counts ?? {})
+      })
+      .catch((cause: unknown) => {
+        if (!active) return
+        setHits([])
+        setHitsTotal(0)
+        setHitsError(readError(cause, 'Other posts could not be searched.'))
+      })
+      .finally(() => {
+        if (active) setHitsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [categoriesReady, submitted, verticalKind, hitsPage])
+
+  const moreHits = async () => {
+    setHitsLoading(true)
+    try {
+      const found = await api.search({
+        q: submitted.trim() || undefined,
+        kinds: verticalKind ? [verticalKind] : OTHER_KINDS,
+        limit: hitsPage,
+        offset: hits.length,
+      })
+      setHits(current => [...current, ...(found.items ?? []).filter(hit => !current.some(row => row.kind === hit.kind && row.id === hit.id))])
+      setHitsTotal(found.total)
+    } catch (cause: unknown) {
+      setHitsError(readError(cause, 'Other posts could not be searched.'))
+    } finally {
+      setHitsLoading(false)
+    }
+  }
   const dollarsToCents = (text: string) => {
     const amount = Number(text)
     return text.trim() && Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : undefined
@@ -532,6 +605,48 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
               </div>
             </div>
 
+            {/* Posts that are not items for sale */}
+            {(verticalKind || hits.length > 0 || hitsError) && (
+              <section aria-label={verticalKind ? KIND_LABELS[verticalKind].many : 'Also on Neighborly'} className="mb-8">
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-semibold text-[#1B2A4A]">
+                    {verticalKind ? `${KIND_LABELS[verticalKind].many} on Neighborly` : 'Also on Neighborly'}
+                  </h2>
+                  {!verticalKind && hitsTotal > 0 && (
+                    <p className="text-xs text-[#5C6E8A]">
+                      {(Object.entries(hitCounts) as Array<[SearchKind, number]>)
+                        .filter(([, count]) => count > 0)
+                        .map(([kind, count]) => `${count} ${count === 1 ? KIND_LABELS[kind].one.toLowerCase() : KIND_LABELS[kind].many.toLowerCase()}`)
+                        .join(' · ')}
+                    </p>
+                  )}
+                </div>
+                {hitsError ? (
+                  <p className="text-sm text-[#C4512D]" role="alert">{hitsError}</p>
+                ) : hits.length > 0 ? (
+                  <SearchHitList hits={hits} onOpen={(page, id) => onNavigate(page, id)} />
+                ) : hitsLoading ? (
+                  <p className="text-sm text-[#5C6E8A]">Searching…</p>
+                ) : (
+                  <p className="text-sm text-[#5C6E8A]">
+                    {verticalKind ? `No ${KIND_LABELS[verticalKind].many.toLowerCase()} match yet.` : 'Nothing else matches.'}
+                  </p>
+                )}
+                {hits.length > 0 && hits.length < hitsTotal && (
+                  <div className="mt-4 flex flex-col items-center gap-2">
+                    <p className="text-xs text-[#5C6E8A]">Showing {hits.length} of {hitsTotal}</p>
+                    <Button variant="outline" size="sm" disabled={hitsLoading} onClick={() => void moreHits()}>
+                      {hitsLoading ? 'Loading…' : 'Show more'}
+                    </Button>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {verticalKind && !loading && !loadError && results.length > 0 && (
+              <h2 className="mb-3 font-semibold text-[#1B2A4A]">Items for sale in {category}</h2>
+            )}
+
             {/* Grid */}
             {loading ? (
               <div className="bg-white rounded-2xl border border-[#E8E6DF] p-8 text-center text-sm text-[#5C6E8A]">
@@ -573,7 +688,7 @@ export default function Explore({ search, onNavigate }: ExploreProps) {
                   )
                 ))}
               </div>
-            ) : (
+            ) : verticalKind || hits.length > 0 ? null : (
               <div className="py-20 text-center">
                 <div className="text-5xl mb-4">🔍</div>
                 <h2 className="font-display text-xl font-semibold text-[#1B2A4A] mb-2">No results found</h2>

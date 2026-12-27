@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DialogPanel } from '../components/a11y'
 import { Avatar, Badge, Button, Icon, SectionHeader, InlineAlert, LoadState } from '../components/ui'
 import { api, readStatus } from '../api/client'
@@ -34,6 +34,10 @@ function linkedFirst<T extends { id: string }>(rows: T[], linked: T | null | und
 const reactionEmojis = ['👍', '❤️', '😮'] as const
 
 type Tab = 'feed' | 'events' | 'lost_found' | 'giveaways'
+
+/** Each tab loads this many at a time, with Show more for the rest. */
+const COMMUNITY_PAGE = 24
+const NO_MORE: Record<Tab, boolean> = { feed: false, events: false, lost_found: false, giveaways: false }
 
 /** Names each emoji button, which would otherwise announce only the picture. */
 const reactionNames: Record<(typeof reactionEmojis)[number], string> = { '👍': 'Like', '❤️': 'Love', '😮': 'Wow' }
@@ -89,16 +93,20 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
   const [composerSent, setComposerSent] = useState(false)
   const [eventOpen, setEventOpen] = useState(false)
   const [contactingId, setContactingId] = useState<string | null>(null)
+  const [more, setMore] = useState<Record<Tab, boolean>>(NO_MORE)
+  const [loadingMore, setLoadingMore] = useState<Tab | null>(null)
+  // Rows fetched from each list, not counting a linked post put first.
+  const fetched = useRef<Record<Tab, number>>({ feed: 0, events: 0, lost_found: 0, giveaways: 0 })
 
   useEffect(() => {
     let active = true
     setLoading(true)
     setError('')
     Promise.all([
-      api.community.posts({ limit: 100 }),
-      api.community.events(),
-      api.community.lostFound(),
-      api.community.giveaways(),
+      api.community.posts({ limit: COMMUNITY_PAGE }),
+      api.community.events({ limit: COMMUNITY_PAGE }),
+      api.community.lostFound({ limit: COMMUNITY_PAGE }),
+      api.community.giveaways({ limit: COMMUNITY_PAGE }),
       api.auth.me().catch(() => null),
       api.community.summary().catch(() => null),
       api.community.attending().catch(() => []),
@@ -116,6 +124,18 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
         setEvents(linkedFirst(eventRows, linkedEvent))
         setLostFound(lostRows)
         setGiveaways(giveawayRows)
+        fetched.current = {
+          feed: postRows.length,
+          events: eventRows.length,
+          lost_found: lostRows.length,
+          giveaways: giveawayRows.length,
+        }
+        setMore({
+          feed: postRows.length >= COMMUNITY_PAGE,
+          events: eventRows.length >= COMMUNITY_PAGE,
+          lost_found: lostRows.length >= COMMUNITY_PAGE,
+          giveaways: giveawayRows.length >= COMMUNITY_PAGE,
+        })
         if (openId && ((linkedTab === 'feed' && !linkedPost) || (linkedTab === 'events' && !linkedEvent))) {
           setActionError('That post is no longer here.')
         }
@@ -132,6 +152,56 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
       active = false
     }
   }, [reloadKey, openId, linkedTab])
+
+  const loadMore = async (tab: Tab) => {
+    if (loadingMore) return
+    setLoadingMore(tab)
+    const page = { limit: COMMUNITY_PAGE, offset: fetched.current[tab] }
+    const append = <T extends { id: string }>(current: T[], next: T[]) => [
+      ...current,
+      ...next.filter(row => !current.some(existing => existing.id === row.id)),
+    ]
+    try {
+      let count = 0
+      if (tab === 'feed') {
+        const next = await api.community.posts(page)
+        count = next.length
+        setPosts(current => append(current, next))
+      } else if (tab === 'events') {
+        const next = await api.community.events(page)
+        count = next.length
+        setEvents(current => append(current, next))
+      } else if (tab === 'lost_found') {
+        const next = await api.community.lostFound(page)
+        count = next.length
+        setLostFound(current => append(current, next))
+      } else {
+        const next = await api.community.giveaways(page)
+        count = next.length
+        setGiveaways(current => append(current, next))
+      }
+      fetched.current = { ...fetched.current, [tab]: fetched.current[tab] + count }
+      setMore(current => ({ ...current, [tab]: count >= COMMUNITY_PAGE }))
+    } catch (cause: unknown) {
+      setActionError(readStatus(cause, 'More posts could not be loaded.'))
+    } finally {
+      setLoadingMore(null)
+    }
+  }
+
+  const moreButton = (tab: Tab) =>
+    more[tab] && !loading && !error ? (
+      <div className="mt-6 flex justify-center">
+        <button
+          type="button"
+          onClick={() => void loadMore(tab)}
+          disabled={loadingMore !== null}
+          className="min-h-11 rounded-xl border border-[#E8E6DF] bg-white px-5 text-sm font-semibold text-[#1B2A4A] hover:border-[#2D6A4F] disabled:opacity-60"
+        >
+          {loadingMore === tab ? 'Loading…' : 'Show more'}
+        </button>
+      </div>
+    ) : null
 
   useEffect(() => {
     if (!viewerId) {
@@ -685,6 +755,8 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
               </div>
             )}
 
+            {activeTab !== 'giveaways' && moreButton(activeTab)}
+
             {/* Giveaways tab */}
             {activeTab === 'giveaways' && (
               <div>
@@ -751,6 +823,8 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                     })}
                   </div>
                 )}
+
+                {moreButton('giveaways')}
 
                 {/* Tips */}
                 <div className="mt-6 bg-[#F0FBF3] border border-[#74C69D]/30 rounded-2xl p-4 text-sm text-[#5C6E8A]">
