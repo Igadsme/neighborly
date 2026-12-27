@@ -157,12 +157,13 @@ describe("Phones", () => {
     }
     const bell = await waitFor(
       () => within(phoneHeader()).getByRole("button", { name: "Notifications, 3 unread" }),
-      { timeout: 4000 },
+      // A shared CI runner can take several seconds to load the lazy screens.
+      { timeout: 10_000 },
     )
     fireEvent.click(bell)
     await waitFor(() => expect(window.location.pathname).toBe("/notifications"))
 
     fireEvent.click(within(phoneHeader()).getByRole("button", { name: /Account menu/ }))
     expect(within(phoneHeader()).getByRole("button", { name: "Notifications" })).toBeTruthy()
-  }, 10_000)
+  }, 20_000)
 })
