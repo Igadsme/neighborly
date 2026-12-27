@@ -245,7 +245,7 @@ test('a neighbor posts an item with a photo from a phone', async ({ browser, req
     const mine = await seller.get<Row[] | { items: Row[] }>('/listings/mine')
     const rows = Array.isArray(mine) ? mine : mine.items
     const posted = rows.find(item => item.title === title)
-    expect(posted?.status).toBe('active')
+    expect(posted?.status).toBe('PUBLISHED')
     const detail = await seller.get<{ images: unknown[] }>(`/listings/${posted!.id}`)
     expect(detail.images).toHaveLength(1)
   })
