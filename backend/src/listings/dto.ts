@@ -152,6 +152,15 @@ export class ViewerLocationQuery {
 }
 
 export class UpdateListingDto {
+  /**
+   * The posting screens save a draft as soon as a photo is added and send the
+   * whole form again on publish, category included. Refusing the field made
+   * every post with a photo fail with "property categoryId should not exist".
+   */
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string
+
   @IsOptional()
   @IsString()
   @MinLength(3)

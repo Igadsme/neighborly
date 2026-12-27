@@ -573,4 +573,47 @@ describe('Listing lifecycle and discovery against real PostgreSQL', () => {
       expect(page.items.map(row => row.id)).toEqual([wanted.id])
     }
   })
+  // Milestone 21 regression: "Most relevant" is the default sort in Explore,
+  // and every text search with it answered 500 for a member with no location.
+  it('ranks title matches first for the default relevance sort, and pages across both groups', async () => {
+    const marker = `Relevant${randomUUID().slice(0, 8)}`
+    const inDescription = await makeListing({ title: 'Plain walnut shelf', description: `Mentions ${marker} only in the text` })
+    const olderTitle = await makeListing({ title: `${marker} side table`, description: 'Solid walnut side table' })
+    const newerTitle = await makeListing({ title: `Big ${marker} lamp`, description: 'Brass floor lamp, works well' })
+
+    const page = await service.list({ query: marker, sort: 'relevance' })
+    expect(page.total).toBe(3)
+    expect(page.items.map(row => row.id)).toEqual([newerTitle.id, olderTitle.id, inDescription.id])
+
+    const second = await service.list({ query: marker, sort: 'relevance', limit: 2, offset: 1 })
+    expect(second.total).toBe(3)
+    expect(second.items.map(row => row.id)).toEqual([olderTitle.id, inDescription.id])
+    const past = await service.list({ query: marker, sort: 'relevance', limit: 2, offset: 3 })
+    expect(past.items).toEqual([])
+
+    const noTerm = await service.list({ sort: 'relevance', limit: 1 })
+    expect(noTerm.items).toHaveLength(1)
+  })
+
+  // Milestone 21 regression: the posting screens save a draft when a photo is
+  // added, then send the whole form again, category included.
+  it('lets the owner change a draft category and then publish it', async () => {
+    const other = await prisma.category.upsert({
+      where: { id: '50000000-0000-4000-8000-000000000901' },
+      update: {},
+      create: { id: '50000000-0000-4000-8000-000000000901', name: 'M21 Lamps', slug: 'm21-lamps' }
+    })
+    const draft = await service.saveDraft(seller, { categoryId: category })
+    await service.update(seller, draft.id, {
+      categoryId: other.id,
+      title: 'Brass reading lamp',
+      description: 'Brass reading lamp with a new bulb',
+      priceCents: 2500
+    })
+    const published = await service.publish(seller, draft.id)
+    expect(published).toMatchObject({ status: 'PUBLISHED', categoryId: other.id })
+    await expect(
+      service.update(seller, draft.id, { categoryId: '50000000-0000-4000-8000-0000000009ff' })
+    ).rejects.toBeInstanceOf(BadRequestException)
+  })
 })

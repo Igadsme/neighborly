@@ -3,6 +3,8 @@ import { ListingsService } from './listings.service'
 import { bootApi } from '../common/testing/http-app'
 
 const categoryId = '11111111-1111-4111-8111-111111111111'
+const otherCategoryId = '11111111-1111-4111-8111-111111111113'
+const unknownCategoryId = '11111111-1111-4111-8111-111111111119'
 
 const listingBody = {
   categoryId,
@@ -40,6 +42,11 @@ describe('Listing draft HTTP', () => {
       })
     },
     neighborFollow: { findMany: jest.fn(async () => []) },
+    category: {
+      findUnique: jest.fn(async (args: { where: { id: string } }) =>
+        args.where.id === categoryId || args.where.id === otherCategoryId ? { id: args.where.id } : null
+      )
+    },
     $transaction: jest.fn(async (run: (tx: unknown) => Promise<unknown>): Promise<unknown> => run(prisma)),
     savedSearch: {
       create: jest.fn(async (args: { data: Record<string, unknown> }) => ({ id: 'search-1', ...args.data }))
@@ -164,5 +171,36 @@ describe('Listing draft HTTP', () => {
         filters: { category: 'Furniture', verifiedOnly: true, maxPrice: '400' }
       })
     }))
+  })
+  // Milestone 21 regression. Adding a photo saves a draft, and the final step
+  // sends the whole form, category included, to PATCH. The API used to refuse
+  // the field, so posting with a photo and saving a draft after a photo failed.
+  it('PATCH /api/v1/listings/:id accepts the full form, category included, then publishes', async () => {
+    stored = { id: '11111111-1111-4111-8111-111111111112', sellerId, categoryId, deletedAt: null, status: 'DRAFT', title: '', description: '', priceCents: 48000 }
+    const patch = await fetch(`${baseUrl}/api/v1/listings/11111111-1111-4111-8111-111111111112`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ ...listingBody, categoryId: otherCategoryId })
+    })
+    expect(patch.status).toBe(200)
+    expect(stored).toMatchObject({ categoryId: otherCategoryId, title: 'Oak chair', status: 'DRAFT' })
+
+    const publish = await fetch(`${baseUrl}/api/v1/listings/11111111-1111-4111-8111-111111111112/publish`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` }
+    })
+    expect(publish.status).toBe(201)
+    expect(await publish.json()).toMatchObject({ status: 'PUBLISHED', categoryId: otherCategoryId })
+  })
+
+  it('PATCH /api/v1/listings/:id refuses a category that does not exist', async () => {
+    stored = { id: '11111111-1111-4111-8111-111111111112', sellerId, categoryId, deletedAt: null, status: 'DRAFT', title: '', description: '' }
+    const patch = await fetch(`${baseUrl}/api/v1/listings/11111111-1111-4111-8111-111111111112`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ ...listingBody, categoryId: unknownCategoryId })
+    })
+    expect(patch.status).toBe(400)
+    expect(prisma.listing.update).not.toHaveBeenCalled()
   })
 })

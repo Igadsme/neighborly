@@ -131,11 +131,21 @@ export class ListingsService {
     }
 
     const where = this.publicWhere(query, ratedSellers)
+    const search = query.query?.trim()
+    if (query.sort === 'relevance' && search) {
+      const page = await this.relevancePage(where, search, limit, offset)
+      return {
+        items: await this.present(page.items.map(listing => this.withDistance(listing, query))),
+        total: page.total,
+        limit,
+        offset
+      }
+    }
     const [items, total] = await Promise.all([
       this.prisma.listing.findMany({
         where,
         select: { ...listingWithImages.select, latitude: true, longitude: true },
-        orderBy: this.orderBy(query.sort, query.query?.trim()),
+        orderBy: this.orderBy(query.sort),
         take: limit,
         // A stable secondary sort keeps offset pagination deterministic when
         // two listings share a timestamp or price.
@@ -215,6 +225,11 @@ export class ListingsService {
   async update(userId: string, id: string, input: UpdateListingDto) {
     const before = await this.ownedListing(userId, id)
     const data: Record<string, unknown> = {}
+    if (input.categoryId !== undefined && input.categoryId !== before.categoryId) {
+      const category = await this.prisma.category.findUnique({ where: { id: input.categoryId }, select: { id: true } })
+      if (!category) throw new BadRequestException('Choose a valid category.')
+      data.categoryId = input.categoryId
+    }
     if (input.title !== undefined) data.title = sanitizeText(input.title, 140)
     if (input.description !== undefined) data.description = sanitizeText(input.description)
     if (input.priceCents !== undefined) data.priceCents = input.priceCents
@@ -624,7 +639,7 @@ export class ListingsService {
     }
   }
 
-  private orderBy(sort: ListListingsQuery['sort'], search?: string): Prisma.ListingOrderByWithRelationInput[] {
+  private orderBy(sort: ListListingsQuery['sort']): Prisma.ListingOrderByWithRelationInput[] {
     switch (sort) {
       case 'oldest':
         return [{ createdAt: 'asc' }, { id: 'asc' }]
@@ -634,20 +649,51 @@ export class ListingsService {
       case 'price_desc':
         return [{ priceCents: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }] as Prisma.ListingOrderByWithRelationInput[]
       case 'relevance':
-        // Relevance only means something when there is a term. Ordering on
-        // the text columns puts a title match ahead of a description match.
-        if (search) {
-          return [
-            { title: { sort: 'desc', nulls: 'last' } },
-            { description: { sort: 'desc', nulls: 'last' } },
-            { createdAt: 'desc' },
-            { id: 'desc' }
-          ] as Prisma.ListingOrderByWithRelationInput[]
-        }
+        // With a search term, list() ranks through relevancePage instead.
+        // Without one, relevance has nothing to rank, so newest comes first.
         return [{ createdAt: 'desc' }, { id: 'desc' }]
       default:
         return [{ createdAt: 'desc' }, { id: 'desc' }]
     }
+  }
+
+  /**
+   * "Most relevant" puts listings whose title matches the search ahead of
+   * listings that match only in the description or neighborhood, newest first
+   * within each group. Two queries page across the groups so offset paging
+   * stays exact.
+   *
+   * This replaced an orderBy that asked Prisma for `nulls: 'last'` on the
+   * title and description columns. Both are required, Prisma rejects that
+   * option on a required column, and every text search with the default sort
+   * answered 500.
+   */
+  private async relevancePage(where: Prisma.ListingWhereInput, search: string, limit: number, offset: number) {
+    const titleMatch: Prisma.ListingWhereInput = { title: { contains: search, mode: 'insensitive' } }
+    const titleWhere: Prisma.ListingWhereInput = { AND: [where, titleMatch] }
+    const otherWhere: Prisma.ListingWhereInput = { AND: [where, { NOT: titleMatch }] }
+    const order: Prisma.ListingOrderByWithRelationInput[] = [{ createdAt: 'desc' }, { id: 'desc' }]
+    const select = { ...listingWithImages.select, latitude: true, longitude: true }
+    const [titleTotal, otherTotal] = await Promise.all([
+      this.prisma.listing.count({ where: titleWhere }),
+      this.prisma.listing.count({ where: otherWhere })
+    ])
+    const first =
+      offset < titleTotal
+        ? await this.prisma.listing.findMany({ where: titleWhere, select, orderBy: order, take: limit, skip: offset })
+        : []
+    const remaining = limit - first.length
+    const rest =
+      remaining > 0
+        ? await this.prisma.listing.findMany({
+            where: otherWhere,
+            select,
+            orderBy: order,
+            take: remaining,
+            skip: Math.max(0, offset - titleTotal)
+          })
+        : []
+    return { items: [...first, ...rest], total: titleTotal + otherTotal }
   }
 
   /**
