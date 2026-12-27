@@ -167,6 +167,37 @@ describe("Jobs screen", () => {
     expect(calls.some((call) => call.url.endsWith("/jobs/job-1/apply") && call.method === "POST")).toBe(true)
   })
 
+  it("says applications closed after the apply-by day and offers no Apply button", async () => {
+    route((url) => {
+      if (url.includes("/jobs/saved") || url.includes("/jobs/applications")) return json([])
+      return json([
+        {
+          id: "job-2",
+          title: "Weekend barista",
+          company: "Corner Cafe",
+          logo: null,
+          description: "Pull shots on Saturdays.",
+          type: "Part-time",
+          level: "Entry",
+          salary: "$18/hr",
+          location: "Decatur",
+          remote: "On-site",
+          deadline: "2026-12-01",
+          applicationsCloseAt: "2026-12-02T04:59:59.999Z",
+          applicationsOpen: false,
+          tags: [],
+          verified: false,
+          createdAt: "2026-11-01T12:00:00.000Z",
+          owner,
+        },
+      ])
+    })
+    render(<Jobs />)
+    expect(await screen.findByText("Applications closed on Dec 1, 2026, so this job is no longer taking new ones.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Apply now →" })).toBeNull()
+    expect(screen.queryByLabelText("Message to the employer (optional)")).toBeNull()
+  })
+
   it("shows empty and unauthorized states", async () => {
     route((url) => {
       if (url.includes("/jobs/saved") || url.includes("/jobs/applications")) return json([])
@@ -383,6 +414,52 @@ describe("Community screen", () => {
     route((url) => (url.includes("/users/me") ? json({ id: "user-1", email: "ada@example.com" }) : json([])))
     render(<Community />)
     expect(await screen.findByText("No posts yet")).toBeTruthy()
+  })
+
+  const giveaway = {
+    id: "g1",
+    item: "Box of canning jars",
+    neighborhood: "Inman Park",
+    claimed: false,
+    createdAt: "2026-12-20T12:00:00.000Z",
+    author: owner,
+  }
+
+  it("points the person who claims a giveaway to the conversation it opened", async () => {
+    const onNavigate = vi.fn()
+    route((url, init) => {
+      if (url.includes("/giveaways/g1/claim") && init?.method === "POST") {
+        return json({ claimed: true, giveaway: { ...giveaway, claimed: true }, conversationId: "conv-9" })
+      }
+      if (url.includes("/community/giveaways/mine") || url.includes("/community/giveaways/claimed")) return json([])
+      if (url.includes("/community/giveaways")) return json([giveaway])
+      if (url.includes("/users/me")) return json({ id: "user-1", email: "bo@example.com", profile: { firstName: "Bo" } })
+      return json([])
+    })
+    render(<Community query="tab=giveaways" viewerId="user-1" onNavigate={onNavigate} />)
+    fireEvent.click(await screen.findByRole("button", { name: /I'll take it/ }))
+    expect(await screen.findByText(/has your message, so agree a pickup time/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Open conversation →" }))
+    expect(onNavigate).toHaveBeenCalledWith("messages", "conv-9")
+  })
+
+  it("shows the giver who claimed their giveaway and a way to message them", async () => {
+    const onNavigate = vi.fn()
+    const taker = { id: "user-7", profile: { displayName: "Bo K", firstName: "Bo" } }
+    route((url) => {
+      if (url.includes("/community/giveaways/mine")) {
+        return json([{ ...giveaway, claimed: true, claimedBy: taker, conversationId: "conv-3" }])
+      }
+      if (url.includes("/community/giveaways/claimed")) return json([])
+      if (url.includes("/community/giveaways")) return json([{ ...giveaway, claimed: true }])
+      if (url.includes("/users/me")) return json({ id: "owner-1", email: "ada@example.com", profile: { firstName: "Ada" } })
+      return json([])
+    })
+    render(<Community query="tab=giveaways" viewerId="owner-1" onNavigate={onNavigate} />)
+    const status = await screen.findByText(/Claimed by/)
+    expect(status.textContent).toContain("Bo K")
+    fireEvent.click(screen.getByRole("button", { name: "Message Bo K →" }))
+    expect(onNavigate).toHaveBeenCalledWith("messages", "conv-3")
   })
 
   it("shows an unauthorized error", async () => {

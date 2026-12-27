@@ -7,6 +7,7 @@ import { stubStorage } from './stub-storage'
 import { OutboxWriter } from '../../events/outbox-writer'
 import { PassportService } from '../../passport/passport.service'
 import { RequestLifecycleService } from '../../requests/request-lifecycle.service'
+import { MessagingService } from '../../messaging/messaging.service'
 
 export const testJwtSecret = 'test-jwt-secret-must-be-32-characters'
 
@@ -78,6 +79,11 @@ export async function bootApi(options: {
       stubStorage().provider,
       // Request services write domain events through the outbox.
       { provide: OutboxWriter, useValue: { record: jest.fn().mockResolvedValue(undefined) } },
+      // Community claims open a conversation; suites that need one check it.
+      {
+        provide: MessagingService,
+        useValue: { createConversation: jest.fn().mockResolvedValue({ conversation: { id: 'conversation-1' }, reused: false }) }
+      },
       AuthGuard,
       { provide: PrismaService, useValue: withAccountLookup(options.prisma, { id: userId, email }) }
     ]
@@ -95,6 +101,8 @@ export async function bootApi(options: {
     app,
     baseUrl: `http://127.0.0.1:${address.port}`,
     token: tokenFor(options.userId ?? 'user-1', options.email),
-    tokenFor
+    tokenFor,
+    outbox: moduleRef.get(OutboxWriter) as unknown as { record: jest.Mock },
+    messaging: moduleRef.get(MessagingService) as unknown as { createConversation: jest.Mock }
   }
 }

@@ -201,3 +201,54 @@ test('radius search finds nearby posts without publishing where they are', async
   await expect(bo.page.getByText(near).first()).toBeVisible()
   await closeAll(bo)
 })
+
+// Milestone 21: posting with a photo used to fail with "property categoryId
+// should not exist", because the photo saves a draft and publishing then sent
+// the whole form, category included, to the draft.
+test('a neighbor posts an item with a photo from a phone', async ({ browser, request }) => {
+  const seller = await member(request, `phone-photo-${stamp}`, 'Ama', 'Inman Park')
+  const title = `Brass floor lamp ${stamp}`
+  const ama = await browse(browser, seller, '/create', PHONE)
+  const page = ama.page
+
+  await test.step('they choose an item and fill in the details', async () => {
+    await page.getByRole('button', { name: /Item for Sale/ }).click()
+    await page.getByRole('button', { name: 'Continue →' }).click()
+    await page.locator('#listing-title').fill(title)
+    await page.locator('#listing-description').fill('Works well, warm light, pickup from the porch.')
+    await page.locator('#listing-price').fill('40')
+    await expect(page.locator('#listing-category')).not.toHaveValue('')
+    await page.getByRole('button', { name: 'Continue →' }).click()
+  })
+
+  await test.step('they add a photo, which saves a draft', async () => {
+    await expect(page.getByRole('heading', { name: 'Add photos' })).toBeVisible()
+    await page.getByLabel('Add a photo').setInputFiles({
+      name: 'lamp.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    })
+    await expect(page.getByRole('button', { name: 'Remove photo 1' })).toBeVisible()
+  })
+
+  await test.step('they preview it, publish, and the listing goes live with its photo', async () => {
+    await page.getByRole('button', { name: 'Continue →' }).click()
+    await expect(page.getByRole('heading', { name: 'Preview your listing' })).toBeVisible()
+    await page.getByRole('button', { name: 'Continue to publish →' }).click()
+    await page.getByRole('button', { name: /Publish now/ }).click()
+    await expect(page.getByRole('heading', { name: 'Listing published!' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    type Row = { id: string; title: string; status: string }
+    const mine = await seller.get<Row[] | { items: Row[] }>('/listings/mine')
+    const rows = Array.isArray(mine) ? mine : mine.items
+    const posted = rows.find(item => item.title === title)
+    expect(posted?.status).toBe('PUBLISHED')
+    const detail = await seller.get<{ images: unknown[] }>(`/listings/${posted!.id}`)
+    expect(detail.images).toHaveLength(1)
+  })
+
+  await closeAll(ama)
+})

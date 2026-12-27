@@ -11,6 +11,9 @@ type Page = "landing" | "onboarding" | "home" | "explore" | "categories" | "map"
 interface LandingProps {
   onNavigate: (p: Page) => void
   onSignIn: (page?: string, id?: string) => void
+  /** Opens the sign-in dialog straight away, for a visitor sent here to sign in. */
+  openSignIn?: boolean
+  onSignInShown?: () => void
 }
 
 const categories = [
@@ -100,7 +103,7 @@ const goodToKnow = [
   },
 ]
 
-export default function Landing({ onNavigate, onSignIn }: LandingProps) {
+export default function Landing({ onNavigate, onSignIn, openSignIn: openOnArrival = false, onSignInShown }: LandingProps) {
   const [searchQuery, setSearchQuery] = useState("")
   const [signInOpen, setSignInOpen] = useState(false)
   const [email, setEmail] = useState("")
@@ -145,6 +148,14 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    if (!openOnArrival) return
+    setPending({ page: "home" })
+    setSignInError("")
+    setSignInOpen(true)
+    onSignInShown?.()
+  }, [openOnArrival, onSignInShown])
 
   const submitSearch = (event: FormEvent) => {
     event.preventDefault()
@@ -263,6 +274,24 @@ export default function Landing({ onNavigate, onSignIn }: LandingProps) {
               Get started
             </Button>
           </nav>
+          {/* The links above are hidden on phones, so phones keep the two
+              that matter most. */}
+          <div className="flex md:hidden items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openSignIn("home")}
+              className="min-h-11 px-3 text-sm font-semibold text-[#1B2A4A] hover:text-[#2D6A4F]"
+            >
+              Sign in
+            </button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => onNavigate("onboarding")}
+            >
+              Sign up
+            </Button>
+          </div>
         </div>
       </header>
 

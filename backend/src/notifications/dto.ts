@@ -38,6 +38,10 @@ export class UpdatePreferencesDto {
   @IsOptional()
   @IsBoolean()
   requestUpdates?: boolean
+
+  @IsOptional()
+  @IsBoolean()
+  email?: boolean
 }
 
 export class ListAlertsQuery {

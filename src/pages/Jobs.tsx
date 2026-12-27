@@ -358,7 +358,7 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
 
                 <InlineAlert message={actionError} />
 
-                {!mine && !applied.includes(selectedJob.id) && (
+                {!mine && !applied.includes(selectedJob.id) && selectedJob.applicationsOpen && (
                   <div className="mt-4">
                     <label htmlFor="application-note" className="mb-1.5 block text-sm font-semibold text-[#1B2A4A]">
                       Message to the employer (optional)
@@ -384,6 +384,11 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
                     )}
                   </div>
                 ) : (
+                !selectedJob.applicationsOpen && !applied.includes(selectedJob.id) ? (
+                  <p className="mt-4 rounded-xl bg-[#F5F4EF] p-3 text-center text-sm text-[#5C6E8A]" role="status">
+                    Applications closed on {selectedJob.deadline}, so this job is no longer taking new ones.
+                  </p>
+                ) : (
                 <>
                 <div className="flex gap-3 mt-4">
                   <Button
@@ -400,6 +405,7 @@ export default function Jobs({ query, viewerId = null, onNavigate }: JobsProps) 
                   Applying doesn&apos;t share your email address.
                 </p>
                 </>
+                )
                 )}
               </div>
             </div>

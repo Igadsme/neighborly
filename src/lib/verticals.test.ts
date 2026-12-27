@@ -139,3 +139,13 @@ describe("vertical field mapping", () => {
     expect(serviceProviderVerified({ ...base, owner: { ...owner, emailVerified: false } })).toBe(false)
   })
 })
+
+describe("applyByLabel", () => {
+  it("reads a stored day as a date and leaves other text alone", async () => {
+    const { applyByLabel } = await import("./verticals")
+    expect(applyByLabel("2027-01-31")).toBe("Jan 31, 2027")
+    expect(applyByLabel("Rolling")).toBe("Rolling")
+    expect(applyByLabel("")).toBe("Rolling")
+    expect(applyByLabel(null)).toBe("Rolling")
+  })
+})

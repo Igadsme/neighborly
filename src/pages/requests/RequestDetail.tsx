@@ -189,7 +189,10 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
   const owner = viewerId && request.requester?.id === viewerId
   const status = request.status ?? "PUBLISHED"
   const requesterId = request.requester?.id ?? ""
-  const canOffer = status === "PUBLISHED" && !owner && viewerId
+  // Past its "needed by" date a request takes no new offers or changes from
+  // offerers. The requester can still settle on an offer they already have.
+  const pastDate = Boolean(request.deadline) && new Date(request.deadline as string).getTime() <= Date.now()
+  const canOffer = status === "PUBLISHED" && !owner && viewerId && !pastDate
 
   return (
     <section className="mx-auto w-full max-w-4xl px-6 py-12 space-y-6">
@@ -333,6 +336,14 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
         </section>
       )}
 
+      {pastDate && status === "PUBLISHED" && (
+        <p className="rounded-xl bg-[#F5F4EF] p-3 text-sm text-[#5C6E8A]" role="status">
+          {owner
+            ? "The date you needed this by has passed, so neighbors can no longer make offers. You can still accept an offer you already have, or change the date to take new ones."
+            : "This request's date has passed, so it is no longer taking offers."}
+        </p>
+      )}
+
       {canOffer && (
         <section className="space-y-3">
           <h2 className="font-display text-lg font-semibold text-[#1B2A4A]">Make an offer</h2>
@@ -436,10 +447,10 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
                     {terms && (
                       <Action label={acceptLabel(terms)} disabled={busy} onClick={() => decide(offer, "accept")} />
                     )}
-                    {terms && (
+                    {terms && !pastDate && (
                       <Action label="Counter" disabled={busy} onClick={() => setCountering(offer.id)} />
                     )}
-                    {offer.status === "PENDING" && (
+                    {offer.status === "PENDING" && !pastDate && (
                       <Action label="Change offer" disabled={busy} onClick={() => setEditingOffer(offer.id)} />
                     )}
                     <Action

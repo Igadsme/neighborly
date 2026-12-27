@@ -254,4 +254,27 @@ describe('two different offers racing to be accepted', () => {
     })
     expect(exchanges).toHaveLength(1)
   })
+
+  // Milestone 22: a request past its date stops taking offers.
+  it('refuses new offers, edits and counters from the offerer once the date has passed', async () => {
+    const offer = await createOfferFixture(prisma, '60000000-0000-4000-8000-000000000221')
+    await prisma.requestOffer.update({ where: { id: offer.id }, data: { status: OfferStatus.PENDING } })
+    await prisma.needRequest.update({
+      where: { id: INTEGRATION_IDS.request },
+      data: { status: 'PUBLISHED', deadline: new Date(Date.now() - 60_000) }
+    })
+    const before = await prisma.requestOffer.count({ where: { requestId: INTEGRATION_IDS.request } })
+    try {
+      const pastDate = "This request's date has passed, so it is no longer taking offers."
+      await expect(
+        service.createOffer(INTEGRATION_IDS.offerer, INTEGRATION_IDS.request, { message: 'I have one', amountCents: 5000 } as never)
+      ).rejects.toThrow(pastDate)
+      await expect(service.editOffer(INTEGRATION_IDS.offerer, offer.id, { amountCents: 4000 })).rejects.toThrow(pastDate)
+      await expect(service.counterOffer(INTEGRATION_IDS.offerer, offer.id, { amountCents: 4500 } as never)).rejects.toThrow(pastDate)
+      expect(await prisma.requestOffer.count({ where: { requestId: INTEGRATION_IDS.request } })).toBe(before)
+      expect((await prisma.requestOffer.findUniqueOrThrow({ where: { id: offer.id } })).amountCents).toBe(offer.amountCents)
+    } finally {
+      await prisma.needRequest.update({ where: { id: INTEGRATION_IDS.request }, data: { deadline: null } })
+    }
+  })
 })

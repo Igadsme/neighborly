@@ -268,7 +268,7 @@ export class MessagingService {
 }
 
 /** A thread whose participants are exactly these two users. No listing column is required. */
-function pairwiseConversationWhere(userId: string, otherUserId: string): Prisma.ConversationWhereInput {
+export function pairwiseConversationWhere(userId: string, otherUserId: string): Prisma.ConversationWhereInput {
   return {
     AND: [
       { participants: { some: { userId } } },

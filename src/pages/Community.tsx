@@ -69,6 +69,9 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
   const [events, setEvents] = useState<ApiCommunityEvent[]>([])
   const [lostFound, setLostFound] = useState<ApiLostFound[]>([])
   const [giveaways, setGiveaways] = useState<ApiGiveaway[]>([])
+  // Who is taking each of the viewer's giveaways, and the conversation for each
+  // giveaway the viewer gives or takes. Only the people involved see this.
+  const [handoffs, setHandoffs] = useState<Record<string, { conversationId: string | null; takerName?: string; takerId?: string }>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
@@ -130,6 +133,31 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
     }
   }, [reloadKey, openId, linkedTab])
 
+  useEffect(() => {
+    if (!viewerId) {
+      setHandoffs({})
+      return
+    }
+    let active = true
+    Promise.all([
+      Promise.resolve().then(() => api.community.myGiveaways()).catch(() => []),
+      Promise.resolve().then(() => api.community.myClaims()).catch(() => []),
+    ]).then(([given, taken]) => {
+      if (!active) return
+      const next: Record<string, { conversationId: string | null; takerName?: string; takerId?: string }> = {}
+      for (const row of Array.isArray(taken) ? taken : []) next[row.id] = { conversationId: row.conversationId }
+      for (const row of Array.isArray(given) ? given : []) {
+        if (row.claimedBy) {
+          next[row.id] = { conversationId: row.conversationId, takerName: personName(row.claimedBy), takerId: row.claimedBy.id }
+        }
+      }
+      setHandoffs(next)
+    })
+    return () => {
+      active = false
+    }
+  }, [reloadKey, viewerId])
+
   const filteredPosts = posts.filter(p => {
     if (filterType && p.type !== filterType) return false
     return true
@@ -164,6 +192,7 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
     try {
       const result = await api.community.claim(id)
       setGiveaways(prev => prev.map(item => item.id === id ? { ...result.giveaway, claimed: result.claimed } : item))
+      if (result.claimed) setHandoffs(prev => ({ ...prev, [id]: { conversationId: result.conversationId ?? null } }))
     } catch (cause: unknown) {
       setActionError(readStatus(cause, 'Unable to claim this giveaway.'))
     }
@@ -675,6 +704,7 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                     {giveaways.map((row) => {
                       const giveaway = giveawayCard(row)
                       const mine = row.author.id === viewerId
+                      const handoff = handoffs[row.id]
                       return (
                       <div key={giveaway.id} className={`rounded-2xl border p-5 ${giveaway.claimed ? 'border-[#E8E6DF] bg-[#FAFAF7]' : 'border-[#D8F3DC] bg-white'}`}>
                         <div className="flex items-start gap-3">
@@ -696,6 +726,24 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                                 </button>
                               )}
                             </div>
+                            {handoff && (
+                              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-[#F0FAF3] px-3 py-2 text-sm text-[#1B2A4A]" role="status">
+                                <span>
+                                  {mine
+                                    ? <>Claimed by <strong>{handoff.takerName}</strong>. Agree a pickup time with them.</>
+                                    : <>It&apos;s yours. {giveaway.poster.name} has your message, so agree a pickup time.</>}
+                                </span>
+                                {handoff.conversationId && onNavigate && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigate('messages', handoff.conversationId ?? undefined)}
+                                    className="font-semibold text-[#2D6A4F] hover:underline"
+                                  >
+                                    {mine ? `Message ${handoff.takerName}` : 'Open conversation'} →
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>

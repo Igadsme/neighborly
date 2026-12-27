@@ -418,6 +418,8 @@ const cases: Record<string, Case> = {
   'PATCH /community/lost-found/:id': { access: 'involved', path: w => `/community/lost-found/${w.lostFound.id}`, body: text('item') },
   'DELETE /community/lost-found/:id': { access: 'involved', path: w => `/community/lost-found/${w.lostFound.id}` },
   'GET /community/giveaways': { access: 'public' },
+  'GET /community/giveaways/mine': { access: 'member' },
+  'GET /community/giveaways/claimed': { access: 'member' },
   'GET /community/giveaways/:id': { access: 'public', path: w => `/community/giveaways/${w.giveaway.id}` },
   'POST /community/giveaways': { access: 'verified', body: () => ({ item: 'Matrix chair', neighborhood: 'Decatur' }) },
   'PATCH /community/giveaways/:id': { access: 'involved', path: w => `/community/giveaways/${w.giveaway.id}`, body: text('item') },

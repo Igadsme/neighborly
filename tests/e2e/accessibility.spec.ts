@@ -136,7 +136,7 @@ test.beforeAll(async ({ request }) => {
       { path: '/community?tab=giveaways', as: 'owner', dialog: true, open: press('Give something') },
       { path: `/community?open=${post.id}`, as: 'owner', dialog: true, open: press('Edit') },
       { path: '/home', as: 'owner', only: 'header', open: press('Account menu') },
-      // Phones have no bell in the bar. Their list is the /notifications screen.
+      // On phones the bell goes to the /notifications screen instead of opening a panel.
       { path: '/home', as: 'owner', only: 'header', desktopOnly: true, open: press('^Notifications') },
     ],
   }

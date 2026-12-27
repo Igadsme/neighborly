@@ -2,6 +2,7 @@ import { Test } from '@nestjs/testing'
 import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { CommunityService } from '../community/community.service'
+import { MessagingService } from '../messaging/messaging.service'
 import { HousingService } from '../housing/housing.service'
 import { JobsService } from '../jobs/jobs.service'
 import { ListingsService } from '../listings/listings.service'
@@ -106,6 +107,8 @@ describe('suspended accounts are omitted from public reads', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         CommunityService,
+        { provide: OutboxWriter, useValue: { record: jest.fn() } },
+        { provide: MessagingService, useValue: { createConversation: jest.fn() } },
         {
           provide: PrismaService,
           useValue: {

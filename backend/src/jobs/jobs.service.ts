@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { assertNotBlocked } from '../common/blocks'
 import { activeAccountWhere } from '../common/active-account'
@@ -7,6 +7,7 @@ import { centerFor, coarsen } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
 import { DOMAIN_EVENTS } from '../events/domain-events'
+import { applicationsCloseAt, applicationsOpen, closingDayLabel } from './apply-by'
 import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { ApplyJobDto, CreateJobDto, ListJobsQuery, UpdateJobDto } from './dto'
@@ -39,11 +40,18 @@ const applicationSelect = {
   applicant: { select: publicUserSelect }
 } satisfies Prisma.JobApplicationSelect
 
-function presentJob<T extends { employmentType: string; logoKey: string | null }>(row: T) {
+function presentJob<T extends { employmentType: string; logoKey: string | null; deadline?: string | null }>(row: T) {
   const { employmentType, logoKey, ...rest } = row
   const publicRow = rest as T & { verified?: boolean }
   delete publicRow.verified
-  return { ...publicRow, type: employmentType, logo: logoKey }
+  const closesAt = applicationsCloseAt(row.deadline)
+  return {
+    ...publicRow,
+    type: employmentType,
+    logo: logoKey,
+    applicationsCloseAt: closesAt?.toISOString() ?? null,
+    applicationsOpen: applicationsOpen(row.deadline)
+  }
 }
 
 @Injectable()
@@ -156,10 +164,13 @@ export class JobsService {
   async apply(userId: string, jobId: string, input: ApplyJobDto) {
     const job = await this.prisma.jobListing.findFirst({
       where: { id: jobId, status: 'PUBLISHED', deletedAt: null, owner: activeAccountWhere },
-      select: { ownerId: true, title: true }
+      select: { ownerId: true, title: true, deadline: true }
     })
     if (!job) throw new NotFoundException('Job not found')
     if (job.ownerId === userId) throw new BadRequestException('You cannot apply to your own job')
+    if (!applicationsOpen(job.deadline)) {
+      throw new ConflictException(`Applications for this job closed on ${closingDayLabel(job.deadline)}.`)
+    }
     await assertNotBlocked(this.prisma, userId, job.ownerId)
     const existing = await this.prisma.jobApplication.findUnique({
       where: { jobId_applicantId: { jobId, applicantId: userId } },

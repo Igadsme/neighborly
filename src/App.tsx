@@ -285,6 +285,56 @@ function OwnPassportRoute({
   return <PassportView userId={userId} viewerId={userId} onNavigate={onNavigate} />
 }
 
+/**
+ * Pages a signed-out visitor can use. Every other page needs an account, and
+ * a signed-out visitor who opens one is asked to sign in, never shown an
+ * empty page. Listing them once, rather than excluding pages from the sign-in
+ * prompt one by one, is what stops a new page from rendering blank.
+ */
+const PUBLIC_PAGES = new Set<Page>([
+  "landing",
+  "onboarding",
+  "forgot-password",
+  "reset-password",
+  "verify-email",
+  "not-found",
+  "missions",
+  "mission-detail",
+  "passport",
+])
+
+export function needsSignIn(page: string, signedIn: boolean) {
+  return !signedIn && !PUBLIC_PAGES.has(page as Page)
+}
+
+/**
+ * The page a signed-out visitor asked for, kept for the moment they finish
+ * signing in or signing up. Session storage keeps it through a reload, and
+ * only for this tab.
+ */
+const RETURN_KEY = "neighborly.returnTo"
+
+function rememberReturn(path: string) {
+  try {
+    window.sessionStorage.setItem(RETURN_KEY, path)
+  } catch {
+    // Storage can be unavailable in a private window. The visitor then lands
+    // on the home page after signing in, as before.
+  }
+}
+
+function takeReturn(): string | null {
+  try {
+    const path = window.sessionStorage.getItem(RETURN_KEY)
+    window.sessionStorage.removeItem(RETURN_KEY)
+    // Only an in-app path is followed, so nothing stored can send the
+    // visitor to another site.
+    return path && path.startsWith("/") && !path.startsWith("//") ? path : null
+  } catch {
+    return null
+  }
+}
+
 /** Whether the server refused the session, rather than being out of reach. */
 function sessionRejected(cause: unknown) {
   return cause instanceof ApiError && [401, 403, 404].includes(cause.status)
@@ -316,6 +366,8 @@ export default function App() {
   const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null)
   const [unreadMessages, setUnreadMessages] = useState(0)
   const [notice, setNotice] = useState("")
+  /** Opens the sign-in dialog when the landing page shows. */
+  const [signInRequested, setSignInRequested] = useState(false)
   // Single-use deep-link tokens. They are read from the URL once, handed
   // to the relevant screen, and stripped from the address bar so they are
   // not left in history or in a shared link.
@@ -352,8 +404,26 @@ export default function App() {
   const signIn = (next?: string, id?: string) => {
     resetSaved()
     setIsSignedIn(true)
-    const destination = next && next !== "landing" && next !== "onboarding" ? next : "home"
-    navigate(destination, id)
+    const chosen = next && next !== "landing" && next !== "onboarding" && next !== "home" ? next : null
+    const returnTo = takeReturn()
+    if (!chosen && returnTo) {
+      window.history.pushState({ neighborly: returnTo }, "", returnTo)
+      applyRoute(parsePath(returnTo))
+      window.scrollTo({ top: 0, behavior: "instant" })
+      return
+    }
+    navigate(chosen ?? "home", id)
+  }
+
+  /** Sends a signed-out visitor to sign in or sign up, and back here after. */
+  const askToSignIn = (mode: "sign-in" | "sign-up") => {
+    rememberReturn(window.location.pathname + window.location.search)
+    if (mode === "sign-up") {
+      navigate("onboarding")
+      return
+    }
+    setSignInRequested(true)
+    navigate("landing")
   }
 
   const applyAccount = useCallback((me: CurrentUser) => {
@@ -546,7 +616,12 @@ export default function App() {
           <ConfirmEmailNotice email={unconfirmedEmail} />
         )}
         {page === "landing" && (
-          <Landing onNavigate={navigate} onSignIn={signIn} />
+          <Landing
+            onNavigate={navigate}
+            onSignIn={signIn}
+            openSignIn={signInRequested}
+            onSignInShown={() => setSignInRequested(false)}
+          />
         )}
 
         {page === "forgot-password" && (
@@ -813,58 +888,31 @@ export default function App() {
           </div>
         )}
 
-        {/* Redirect to sign in if accessing signed-in pages without auth */}
-        {!isSignedIn &&
-          page !== "landing" &&
-          page !== "onboarding" &&
-          page !== "forgot-password" &&
-          page !== "reset-password" &&
-          page !== "verify-email" &&
-          page !== "not-found" &&
-          page !== "my-listings" &&
-          page !== "notifications" &&
-          page !== "notification-preferences" &&
-          page !== "saved-searches" &&
-          page !== "missions" &&
-          page !== "mission-detail" &&
-          page !== "mission-create" &&
-          page !== "mission-edit" &&
-          page !== "mission-manage" &&
-          page !== "mission-contributions" &&
-          page !== "community-moderation" &&
-          page !== "passport" &&
-          page !== "passport-me" &&
-          page !== "passport-settings" &&
-          page !== "passport-edit" &&
-          page !== "staff-queue" &&
-          page !== "borrow" &&
-          page !== "borrow-item" &&
-          page !== "borrow-create" &&
-          page !== "borrow-edit" &&
-          page !== "borrow-detail" &&
-          page !== "borrow-dispute" &&
-          page !== "create-marketplace" && (
-          <div className="min-h-screen flex items-center justify-center">
+        {/* A signed-out visitor on a page that needs an account. */}
+        {needsSignIn(page, isSignedIn) && (
+          <div className="min-h-screen flex items-center justify-center px-6">
             <div className="text-center">
-              <div className="text-5xl mb-4">🏡</div>
-              <h2 className="font-display text-2xl font-semibold text-[#1B2A4A] mb-2">
+              <div className="text-5xl mb-4" aria-hidden="true">🏡</div>
+              <h1 className="font-display text-2xl font-semibold text-[#1B2A4A] mb-2">
                 Sign in to continue
-              </h2>
+              </h1>
               <p className="text-[#5C6E8A] mb-6">
-                You need to be signed in to access this page.
+                You need a Neighborly account for this page. You will come back here after you sign in.
               </p>
-              <div className="flex gap-3 justify-center">
+              <div className="flex flex-wrap gap-3 justify-center">
                 <button
-                  onClick={() => navigate("landing")}
+                  type="button"
+                  onClick={() => askToSignIn("sign-in")}
                   className="bg-[#2D6A4F] text-white px-6 py-3 rounded-xl font-semibold hover:bg-[#1B4332] transition-colors"
                 >
-                  Go to sign in
+                  Sign in
                 </button>
                 <button
-                  onClick={() => navigate("landing")}
-                  className="border border-[#E8E6DF] px-6 py-3 rounded-xl font-semibold text-[#5C6E8A] hover:bg-[#F5F4EF] transition-colors"
+                  type="button"
+                  onClick={() => askToSignIn("sign-up")}
+                  className="border border-[#E8E6DF] px-6 py-3 rounded-xl font-semibold text-[#1B2A4A] hover:bg-[#F5F4EF] transition-colors"
                 >
-                  Go home
+                  Create an account
                 </button>
               </div>
             </div>

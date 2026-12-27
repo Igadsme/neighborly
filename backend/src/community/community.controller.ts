@@ -188,6 +188,20 @@ export class CommunityController {
     return this.community.createGiveaway(request.user.id, input)
   }
 
+  @Get('giveaways/mine')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  myGiveaways(@Req() request: AuthenticatedRequest) {
+    return this.community.listMyGiveaways(request.user.id)
+  }
+
+  @Get('giveaways/claimed')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard)
+  myClaims(@Req() request: AuthenticatedRequest) {
+    return this.community.listMyClaims(request.user.id)
+  }
+
   @Get('giveaways/:id')
   getGiveaway(@Param('id', ParseUUIDPipe) id: string) {
     return this.community.getGiveaway(id)

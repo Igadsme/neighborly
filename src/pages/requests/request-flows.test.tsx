@@ -259,6 +259,38 @@ describe("MyRequests", () => {
   })
 })
 
+describe("RequestDetail after its date", () => {
+  const pending = {
+    id: "o9",
+    requestId,
+    offererId: "user-2",
+    amountCents: 5000,
+    message: "Mine is free Saturday",
+    status: "PENDING",
+    createdAt: "2026-10-02T00:00:00.000Z",
+  }
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString()
+
+  it("tells a neighbor it no longer takes offers and hides the offer form and changes", async () => {
+    route(/\/offers/, () => [pending])
+    route(/status-history|\/transactions/, () => [])
+    route(/\/requests\//, () => requestRow(requestId, "Oak desk", { deadline: yesterday }))
+    render(<RequestDetail requestId={requestId} viewerId="user-2" onNavigate={() => undefined} />)
+    expect(await screen.findByText("This request's date has passed, so it is no longer taking offers.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Send offer" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Change offer" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Withdraw offer" })).toBeTruthy()
+  })
+
+  it("tells the requester they can still accept an offer they have", async () => {
+    route(/\/offers/, () => [{ ...pending, offererId: "user-2" }])
+    route(/status-history|\/transactions/, () => [])
+    route(/\/requests\//, () => requestRow(requestId, "Oak desk", { deadline: yesterday }))
+    render(<RequestDetail requestId={requestId} viewerId="user-1" onNavigate={() => undefined} />)
+    expect(await screen.findByText(/You can still accept an offer you already have/)).toBeTruthy()
+  })
+})
+
 describe("RequestDetail for a neighbor", () => {
   const offer = {
     id: "o1",

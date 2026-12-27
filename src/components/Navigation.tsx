@@ -108,6 +108,7 @@ const ACCOUNT_ITEMS: Array<{ label: string; page: Page }> = [
   { label: "My requests", page: "my-requests" },
   { label: "Saved items", page: "saved" },
   { label: "Messages", page: "messages" },
+  { label: "Notifications", page: "notifications" },
   { label: "Borrowing", page: "borrow-lent" },
   { label: "Neighborhood missions", page: "missions" },
   { label: "My contributions", page: "mission-contributions" },
@@ -492,6 +493,10 @@ export default function Navigation({
               </span>
             )}
           </button>
+
+          {/* The desktop bell is in the header that phones hide, so phones get
+              their own, which opens the notifications page. */}
+          <NotificationBell asLink onNavigate={onNavigateRoute ?? (page => onNavigate(page as Page))} />
 
           {/* On phones the bottom tab bar cannot reach the account, listing or
               mission areas, so the account menu is also reachable from the
