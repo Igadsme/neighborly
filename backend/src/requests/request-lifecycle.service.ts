@@ -2,7 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma, RequestStatus } from '@prisma/client'
 import { audit } from '../common/logger'
 import { activeAccountWhere } from '../common/active-account'
-import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { assertGeoQuery, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { rankedOrder, searchTerms, textMatchSql } from '../common/text-search'
 import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeOptional, sanitizeText } from '../common/text'
@@ -38,6 +39,7 @@ const publicRequestSelect = {
   radiusMiles: true,
   deadline: true,
   urgency: true,
+  imageKey: true,
   mode: true,
   status: true,
   createdAt: true,
@@ -95,8 +97,18 @@ export class RequestLifecycleService {
     const origin = assertGeoQuery(query)
     const limit = clamp(query.limit)
     const offset = query.offset ?? 0
-    if (origin) {
-      const page = await pageWithinRadius(this.prisma, 'NeedRequest', origin, this.radiusExtra(query), limit, offset)
+    if (origin || searchTerms(query.query).length > 0) {
+      // A text search goes through SQL so it can match words in any order,
+      // plurals and small typos (see common/text-search).
+      const page = await pageWithinRadius(
+        this.prisma,
+        'NeedRequest',
+        origin,
+        this.radiusExtra(query),
+        limit,
+        offset,
+        requestOrder(query.sort, query.query, Boolean(origin))
+      )
       if (page.ids.length === 0) return { items: [], total: page.total, limit, offset }
       const rows = await this.prisma.needRequest.findMany({
         where: { id: { in: page.ids } },
@@ -510,7 +522,7 @@ export class RequestLifecycleService {
     radiusMiles?: number
     openOnly?: boolean
   }): Prisma.NeedRequestWhereInput {
-    const search = query.query?.trim()
+    // Text search never reaches here: list() sends it through SQL.
     return {
       status: searchableStatus(query.status),
       deletedAt: null,
@@ -528,16 +540,7 @@ export class RequestLifecycleService {
             }
           }
         : {}),
-      ...(query.openOnly ? { OR: [{ deadline: null }, { deadline: { gte: new Date() } }] } : {}),
-      ...(search
-        ? {
-            OR: [
-              { title: { contains: search, mode: 'insensitive' } },
-              { description: { contains: search, mode: 'insensitive' } },
-              { neighborhood: { contains: search, mode: 'insensitive' } }
-            ]
-          }
-        : {})
+      ...(query.openOnly ? { OR: [{ deadline: null }, { deadline: { gte: new Date() } }] } : {})
     }
   }
 
@@ -563,14 +566,8 @@ export class RequestLifecycleService {
     if (query.minBudgetCents !== undefined) parts.push(Prisma.sql`row."budgetCents" >= ${query.minBudgetCents}`)
     if (query.maxBudgetCents !== undefined) parts.push(Prisma.sql`row."budgetCents" <= ${query.maxBudgetCents}`)
     if (query.openOnly) parts.push(Prisma.sql`(row.deadline IS NULL OR row.deadline >= ${new Date()})`)
-    const search = query.query?.trim()
-    if (search) {
-      parts.push(Prisma.sql`(
-        ${ilikeContains('row.title', search)}
-        OR ${ilikeContains('row.description', search)}
-        OR ${ilikeContains('row.neighborhood', search)}
-      )`)
-    }
+    const match = textMatchSql([...REQUEST_PRIMARY, ...REQUEST_SECONDARY], query.query)
+    if (match) parts.push(match)
     return Prisma.join(parts, ' AND ')
   }
 
@@ -745,4 +742,23 @@ function toNumber(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null
   }
   return null
+}
+
+const REQUEST_PRIMARY = ['row.title']
+const REQUEST_SECONDARY = ['row.description', 'row.neighborhood']
+
+/** The SQL version of orderBy, for searches and radius pages. */
+function requestOrder(sort: string | undefined, search: string | undefined, hasOrigin: boolean): Prisma.Sql | undefined {
+  switch (sort) {
+    case 'oldest':
+      return Prisma.sql`row."createdAt" ASC, row.id ASC`
+    case 'deadline':
+      return Prisma.sql`row.deadline ASC NULLS LAST, row.id ASC`
+    case 'budget_asc':
+      return Prisma.sql`row."budgetCents" ASC NULLS LAST, row.id ASC`
+    case 'budget_desc':
+      return Prisma.sql`row."budgetCents" DESC NULLS LAST, row.id ASC`
+    default:
+      return rankedOrder(REQUEST_PRIMARY, REQUEST_SECONDARY, search, hasOrigin)
+  }
 }

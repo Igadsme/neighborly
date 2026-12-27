@@ -94,6 +94,20 @@ describe("MyListings", () => {
     expect(mineCalls.at(-1)?.url).toContain("status=ARCHIVED")
   })
 
+  it("shows each price with a dollar sign, and says when there is none", async () => {
+    route(/\/listings\/mine/, () => [
+      listing("22222222-2222-4222-8222-222222222222", "Live desk", "PUBLISHED"),
+      { ...listing("33333333-3333-4333-8333-333333333333", "Spare chair", "PUBLISHED"), priceCents: 0 },
+      { ...listing("44444444-4444-4444-8444-444444444444", "Old lamp", "DRAFT"), priceCents: null },
+    ])
+    render(<MyListings onNavigate={() => undefined} />)
+    const desk = (await screen.findByText("Live desk")).closest("li") as HTMLElement
+    expect(within(desk).getByText(/\$45/)).toBeTruthy()
+    expect(within(screen.getByText("Spare chair").closest("li") as HTMLElement).getByText(/Free/)).toBeTruthy()
+    expect(within(screen.getByText("Old lamp").closest("li") as HTMLElement).getByText(/No price set/)).toBeTruthy()
+    expect(screen.queryByText(/^45(\.00)?$/)).toBeNull()
+  })
+
   it("shows an empty state rather than a blank list", async () => {
     route(/\/listings\/mine/, () => [])
     render(<MyListings onNavigate={() => undefined} />)
@@ -182,17 +196,23 @@ describe("CreateListingFlow", () => {
     { id: "c-services", name: "Services", slug: "services" },
   ]
 
-  it("routes a general listing to the marketplace endpoint", async () => {
-    route(/\/listings$/, () => listing(listingId, "Oak chair", "PUBLISHED"))
-    render(<CreateListingFlow categories={categories} onDone={() => undefined} onNavigate={() => undefined} />)
+  it("sends an item for sale to the one item screen, so there are not two", () => {
+    const onNavigate = vi.fn()
+    render(<CreateListingFlow categories={categories} onDone={() => undefined} onNavigate={onNavigate} />)
 
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Oak chair" } })
-    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Solid oak dining chair" } })
-    fireEvent.click(screen.getByRole("button", { name: "Post listing" }))
+    // Nothing is chosen yet, so no form shows.
+    expect(screen.queryByLabelText("Title")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /item for sale/i }))
+    expect(onNavigate).toHaveBeenCalledWith("create")
+    expect(screen.queryByLabelText("Title")).toBeNull()
+  })
 
-    await waitFor(() => expect(calls.some(call => call.method === "POST" && call.url.endsWith("/listings"))).toBe(true))
-    const create = calls.find(call => call.method === "POST")!
-    expect(create.body).toMatchObject({ title: "Oak chair", categoryId: "c-furniture" })
+  it("opens the item screen when it was linked to an item for sale", () => {
+    const onNavigate = vi.fn()
+    render(
+      <CreateListingFlow categories={categories} initialDomain="marketplace" onDone={() => undefined} onNavigate={onNavigate} />,
+    )
+    expect(onNavigate).toHaveBeenCalledWith("create")
   })
 
   it("routes housing to the housing contract, never to the generic endpoint", async () => {
@@ -223,6 +243,9 @@ describe("CreateListingFlow", () => {
       priceUnit: "/mo",
       neighborhood: "Decatur",
     })
+    // The API refuses any field it does not know, so a stray "state" made
+    // every home posted from this form fail with a 400.
+    expect(Object.keys(create.body as object)).not.toContain("state")
   })
 
   it("routes jobs and services to their own contracts", async () => {
@@ -257,7 +280,7 @@ describe("CreateListingFlow", () => {
     fireEvent.change(screen.getByLabelText("Business name"), { target: { value: "Ada Home Care" } })
     fireEvent.change(screen.getByLabelText("Starting price"), { target: { value: "90" } })
     fireEvent.click(screen.getByRole("button", { name: /^post services$/i }))
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ id: listingId, title: "Deep clean" }, "services"))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ id: listingId, title: "Deep clean" }, "services", undefined))
   })
 
   it("opens on the kind of post it was linked to", () => {
@@ -273,23 +296,24 @@ describe("CreateListingFlow", () => {
   })
 
   it("blocks a submit before the API is called when the form is invalid", async () => {
-    route(/\/listings$/, () => listing(listingId, "x", "PUBLISHED"))
-    render(<CreateListingFlow categories={categories} onDone={() => undefined} onNavigate={() => undefined} />)
+    render(
+      <CreateListingFlow categories={categories} initialDomain="services" onDone={() => undefined} onNavigate={() => undefined} />,
+    )
 
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "ab" } })
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "long enough here" } })
-    fireEvent.click(screen.getByRole("button", { name: "Post listing" }))
+    fireEvent.click(screen.getByRole("button", { name: /^post services$/i }))
 
     expect(await screen.findByRole("alert")).toBeTruthy()
     expect(calls.some(call => call.method === "POST")).toBe(false)
   })
 
-  it("uploads the first photo onto the draft, then publishes that same draft", async () => {
-    const sent: Array<{ url: string }> = []
+  function stubUploads(status = 200) {
+    const sent: string[] = []
     class FakeXhr {
-      upload = { onprogress: null as ((event: { lengthComputable: number; loaded: number; total: number }) => void) | null }
-      status = 200
-      responseText = "{}"
+      upload = { onprogress: null }
+      status = status
+      responseText = status === 200 ? "[]" : JSON.stringify({ message: "That file is not a JPEG, PNG, WebP, or GIF image" })
       onload: (() => void) | null = null
       onerror: (() => void) | null = null
       onabort: (() => void) | null = null
@@ -299,40 +323,55 @@ describe("CreateListingFlow", () => {
       }
       setRequestHeader() {}
       send() {
-        sent.push({ url: this.url })
+        sent.push(this.url)
         setTimeout(() => this.onload?.(), 0)
       }
     }
     vi.stubGlobal("XMLHttpRequest", FakeXhr)
-    const draftId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-    route(/\/listings\/storage-status/, () => ({ configured: true }))
-    route(/\/listings\/drafts$/, () => ({ id: draftId, title: "Oak chair", status: "DRAFT", images: [] }))
-    route(new RegExp(`/listings/${draftId}/manage$`), () => ({
-      ...listing(draftId, "Oak chair", "DRAFT"),
-      images: [{ id: "img-1", objectKey: "a.png", sortOrder: 0, url: "/api/v1/media/x" }],
-    }))
-    route(new RegExp(`/listings/${draftId}/publish$`), () => ({ id: draftId, title: "Oak chair", status: "PUBLISHED" }))
-    route(new RegExp(`/listings/${draftId}$`), () => ({ id: draftId, title: "Oak chair", status: "DRAFT" }))
+    return sent
+  }
 
-    const onDone = vi.fn()
-    render(<CreateListingFlow categories={categories} onDone={onDone} onNavigate={() => undefined} />)
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Oak chair" } })
-    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Solid oak dining chair" } })
-    expect(screen.getByText(/then choose a JPEG, PNG or WebP/)).toBeTruthy()
-
-    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "photo.png", { type: "image/png" })
-    fireEvent.change(document.getElementById("listing-image-input") as HTMLInputElement, { target: { files: [file] } })
-
-    expect(await screen.findByAltText("Listing photo 1")).toBeTruthy()
-    expect(sent).toHaveLength(1)
-    expect(sent[0].url).toContain(`/listings/${draftId}/images`)
-    expect(calls.some(call => call.method === "POST" && call.url.endsWith("/listings/drafts"))).toBe(true)
-
-    fireEvent.click(screen.getByRole("button", { name: "Post listing" }))
+  async function postHomeWithPhotos(files: File[], onDone = vi.fn()) {
+    route(/\/housing$/, () => ({ id: listingId, title: "Sunny 2BR" }))
+    render(<CreateListingFlow categories={categories} initialDomain="housing" onDone={onDone} onNavigate={() => undefined} />)
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Sunny 2BR" } })
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Bright two bedroom near the park" } })
+    fireEvent.change(screen.getByLabelText("Neighborhood"), { target: { value: "Decatur" } })
+    fireEvent.change(screen.getByLabelText("Monthly rent"), { target: { value: "1850" } })
+    fireEvent.change(screen.getByLabelText("Photos of the home (optional)"), { target: { files } })
+    fireEvent.click(screen.getByRole("button", { name: /^post housing$/i }))
     await waitFor(() => expect(onDone).toHaveBeenCalled())
-    expect(calls.some(call => call.method === "POST" && call.url.endsWith(`/listings/${draftId}/publish`))).toBe(true)
-    expect(calls.some(call => call.method === "POST" && call.url.endsWith("/listings"))).toBe(false)
-    expect(calls.some(call => call.method === "PATCH" && call.url.endsWith(`/listings/${draftId}`))).toBe(true)
+    return onDone
+  }
+
+  const photo = (name: string) => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], name, { type: "image/png" })
+
+  it("uploads the photos chosen for a home once the home is saved", async () => {
+    const sent = stubUploads()
+    const onDone = await postHomeWithPhotos([photo("front.png"), photo("kitchen.png")])
+    expect(sent).toEqual([expect.stringContaining(`/housing/${listingId}/photos`), expect.stringContaining(`/housing/${listingId}/photos`)])
+    expect(onDone).toHaveBeenCalledWith({ id: listingId, title: "Sunny 2BR" }, "housing", undefined)
+  })
+
+  it("says which photo did not upload, and still keeps the home", async () => {
+    stubUploads(415)
+    const onDone = await postHomeWithPhotos([photo("front.png")])
+    const [created, domain, note] = onDone.mock.calls[0]
+    expect([created, domain]).toEqual([{ id: listingId, title: "Sunny 2BR" }, "housing"])
+    expect(note).toMatch(/saved, but this photo did not upload: front.png/)
+  })
+
+  it("refuses a file that is not a photo before anything uploads", () => {
+    render(<CreateListingFlow categories={categories} initialDomain="housing" onDone={() => undefined} onNavigate={() => undefined} />)
+    const pdf = new File(["%PDF"], "lease.pdf", { type: "application/pdf" })
+    fireEvent.change(screen.getByLabelText("Photos of the home (optional)"), { target: { files: [pdf] } })
+    expect(screen.getByText("lease.pdf is not a JPEG, PNG or WebP photo.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Remove lease.pdf" })).toBeNull()
+  })
+
+  it("lets a job be posted with no photo field at all", () => {
+    render(<CreateListingFlow categories={categories} initialDomain="jobs" onDone={() => undefined} onNavigate={() => undefined} />)
+    expect(screen.queryByText(/photo/i)).toBeNull()
   })
 })
 

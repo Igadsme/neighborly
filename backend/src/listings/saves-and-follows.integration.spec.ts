@@ -146,7 +146,7 @@ describe('Saves, follows, and seller signals against real PostgreSQL', () => {
     await follows.follow(two, one)
     expect((await follows.listFollowing(one)).map(row => row.person.id)).toEqual([two])
 
-    await new SafetyService(prisma).block(two, one)
+    await new SafetyService(prisma, new OutboxWriter(prisma)).block(two, one)
     expect(await prisma.neighborFollow.count({ where: { followerId: { in: [one, two] } } })).toBe(0)
     await expect(follows.follow(one, two)).rejects.toBeInstanceOf(ForbiddenException)
   })

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { api, readStatus } from "../../api/client"
 import type { ApiListing } from "../../api/types"
-import { CONDITIONS, listingFromApi } from "../../lib/view"
+import { CONDITIONS, dollars, listingFromApi } from "../../lib/view"
 import { Alert, inputClass, primaryButton, ScreenTitle, secondaryButton } from "../../components/account-ui"
 import NeighborhoodSelect from "../../components/NeighborhoodSelect"
 import ImageManager from "../../components/listing/ImageManager"
@@ -25,6 +25,13 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
  * that are legal from its current status, so the screen cannot offer an
  * action the API would reject.
  */
+/** "$40", "Free", or "No price set", so a price never shows as a bare number. */
+function priceLabel(cents: number | null | undefined) {
+  if (cents == null) return "No price set"
+  if (cents === 0) return "Free"
+  return `$${dollars(cents)}`
+}
+
 export default function MyListings({ onNavigate }: MyListingsProps) {
   const [filter, setFilter] = useState<Filter>("ALL")
   const [rows, setRows] = useState<ApiListing[] | null>(null)
@@ -128,7 +135,7 @@ export default function MyListings({ onNavigate }: MyListingsProps) {
                 <div className="min-w-0">
                   <p className="font-display font-semibold text-[#1B2A4A]">{listing.title}</p>
                   <p className="text-xs text-[#5A6B85]">
-                    {listingFromApi(listing).price} · {listing.status} ·{" "}
+                    {priceLabel(listing.priceCents)} · {listing.status} ·{" "}
                     {listingFromApi(listing).postedAt}
                   </p>
                 </div>

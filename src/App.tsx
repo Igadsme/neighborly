@@ -794,8 +794,8 @@ export default function App() {
             categories={categories}
             initialCategoryId={categories[0]?.id}
             onNavigate={navigate}
-            onDone={(created, domain) => {
-              setNotice(`"${created.title}" was created.`)
+            onDone={(created, domain, note) => {
+              setNotice(note ? `"${created.title}" was created. ${note}` : `"${created.title}" was created.`)
               // Homes, jobs and services are not listings, so a listing page
               // for one of them would not be found.
               if (domain === "marketplace") navigate("listing", created.id)

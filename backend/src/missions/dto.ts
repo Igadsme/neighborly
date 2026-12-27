@@ -1,4 +1,5 @@
 import { Transform, Type } from 'class-transformer'
+import { HasText } from '../common/has-text'
 import {
   IsBoolean,
   IsDate,
@@ -18,7 +19,7 @@ import { reportReasons } from '../safety/dto'
 
 export class CreateMissionDto {
   @IsString()
-  @MinLength(4)
+  @HasText(4)
   @MaxLength(120)
   title!: string
 
@@ -73,7 +74,7 @@ export class CreateMissionDto {
 export class UpdateMissionDto {
   @IsOptional()
   @IsString()
-  @MinLength(4)
+  @HasText(4)
   @MaxLength(120)
   title?: string
 

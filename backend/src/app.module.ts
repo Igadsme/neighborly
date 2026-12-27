@@ -24,6 +24,8 @@ import { EventsModule } from './events/events.module'
 import { BorrowModule } from './borrow/borrow.module'
 import { MissionsModule } from './missions/missions.module'
 import { NotificationsModule } from './notifications/notifications.module'
+import { SearchModule } from './search/search.module'
+import { PhotosModule } from './photos/photos.module'
 
 @Module({
   providers: [{ provide: APP_INTERCEPTOR, useClass: CardPrivacyInterceptor }],
@@ -49,7 +51,9 @@ import { NotificationsModule } from './notifications/notifications.module'
     SafetyModule,
     StorageModule,
     NeighborhoodsModule,
-    NotificationsModule
+    NotificationsModule,
+    SearchModule,
+    PhotosModule
   ]
 })
 export class AppModule {}

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { api, readStatus } from "../../api/client"
+import { HOME_CITY } from "../../lib/neighborhoods"
+import { borrowPhotoSrc } from "../../lib/view"
 import type { BorrowableItem } from "../../api/types"
 import {
   Alert,
@@ -116,6 +118,19 @@ export default function BorrowItemScreen({
 
   return (
     <section className="mx-auto w-full max-w-4xl px-6 py-12 space-y-6">
+      {(item.images?.length ?? 0) > 0 && (
+        <ul className="flex gap-2 overflow-x-auto" aria-label={`Photos of ${item.title}`}>
+          {item.images!.map(image => (
+            <li key={image.id} className="flex-shrink-0">
+              <img
+                src={borrowPhotoSrc(image.objectKey, "w=800&h=600&fit=crop&auto=format")}
+                alt=""
+                className="h-56 w-auto max-w-[80vw] rounded-2xl object-cover bg-[#EEF0F5]"
+              />
+            </li>
+          ))}
+        </ul>
+      )}
       <header className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-display text-2xl font-semibold text-[#1B2A4A]">{item.title}</h1>
@@ -167,12 +182,11 @@ export default function BorrowItemScreen({
               <dd className="inline">${(item.depositCents / 100).toFixed(0)}, agreed in person</dd>
             </div>
           )}
-          {item.approximateLocation && (
+          {/* Only an area name is shown, never map coordinates. */}
+          {!item.neighborhood && item.approximateLocation && (
             <div>
-              <dt className="inline font-medium text-[#1B2A4A]">Approximate area: </dt>
-              <dd className="inline">
-                {item.approximateLocation.lat.toFixed(1)}, {item.approximateLocation.lng.toFixed(1)}
-              </dd>
+              <dt className="inline font-medium text-[#1B2A4A]">Area: </dt>
+              <dd className="inline">{item.city || HOME_CITY}</dd>
             </div>
           )}
         </dl>

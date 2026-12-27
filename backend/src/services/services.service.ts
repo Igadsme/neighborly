@@ -2,13 +2,15 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma, QuoteStatus } from '@prisma/client'
 import { assertNotBlocked } from '../common/blocks'
 import { activeAccountWhere } from '../common/active-account'
-import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { assertGeoQuery, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { rankedOrder, searchTerms, textMatchSql } from '../common/text-search'
 import { publicRating, ratingsForOwners, type PublicRating } from '../common/public-rating'
 import { centerFor, coarsen } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
 import { DOMAIN_EVENTS } from '../events/domain-events'
 import { OutboxWriter } from '../events/outbox-writer'
+import { uploadedPhotoUrl } from '../photos/photo-url'
 import { PrismaService } from '../prisma/prisma.service'
 import { CreateQuoteDto, CreateServiceDto, ListServicesQuery, UpdateServiceDto } from './dto'
 
@@ -55,7 +57,8 @@ function presentService<T extends { imageKey: string | null }>(row: T) {
   delete publicRow.backgroundCheck
   delete publicRow.rating
   delete publicRow.reviewCount
-  return { ...publicRow, image: imageKey }
+  // An uploaded photo gets the path it is served at; a stock photo id stays as it is.
+  return { ...publicRow, image: uploadedPhotoUrl(imageKey) ?? imageKey }
 }
 
 function presentQuoteForProvider(quote: ProviderQuote) {
@@ -84,8 +87,18 @@ export class ServicesService {
 
   async list(query: ListServicesQuery) {
     const origin = assertGeoQuery(query)
-    if (origin) {
-      const page = await pageWithinRadius(this.prisma, 'ServiceListing', origin, serviceRadiusExtra(query), query.limit, query.offset)
+    if (origin || searchTerms(query.query).length > 0) {
+      // A text search goes through SQL so it can match words in any order,
+      // plurals and small typos (see common/text-search).
+      const page = await pageWithinRadius(
+        this.prisma,
+        'ServiceListing',
+        origin,
+        serviceRadiusExtra(query),
+        query.limit,
+        query.offset,
+        rankedOrder(SERVICE_PRIMARY, SERVICE_SECONDARY, query.query, Boolean(origin))
+      )
       if (page.ids.length === 0) return []
       const rows = await this.prisma.serviceListing.findMany({
         where: { id: { in: page.ids } },
@@ -93,22 +106,12 @@ export class ServicesService {
       })
       return this.withRatings(orderByIds(rows, page.ids).map(presentService))
     }
-    const search = query.query?.trim()
     const rows = await this.prisma.serviceListing.findMany({
       where: {
         status: 'PUBLISHED',
         deletedAt: null,
         owner: activeAccountWhere,
-        ...(query.category ? { category: query.category } : {}),
-        ...(search
-          ? {
-              OR: [
-                { title: { contains: search, mode: 'insensitive' } },
-                { businessName: { contains: search, mode: 'insensitive' } },
-                { description: { contains: search, mode: 'insensitive' } }
-              ]
-            }
-          : {})
+        ...(query.category ? { category: query.category } : {})
       },
       select: publicServiceSelect,
       orderBy: { createdAt: 'desc' },
@@ -116,6 +119,15 @@ export class ServicesService {
       skip: query.offset
     })
     return this.withRatings(rows.map(presentService))
+  }
+
+  async categoryCounts(): Promise<Record<string, number>> {
+    const groups = await this.prisma.serviceListing.groupBy({
+      by: ['category'],
+      where: { status: 'PUBLISHED', deletedAt: null, owner: activeAccountWhere },
+      _count: { _all: true }
+    })
+    return Object.fromEntries(groups.map(group => [group.category, group._count._all]))
   }
 
   async get(id: string) {
@@ -329,16 +341,13 @@ export class ServicesService {
 function serviceRadiusExtra(query: ListServicesQuery): Prisma.Sql {
   const parts: Prisma.Sql[] = [Prisma.sql`row.status = 'PUBLISHED'`]
   if (query.category) parts.push(Prisma.sql`row.category = ${query.category}`)
-  const search = query.query?.trim()
-  if (search) {
-    parts.push(Prisma.sql`(
-      ${ilikeContains('row.title', search)}
-      OR ${ilikeContains('row."businessName"', search)}
-      OR ${ilikeContains('row.description', search)}
-    )`)
-  }
+  const match = textMatchSql([...SERVICE_PRIMARY, ...SERVICE_SECONDARY], query.query)
+  if (match) parts.push(match)
   return Prisma.join(parts, ' AND ')
 }
+
+const SERVICE_PRIMARY = ['row.title', 'row."businessName"']
+const SERVICE_SECONDARY = ['row.description', 'row.category', 'row.location']
 
 /**
  * Coordinates from the free-text location: a known neighborhood, the city, or

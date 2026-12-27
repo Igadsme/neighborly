@@ -26,6 +26,11 @@ function applyIfUnset(key: string, value: string) {
 }
 
 applyIfUnset('NODE_ENV', 'test')
+// AppModule requires DATABASE_URL. The suite's database is always the
+// disposable one in NEIGHBORLY_TEST_DATABASE_URL, so a fresh machine that only
+// has that variable (which is all scripts/run-integration-tests.sh sets) still
+// boots. A DATABASE_URL already in the environment is left alone.
+if (process.env.NEIGHBORLY_TEST_DATABASE_URL) applyIfUnset('DATABASE_URL', process.env.NEIGHBORLY_TEST_DATABASE_URL)
 applyIfUnset('JWT_SECRET', 'integration-suite-secret-at-least-32-chars-long')
 applyIfUnset('CORS_ORIGIN', 'http://localhost:4173')
 applyIfUnset('PUBLIC_WEB_ORIGIN', 'http://localhost:4173')

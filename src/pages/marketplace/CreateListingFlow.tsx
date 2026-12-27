@@ -7,7 +7,7 @@ import {
   SERVICE_EXTRAS,
   serviceExtras,
 } from "../../components/PostEditor"
-import { useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { api, readStatus } from "../../api/client"
 import type { HousingCreateInput, JobCreateInput } from "../../api/types"
 import {
@@ -18,11 +18,10 @@ import {
   ScreenTitle,
   secondaryButton,
 } from "../../components/account-ui"
-import ImageManager from "../../components/listing/ImageManager"
+import PhotoPicker, { uploadEach } from "../../components/PhotoPicker"
 import NeighborhoodSelect, { useNeighborhoodChoice } from "../../components/NeighborhoodSelect"
-import { HOME_CITY, HOME_STATE } from "../../lib/neighborhoods"
+import { HOME_CITY } from "../../lib/neighborhoods"
 import { SERVICE_CATEGORIES } from "../../lib/verticals"
-import { CONDITIONS } from "../../lib/view"
 
 /**
  * Which backend contract a category belongs to.
@@ -35,14 +34,9 @@ import { CONDITIONS } from "../../lib/view"
  */
 export type Domain = "marketplace" | "housing" | "jobs" | "services"
 
-const DOMAIN_BY_CATEGORY: Record<string, Domain> = {
-  housing: "housing",
-  jobs: "jobs",
-  services: "services",
-}
-
 export const DOMAIN_OPTIONS: Array<{ id: Domain; label: string; description: string }> = [
-  { id: "marketplace", label: "General marketplace", description: "Sell an item you no longer need." },
+  // An item for sale has one screen of its own, so this choice opens it.
+  { id: "marketplace", label: "Item for sale", description: "Sell or give away something you no longer need." },
   { id: "housing", label: "Housing", description: "Rent out or sell a home." },
   { id: "jobs", label: "Jobs", description: "Post a role for local candidates." },
   { id: "services", label: "Services", description: "Offer a local service." },
@@ -56,8 +50,11 @@ interface CategoryOption {
 
 interface CreateListingFlowProps {
   categories: CategoryOption[]
-  /** Each domain has its own screen, so the caller needs to know which one. */
-  onDone: (created: { id: string; title: string }, domain: Domain) => void
+  /**
+   * Each domain has its own screen, so the caller needs to know which one.
+   * `note` says what did not finish, such as a photo that did not upload.
+   */
+  onDone: (created: { id: string; title: string }, domain: Domain, note?: string) => void
   onNavigate: (page: string, id?: string) => void
   /** Preserved when the user navigates back from another step. */
   initialCategoryId?: string
@@ -73,21 +70,15 @@ const WORKPLACES = ["On-site", "Hybrid", "Remote"] as const
  * One entry point that routes to the right contract per category, so a
  * specialized listing can never be created through the generic path.
  */
-export default function CreateListingFlow({
-  categories,
-  onDone,
-  onNavigate,
-  initialCategoryId,
-  initialDomain,
-}: CreateListingFlowProps) {
-  const [domain, setDomain] = useState<Domain>(
-    DOMAIN_OPTIONS.find(option => option.id === initialDomain)?.id ?? "marketplace",
+export default function CreateListingFlow({ onDone, onNavigate, initialDomain }: CreateListingFlowProps) {
+  // Nothing is chosen until the person picks. An item for sale is never
+  // posted here: it has the one item screen, so there are not two.
+  const [domain, setDomain] = useState<Exclude<Domain, "marketplace"> | null>(
+    initialDomain === "housing" || initialDomain === "jobs" || initialDomain === "services" ? initialDomain : null,
   )
-  const [categoryId, setCategoryId] = useState(initialCategoryId ?? categories[0]?.id ?? "")
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
   const [price, setPrice] = useState("")
-  const [condition, setCondition] = useState("good")
   const [neighborhood, setNeighborhood] = useNeighborhoodChoice()
   const [housingType, setHousingType] = useState<HousingCreateInput["type"]>("Apartment")
   const [beds, setBeds] = useState("1")
@@ -104,44 +95,19 @@ export default function CreateListingFlow({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [extras, setExtras] = useState<PostValues>({ sqft: "0" })
-  const [draftId, setDraftId] = useState<string | null>(null)
+  const [photos, setPhotos] = useState<File[]>([])
 
-  // Switching the domain switches the category select to that domain's
-  // category, so the selection can never disagree with the chosen contract.
-  const visibleCategories = useMemo(() => {
-    if (domain === "marketplace") return categories
-    return categories.filter(entry => DOMAIN_BY_CATEGORY[entry.slug] === domain)
-  }, [categories, domain])
-
-  const effectiveCategoryId =
-    visibleCategories.some(entry => entry.id === categoryId) ? categoryId : visibleCategories[0]?.id ?? ""
-
-  async function createPhotoDraft() {
-    if (title.trim().length < 3 || description.trim().length < 10 || !effectiveCategoryId) {
-      throw new Error("Photos wait until a draft exists. Add a title and a description first.")
-    }
-    const parsed = price.trim() === "" ? undefined : Number(price)
-    const body = {
-      categoryId: effectiveCategoryId,
-      title: title.trim(),
-      description: description.trim(),
-      condition,
-      ...(parsed !== undefined && Number.isFinite(parsed) && parsed >= 0
-        ? { priceCents: Math.round(parsed * 100) }
-        : {}),
-      ...(neighborhood ? { neighborhood, city: HOME_CITY } : {}),
-    }
-    if (draftId) return api.listings.update(draftId, body)
-    return api.listings.saveDraft(body)
-  }
+  useEffect(() => {
+    if (initialDomain === "marketplace") onNavigate("create")
+  }, [initialDomain, onNavigate])
 
   function pickDomain(next: Domain) {
+    if (next === "marketplace") {
+      onNavigate("create")
+      return
+    }
     setDomain(next)
-    const nextCategories =
-      next === "marketplace"
-        ? categories
-        : categories.filter(entry => DOMAIN_BY_CATEGORY[entry.slug] === next)
-    setCategoryId(nextCategories[0]?.id ?? "")
+    setPhotos([])
   }
 
   async function submit(event: React.FormEvent) {
@@ -192,10 +158,10 @@ export default function CreateListingFlow({
           baths: Number(baths) || 0,
           neighborhood,
           city: HOME_CITY,
-          state: HOME_STATE,
           ...filledIn(housingExtras(extras)),
         })
-        onDone({ id: created.id, title: title.trim() }, domain)
+        const note = await uploadEach(photos, file => api.housing.addPhoto(created.id, file))
+        onDone({ id: created.id, title: title.trim() }, domain, note ?? undefined)
         return
       }
       if (domain === "jobs") {
@@ -232,26 +198,11 @@ export default function CreateListingFlow({
           availability: availability.trim(),
           ...filledIn(serviceExtras(extras)),
         })
-        onDone({ id: created.id, title: title.trim() }, domain)
+        const note = await uploadEach(photos, file => api.services.setPhoto(created.id, file))
+        onDone({ id: created.id, title: title.trim() }, domain, note ?? undefined)
         return
       }
 
-      const body = {
-        categoryId: effectiveCategoryId,
-        title: title.trim(),
-        description: description.trim(),
-        ...(parsedPrice !== undefined ? { priceCents: Math.round(parsedPrice * 100) } : {}),
-        condition,
-        ...(neighborhood ? { neighborhood, city: HOME_CITY } : {}),
-      }
-      if (draftId) {
-        await api.listings.update(draftId, body)
-        const published = await api.listings.publish(draftId)
-        onDone(published, domain)
-        return
-      }
-      const created = await api.listings.create(body as never)
-      onDone(created, domain)
     } catch (cause) {
       setError(readStatus(cause, "That listing could not be created."))
     } finally {
@@ -285,236 +236,202 @@ export default function CreateListingFlow({
         </div>
       </fieldset>
 
-      <form onSubmit={submit} className="space-y-5" noValidate>
-        {domain === "marketplace" && (
-          <>
-            <Field id="categoryId" label="Category">
-              <select
-                id="categoryId"
-                value={effectiveCategoryId}
-                onChange={event => setCategoryId(event.target.value)}
-                className={inputClass(null)}
-              >
-                {visibleCategories.map(entry => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field id="condition" label="Condition">
-              <select
-                id="condition"
-                value={condition}
-                onChange={event => setCondition(event.target.value)}
-                className={inputClass(null)}
-              >
-                {CONDITIONS.map(({ value, label }) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </>
-        )}
+      {domain && (
+        <form onSubmit={submit} className="space-y-5" noValidate>
+          {domain === "housing" && (
+            <>
+              <Field id="housingType" label="Property type">
+                <select
+                  id="housingType"
+                  value={housingType}
+                  onChange={event => setHousingType(event.target.value as HousingCreateInput['type'])}
+                  className={inputClass(null)}
+                >
+                  {["Apartment", "House", "Condo", "Room", "Studio", "Sublet"].map(value => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="homeFor" label="For rent or sale">
+                <select
+                  id="homeFor"
+                  value={homeFor}
+                  onChange={event => setHomeFor(event.target.value as "rent" | "sale")}
+                  className={inputClass(null)}
+                >
+                  <option value="rent">For rent</option>
+                  <option value="sale">For sale</option>
+                </select>
+              </Field>
+              <Field id="beds" label="Bedrooms">
+                <input
+                  id="beds"
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={beds}
+                  onChange={event => setBeds(event.target.value)}
+                  className={inputClass(null)}
+                />
+              </Field>
+              <Field id="baths" label="Bathrooms">
+                <input
+                  id="baths"
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={baths}
+                  onChange={event => setBaths(event.target.value)}
+                  className={inputClass(null)}
+                />
+              </Field>
+            </>
+          )}
 
-        {domain === "housing" && (
-          <>
-            <Field id="housingType" label="Property type">
-              <select
-                id="housingType"
-                value={housingType}
-                onChange={event => setHousingType(event.target.value as HousingCreateInput['type'])}
-                className={inputClass(null)}
-              >
-                {["Apartment", "House", "Condo", "Room", "Studio", "Sublet"].map(value => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field id="homeFor" label="For rent or sale">
-              <select
-                id="homeFor"
-                value={homeFor}
-                onChange={event => setHomeFor(event.target.value as "rent" | "sale")}
-                className={inputClass(null)}
-              >
-                <option value="rent">For rent</option>
-                <option value="sale">For sale</option>
-              </select>
-            </Field>
-            <Field id="beds" label="Bedrooms">
-              <input
-                id="beds"
-                type="number"
-                min={0}
-                max={30}
-                value={beds}
-                onChange={event => setBeds(event.target.value)}
-                className={inputClass(null)}
-              />
-            </Field>
-            <Field id="baths" label="Bathrooms">
-              <input
-                id="baths"
-                type="number"
-                min={0}
-                max={30}
-                value={baths}
-                onChange={event => setBaths(event.target.value)}
-                className={inputClass(null)}
-              />
-            </Field>
-          </>
-        )}
+          {domain === "jobs" && (
+            <>
+              <Field id="company" label="Company">
+                <input
+                  id="company"
+                  value={company}
+                  onChange={event => setCompany(event.target.value)}
+                  className={inputClass(null)}
+                />
+              </Field>
+              <Field id="jobType" label="Job type">
+                <select
+                  id="jobType"
+                  value={jobType}
+                  onChange={event => setJobType(event.target.value as JobCreateInput["type"])}
+                  className={inputClass(null)}
+                >
+                  {JOB_TYPES.map(value => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="jobLevel" label="Experience level">
+                <select
+                  id="jobLevel"
+                  value={jobLevel}
+                  onChange={event => setJobLevel(event.target.value)}
+                  className={inputClass(null)}
+                >
+                  {JOB_LEVELS.map(value => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="workplace" label="Workplace">
+                <select
+                  id="workplace"
+                  value={workplace}
+                  onChange={event => setWorkplace(event.target.value as JobCreateInput["remote"])}
+                  className={inputClass(null)}
+                >
+                  {WORKPLACES.map(value => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="salary" label="Pay" hint="For example $18/hr or $55,000 a year.">
+                <input
+                  id="salary"
+                  value={salary}
+                  maxLength={40}
+                  onChange={event => setSalary(event.target.value)}
+                  className={inputClass(null)}
+                />
+              </Field>
+            </>
+          )}
 
-        {domain === "jobs" && (
-          <>
-            <Field id="company" label="Company">
-              <input
-                id="company"
-                value={company}
-                onChange={event => setCompany(event.target.value)}
-                className={inputClass(null)}
-              />
-            </Field>
-            <Field id="jobType" label="Job type">
-              <select
-                id="jobType"
-                value={jobType}
-                onChange={event => setJobType(event.target.value as JobCreateInput["type"])}
-                className={inputClass(null)}
-              >
-                {JOB_TYPES.map(value => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </Field>
-            <Field id="jobLevel" label="Experience level">
-              <select
-                id="jobLevel"
-                value={jobLevel}
-                onChange={event => setJobLevel(event.target.value)}
-                className={inputClass(null)}
-              >
-                {JOB_LEVELS.map(value => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </Field>
-            <Field id="workplace" label="Workplace">
-              <select
-                id="workplace"
-                value={workplace}
-                onChange={event => setWorkplace(event.target.value as JobCreateInput["remote"])}
-                className={inputClass(null)}
-              >
-                {WORKPLACES.map(value => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </Field>
-            <Field id="salary" label="Pay" hint="For example $18/hr or $55,000 a year.">
-              <input
-                id="salary"
-                value={salary}
-                maxLength={40}
-                onChange={event => setSalary(event.target.value)}
-                className={inputClass(null)}
-              />
-            </Field>
-          </>
-        )}
+          {domain === "services" && (
+            <>
+              <Field id="businessName" label="Business name">
+                <input
+                  id="businessName"
+                  value={businessName}
+                  onChange={event => setBusinessName(event.target.value)}
+                  className={inputClass(null)}
+                />
+              </Field>
+              <Field id="serviceCategory" label="Service category">
+                <select
+                  id="serviceCategory"
+                  value={serviceCategory}
+                  onChange={event => setServiceCategory(event.target.value)}
+                  className={inputClass(null)}
+                >
+                  {SERVICE_CATEGORIES.map(value => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="availability" label="Availability">
+                <input
+                  id="availability"
+                  value={availability}
+                  onChange={event => setAvailability(event.target.value)}
+                  className={inputClass(null)}
+                />
+              </Field>
+            </>
+          )}
 
-        {domain === "services" && (
-          <>
-            <Field id="businessName" label="Business name">
-              <input
-                id="businessName"
-                value={businessName}
-                onChange={event => setBusinessName(event.target.value)}
-                className={inputClass(null)}
-              />
-            </Field>
-            <Field id="serviceCategory" label="Service category">
-              <select
-                id="serviceCategory"
-                value={serviceCategory}
-                onChange={event => setServiceCategory(event.target.value)}
-                className={inputClass(null)}
-              >
-                {SERVICE_CATEGORIES.map(value => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field id="availability" label="Availability">
-              <input
-                id="availability"
-                value={availability}
-                onChange={event => setAvailability(event.target.value)}
-                className={inputClass(null)}
-              />
-            </Field>
-          </>
-        )}
-
-        <Field
-          id="neighborhood"
-          label="Neighborhood"
-          hint={domain === "housing" ? "Required for housing." : "Shown on your post. Never your address."}
-        >
-          <NeighborhoodSelect
-            id="neighborhood"
-            value={neighborhood}
-            onChange={setNeighborhood}
-            className={inputClass(null)}
-          />
-        </Field>
-
-        <Field id="title" label="Title" error={error && title.trim().length < 3 ? error : null}>
-          <input
-            id="title"
-            value={title}
-            onChange={event => setTitle(event.target.value)}
-            aria-invalid={title.trim().length > 0 && title.trim().length < 3}
-            className={inputClass(null)}
-          />
-        </Field>
-        <Field id="description" label="Description">
-          <textarea
-            id="description"
-            rows={5}
-            value={description}
-            onChange={event => setDescription(event.target.value)}
-            aria-invalid={description.trim().length > 0 && description.trim().length < 10}
-            className={inputClass(null)}
-          />
-        </Field>
-        {domain !== "jobs" && (
           <Field
-            id="price"
-            label={
-              domain === "services" ? "Starting price" : domain === "housing" && homeFor === "rent" ? "Monthly rent" : "Price"
-            }
-            hint={domain === "marketplace" ? "Enter 0 to give it away. Leave it blank to be asked." : undefined}
+            id="neighborhood"
+            label="Neighborhood"
+            hint={domain === "housing" ? "Required for housing." : "Shown on your post. Never your address."}
           >
-            <input
-              id="price"
-              inputMode="decimal"
-              value={price}
-              onChange={event => setPrice(event.target.value)}
+            <NeighborhoodSelect
+              id="neighborhood"
+              value={neighborhood}
+              onChange={setNeighborhood}
               className={inputClass(null)}
             />
           </Field>
-        )}
 
-        {domain !== "marketplace" && (
+          <Field id="title" label="Title" error={error && title.trim().length < 3 ? error : null}>
+            <input
+              id="title"
+              value={title}
+              onChange={event => setTitle(event.target.value)}
+              aria-invalid={title.trim().length > 0 && title.trim().length < 3}
+              className={inputClass(null)}
+            />
+          </Field>
+          <Field id="description" label="Description">
+            <textarea
+              id="description"
+              rows={5}
+              value={description}
+              onChange={event => setDescription(event.target.value)}
+              aria-invalid={description.trim().length > 0 && description.trim().length < 10}
+              className={inputClass(null)}
+            />
+          </Field>
+          {domain !== "jobs" && (
+            <Field
+              id="price"
+              label={
+                domain === "services" ? "Starting price" : domain === "housing" && homeFor === "rent" ? "Monthly rent" : "Price"
+              }
+            >
+              <input
+                id="price"
+                inputMode="decimal"
+                value={price}
+                onChange={event => setPrice(event.target.value)}
+                className={inputClass(null)}
+              />
+            </Field>
+          )}
+
           <fieldset className="space-y-5 rounded-2xl border border-[#E8E6DF] p-4">
             <legend className="px-1 text-sm font-semibold text-[#1B2A4A]">More details (optional)</legend>
             <PostFields
@@ -524,33 +441,29 @@ export default function CreateListingFlow({
               onChange={(name, value) => setExtras(current => ({ ...current, [name]: value }))}
             />
           </fieldset>
-        )}
 
-        {domain === "marketplace" && (
-          <div className="space-y-2">
-            <p className="text-sm text-[#5A6B85]">
-              Photos wait until a draft exists. Add a title and description, then choose a JPEG, PNG or WebP.
-              The first photo saves the draft and uploads to it.
-            </p>
-            <ImageManager
-              listingId={draftId}
-              createDraft={createPhotoDraft}
-              onListingCreated={(row) => setDraftId(row.id)}
+          {domain !== "jobs" && (
+            <PhotoPicker
+              label={domain === "housing" ? "Photos of the home (optional)" : "A photo of your work (optional)"}
+              hint="JPEG, PNG or WebP, up to 5 MB each. They upload once the post is saved."
+              max={domain === "housing" ? 8 : 1}
+              files={photos}
+              onChange={setPhotos}
             />
+          )}
+
+          {error && title.trim().length >= 3 && <Alert tone="error">{error}</Alert>}
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <button type="submit" className={primaryButton()} disabled={submitting}>
+              {submitting ? "Posting…" : `Post ${domain}`}
+            </button>
+            <button type="button" className={secondaryButton()} onClick={() => onNavigate("home")}>
+              Cancel
+            </button>
           </div>
-        )}
-
-        {error && title.trim().length >= 3 && <Alert tone="error">{error}</Alert>}
-
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <button type="submit" className={primaryButton()} disabled={submitting}>
-            {submitting ? "Posting…" : domain === "marketplace" ? "Post listing" : `Post ${domain}`}
-          </button>
-          <button type="button" className={secondaryButton()} onClick={() => onNavigate("home")}>
-            Cancel
-          </button>
-        </div>
-      </form>
+        </form>
+      )}
     </section>
   )
 }

@@ -85,8 +85,9 @@ const cases: Record<string, Case> = {
   'GET /health': { access: 'public' },
   'GET /ready': { access: 'public' },
   'GET /categories': { access: 'public' },
+  'GET /search': { access: 'public', path: () => '/search?q=bike' },
   'GET /neighborhoods': { access: 'public' },
-  'GET /media/:kind/:listingId/:file': { access: 'public', path: w => `/media/${w.image.objectKey}` },
+  'GET /media/:kind/:ownerId/:file': { access: 'public', path: w => `/media/${w.image.objectKey}` },
 
   // Sign-in
   'POST /auth/register': {
@@ -174,6 +175,8 @@ const cases: Record<string, Case> = {
   },
   'POST /requests/drafts': { access: 'member', body: w => ({ categoryId: w.category.id }) },
   'PATCH /requests/:id': { access: 'involved', path: need(), body: text('title') },
+  'POST /requests/:id/photo': { access: 'involved-verified', path: need('/photo'), upload: true },
+  'DELETE /requests/:id/photo': { access: 'involved', path: need('/photo') },
   'POST /requests/:id/status': { access: 'involved-verified', path: need('/status'), body: () => ({ status: 'PAUSED' }) },
   'POST /requests/:id/publish': { access: 'involved-verified', path: need('/publish'), prepare: requestState('DRAFT') },
   'POST /requests/:id/pause': { access: 'involved', path: need('/pause') },
@@ -353,6 +356,13 @@ const cases: Record<string, Case> = {
   },
   'PATCH /housing/:id': { access: 'involved', path: w => `/housing/${w.housing.id}`, body: text('title') },
   'DELETE /housing/:id': { access: 'involved', path: w => `/housing/${w.housing.id}` },
+  'POST /housing/:id/photos': { access: 'involved-verified', path: w => `/housing/${w.housing.id}/photos`, upload: true },
+  'DELETE /housing/:id/photos/:imageId': {
+    access: 'involved',
+    // The photo takes the home's id, so each world has its own.
+    prepare: w => prisma.housingImage.create({ data: { id: w.housing.id, housingId: w.housing.id, objectKey: 'photo-matrix' } }),
+    path: w => `/housing/${w.housing.id}/photos/${w.housing.id}`
+  },
   'GET /jobs': { access: 'public' },
   'GET /jobs/:id': { access: 'public', path: w => `/jobs/${w.job.id}` },
   'GET /jobs/saved': { access: 'member' },
@@ -370,6 +380,7 @@ const cases: Record<string, Case> = {
   'PATCH /jobs/:id': { access: 'involved', path: w => `/jobs/${w.job.id}`, body: text('title') },
   'DELETE /jobs/:id': { access: 'involved', path: w => `/jobs/${w.job.id}` },
   'GET /services': { access: 'public' },
+  'GET /services/category-counts': { access: 'public' },
   'GET /services/:id': { access: 'public', path: w => `/services/${w.service.id}` },
   'GET /services/quotes/mine': { access: 'member' },
   'GET /services/mine': { access: 'member' },
@@ -386,6 +397,8 @@ const cases: Record<string, Case> = {
   'POST /services/quotes/:id/decline': { access: 'involved', path: w => `/services/quotes/${w.quote.id}/decline` },
   'POST /services/:id/quotes': { access: 'verified', as: 'outsider', path: w => `/services/${w.service.id}/quotes`, body: () => ({ notes: 'Two rooms' }) },
   'PATCH /services/:id': { access: 'involved', path: w => `/services/${w.service.id}`, body: text('title') },
+  'POST /services/:id/photo': { access: 'involved-verified', path: w => `/services/${w.service.id}/photo`, upload: true },
+  'DELETE /services/:id/photo': { access: 'involved', path: w => `/services/${w.service.id}/photo` },
   'DELETE /services/:id': { access: 'involved', path: w => `/services/${w.service.id}` },
 
   // Community
@@ -582,6 +595,8 @@ const cases: Record<string, Case> = {
   'PATCH /users/me/onboarding': { access: 'member', body: () => ({ neighborhood: 'Decatur' }) },
   'GET /users/me/status': { access: 'member' },
   'PATCH /users/me/profile': { access: 'member', body: () => ({ bio: 'Hello' }) },
+  'POST /users/me/avatar': { access: 'member', upload: true },
+  'DELETE /users/me/avatar': { access: 'member' },
   'PATCH /users/me/privacy': { access: 'member', body: () => ({ messages: false }) },
   'POST /users/me/email': { access: 'member', body: () => ({ email: 'new-address@example.com', currentPassword: 'wrong' }), allowed: [401] },
   'DELETE /users/me/email/pending': { access: 'member' },

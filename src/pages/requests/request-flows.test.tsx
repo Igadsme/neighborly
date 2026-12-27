@@ -338,3 +338,60 @@ describe("RequestDetail for a neighbor", () => {
     expect(patch.body).toEqual({ amountCents: 5500, message: "You can have mine" })
   })
 })
+
+describe("request photos and place names", () => {
+  function stubUploads() {
+    const sent: string[] = []
+    class FakeXhr {
+      upload = { onprogress: null }
+      status = 200
+      responseText = JSON.stringify({ imageKey: "requests/u/x.png", image: "/api/v1/media/requests/u/x.png" })
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      onabort: (() => void) | null = null
+      url = ""
+      open(_method: string, url: string) {
+        this.url = url
+      }
+      setRequestHeader() {}
+      send() {
+        sent.push(this.url)
+        setTimeout(() => this.onload?.(), 0)
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", FakeXhr)
+    return sent
+  }
+
+  it("uploads the chosen photo once the request is posted", async () => {
+    const sent = stubUploads()
+    route(/\/requests$/, () => requestRow(requestId, "Oak desk"))
+    const onDone = vi.fn()
+    render(<RequestForm categories={[{ id: "cat-1", name: "Furniture" }]} onDone={onDone} onNavigate={() => undefined} />)
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Oak desk" } })
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Solid wood desk" } })
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "desk.png", { type: "image/png" })
+    fireEvent.change(screen.getByLabelText("A photo of what you need (optional)"), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole("button", { name: "Post request" }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(sent).toEqual([expect.stringContaining(`/requests/${requestId}/photo`)])
+  })
+
+  it("shows the area by name and never as map coordinates", async () => {
+    route(/\/offers/, () => [])
+    route(/status-history|\/transactions/, () => [])
+    route(/\/requests\//, () =>
+      requestRow(requestId, "Oak desk", {
+        neighborhood: null,
+        city: "Decatur",
+        approximateLocation: { lat: 33.7748, lng: -84.2963 },
+        imageKey: "requests/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.png",
+      }),
+    )
+    render(<RequestDetail requestId={requestId} viewerId="user-2" onNavigate={() => undefined} />)
+    expect(await screen.findByText("Decatur")).toBeTruthy()
+    expect(screen.queryByText(/33\.77|84\.29/)).toBeNull()
+    const img = screen.getByAltText("Photo for Oak desk") as HTMLImageElement
+    expect(img.src).toContain("/api/v1/media/requests/")
+  })
+})

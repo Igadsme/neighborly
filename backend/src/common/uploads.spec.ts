@@ -53,7 +53,7 @@ describe('upload restrictions', () => {
     expect(deniedJson).toHaveBeenCalledWith(
       expect.objectContaining({
         statusCode: 415,
-        message: 'File uploads are only accepted for listing images and dispute evidence'
+        message: 'File uploads are only accepted for photos and dispute evidence'
       })
     )
 
@@ -125,5 +125,26 @@ describe('multipart is allowed on exactly two routes', () => {
     )
     expect(nextCalled).toBe(false)
     expect(json).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 415 }))
+  })
+
+  it('accepts a photo on each post photo route and nowhere near them', () => {
+    const id = '11111111-1111-4111-8111-111111111111'
+    const tryPost = (path: string, method = 'POST') => {
+      const next = jest.fn()
+      allowMultipartForListingImages(
+        { method, originalUrl: path, headers: { 'content-type': 'multipart/form-data; boundary=abc' } } as Request,
+        { status: jest.fn(() => ({ json: jest.fn() })) } as unknown as Response,
+        next
+      )
+      return next.mock.calls.length === 1
+    }
+    for (const path of [`/api/v1/housing/${id}/photos`, `/api/v1/services/${id}/photo`, `/api/v1/requests/${id}/photo`, '/api/v1/users/me/avatar']) {
+      expect(tryPost(path)).toBe(true)
+      expect(tryPost(`${path}?x=1`)).toBe(true)
+      expect(tryPost(path, 'PATCH')).toBe(false)
+    }
+    for (const path of [`/api/v1/housing/${id}`, `/api/v1/housing/${id}/photos/extra`, `/api/v1/services/${id}`, `/api/v1/requests/${id}/offers`, '/api/v1/users/me', '/api/v1/users/me/profile', '/api/v1/users/other/avatar']) {
+      expect(tryPost(path)).toBe(false)
+    }
   })
 })

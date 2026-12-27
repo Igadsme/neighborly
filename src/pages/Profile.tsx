@@ -34,6 +34,9 @@ function ratingBreakdown(reviews: ProfileReview[]) {
   }))
 }
 
+/** Listings on a profile load this many at a time. */
+const PROFILE_PAGE = 24
+
 export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) {
   // Nobody can message, report or block themselves.
   const own = !userId || userId === viewerId
@@ -49,6 +52,11 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
   const [reviews, setReviews] = useState<ProfileReview[]>([])
   const [activeListings, setActiveListings] = useState<ApiListing[]>([])
   const [soldListings, setSoldListings] = useState<ApiListing[]>([])
+  // The real counts from the server; the grids load a page at a time.
+  const [activeTotal, setActiveTotal] = useState(0)
+  const [soldTotal, setSoldTotal] = useState(0)
+  const [loadingMore, setLoadingMore] = useState<'listings' | 'sold' | null>(null)
+  const [sellerId, setSellerId] = useState<string | null>(null)
 
   const messageProfile = async () => {
     if (!userId) return
@@ -102,14 +110,17 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
       const [nextProfile, nextReviews, published, sold] = await Promise.all([
         api.users.profile(id),
         api.users.reviews(id),
-        api.listings.list({ sellerId: id, limit: 24 }),
-        api.listings.list({ sellerId: id, status: 'SOLD', limit: 24 }),
+        api.listings.list({ sellerId: id, limit: PROFILE_PAGE }),
+        api.listings.list({ sellerId: id, status: 'SOLD', limit: PROFILE_PAGE }),
       ])
       if (!active) return
       setProfile(nextProfile)
       setReviews(nextReviews)
       setActiveListings(published.items ?? [])
       setSoldListings(sold.items ?? [])
+      setSellerId(id)
+      setActiveTotal(published.total ?? published.items?.length ?? 0)
+      setSoldTotal(sold.total ?? sold.items?.length ?? 0)
     }
     load()
       .catch((cause) => {
@@ -132,6 +143,46 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
   const area = profile?.neighborhood || profile?.city || HOME_CITY
   const desktopPlace = profile ? [profile.neighborhood, profile.city].filter(Boolean).join(', ') || HOME_CITY : ''
 
+
+  const loadMoreListings = async (tab: 'listings' | 'sold') => {
+    if (!sellerId || loadingMore) return
+    setLoadingMore(tab)
+    try {
+      const current = tab === 'listings' ? activeListings : soldListings
+      const page = await api.listings.list({
+        sellerId,
+        ...(tab === 'sold' ? { status: 'SOLD' as const } : {}),
+        limit: PROFILE_PAGE,
+        offset: current.length,
+      })
+      const add = (rows: ApiListing[]) => [...rows, ...(page.items ?? []).filter(row => !rows.some(existing => existing.id === row.id))]
+      if (tab === 'listings') {
+        setActiveListings(add)
+        setActiveTotal(page.total)
+      } else {
+        setSoldListings(add)
+        setSoldTotal(page.total)
+      }
+    } catch (cause: unknown) {
+      setError(readStatus(cause, 'More listings could not be loaded.'))
+    } finally {
+      setLoadingMore(null)
+    }
+  }
+
+  const moreListings = (tab: 'listings' | 'sold') => {
+    const shown = tab === 'listings' ? activeListings.length : soldListings.length
+    const total = tab === 'listings' ? activeTotal : soldTotal
+    if (shown === 0 || shown >= total) return null
+    return (
+      <div className="mt-6 flex flex-col items-center gap-2">
+        <p className="text-xs text-[#5C6E8A]">Showing {shown} of {total}</p>
+        <Button variant="outline" size="sm" disabled={loadingMore !== null} onClick={() => void loadMoreListings(tab)}>
+          {loadingMore === tab ? 'Loading…' : 'Show more'}
+        </Button>
+      </div>
+    )
+  }
   return (
     <div className="min-h-screen bg-[#FAFAF7] pb-24 md:pb-0">
 
@@ -242,9 +293,9 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
         {/* Tabs */}
         <div className="flex gap-1 overflow-x-auto scrollbar-hide bg-[#F5F4EF] p-1 rounded-xl mb-6">
           {[
-            { id: 'listings', label: `Active Listings (${activeListings.length})` },
+            { id: 'listings', label: `Active Listings (${activeTotal})` },
             { id: 'reviews', label: `Reviews (${profile.reviewCount})` },
-            { id: 'sold', label: `Sold (${soldListings.length})` },
+            { id: 'sold', label: `Sold (${soldTotal})` },
             ...(own ? [{ id: 'following', label: `Following (${stillFollowed.length})` }] : []),
           ].map(tab => (
             <button
@@ -269,6 +320,7 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
             </div>
           )
         )}
+        {activeTab === 'listings' && moreListings('listings')}
 
         {/* Reviews tab */}
         {activeTab === 'reviews' && (
@@ -351,6 +403,7 @@ export default function Profile({ onNavigate, userId, viewerId }: ProfileProps) 
             </div>
           )
         )}
+        {activeTab === 'sold' && moreListings('sold')}
 
         {/* Following tab */}
         {activeTab === 'following' && (

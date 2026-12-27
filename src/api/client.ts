@@ -93,6 +93,8 @@ import type {
   ReviewInput,
   ServiceQuery,
   ServiceQuoteInput,
+  ApiSearchPage,
+  SearchQueryParams,
 } from "./types"
 import { API_URL } from "./base-url"
 import { accessToken, clearSession, hasSession, needsRenewal, storeSession } from "./session"
@@ -358,6 +360,38 @@ function queryString(query: object) {
   return text ? `?${text}` : ""
 }
 
+/** What staff see of a reported thing, read when the queue loads. */
+/** A photo on a home, as the API returns it. */
+export interface PostPhoto {
+  id: string
+  objectKey: string
+  sortOrder: number
+  url: string | null
+}
+
+export interface ReportPreview {
+  /** The page that shows it, named as site-wide search names it. */
+  kind: string | null
+  title: string | null
+  excerpt: string | null
+  ownerId: string | null
+  ownerName: string | null
+  hidden: boolean
+  status?: string
+}
+
+export type ReportTargetType =
+  | "LISTING"
+  | "USER"
+  | "MESSAGE"
+  | "COMMUNITY_POST"
+  | "HOUSING"
+  | "JOB"
+  | "SERVICE"
+  | "COMMUNITY_EVENT"
+  | "LOST_FOUND"
+  | "GIVEAWAY"
+
 export interface StaffReport {
   id: string
   targetType: string
@@ -373,6 +407,7 @@ export interface StaffReport {
       firstName?: string | null
     } | null
   } | null
+  preview?: ReportPreview | null
 }
 
 export const api = {
@@ -483,6 +518,9 @@ export const api = {
     unfollow: (id: string) =>
       request<{ following: boolean }>(`/users/${id}/follow`, { method: "DELETE" }),
     accountStatus: () => request<AccountStatus>("/users/me/status"),
+    setAvatar: (file: File, onProgress?: (fraction: number) => void) =>
+      uploadWithProgress<{ avatarUrl: string }>("/users/me/avatar", file, onProgress),
+    removeAvatar: () => request<{ avatarUrl: null }>("/users/me/avatar", { method: "DELETE" }),
     updateProfile: (input: AccountProfileInput) =>
       request<CurrentUser>("/users/me/profile", {
         method: "PATCH",
@@ -521,7 +559,7 @@ export const api = {
   },
   safety: {
     report: (input: {
-      targetType: "LISTING" | "USER" | "MESSAGE" | "COMMUNITY_POST"
+      targetType: ReportTargetType
       targetId: string
       reason: "SPAM" | "SCAM" | "HARASSMENT" | "INAPPROPRIATE" | "OTHER"
       details?: string
@@ -544,7 +582,7 @@ export const api = {
   moderation: {
     reports: (status?: "OPEN" | "RESOLVED" | "DISMISSED") =>
       request<StaffReport[]>(`/moderation/reports${status ? `?status=${status}` : ""}`),
-    report: (id: string) => request<StaffReport & { preview?: unknown }>(`/moderation/reports/${id}`),
+    report: (id: string) => request<StaffReport>(`/moderation/reports/${id}`),
     act: (
       id: string,
       input: {
@@ -1026,6 +1064,11 @@ export const api = {
     markSavedSearchAlertRead: (id: string) =>
       request<unknown>(`/notifications/saved-search-alerts/${id}/read`, { method: "PATCH" }),
   },
+  /** One search across every kind of post: items, homes, jobs, services and more. */
+  search: (query: SearchQueryParams) =>
+    request<ApiSearchPage>(
+      `/search${queryString({ q: query.q, kinds: query.kinds?.join(","), limit: query.limit, offset: query.offset })}`
+    ),
   categories: {
     list: () =>
       request<
@@ -1033,6 +1076,10 @@ export const api = {
       >("/categories"),
   },
   requests: {
+    setPhoto: (id: string, file: File, onProgress?: (fraction: number) => void) =>
+      uploadWithProgress<{ imageKey: string; image: string }>(`/requests/${id}/photo`, file, onProgress),
+    removePhoto: (id: string) =>
+      request<{ imageKey: null; image: null }>(`/requests/${id}/photo`, { method: "DELETE" }),
     /** Server-side filtering, sorting, and pagination. */
     list: (query: RequestQuery = {}) => {
       const params = new URLSearchParams()
@@ -1192,6 +1239,10 @@ export const api = {
       }),
   },
   housing: {
+    addPhoto: (id: string, file: File, onProgress?: (fraction: number) => void) =>
+      uploadWithProgress<PostPhoto[]>(`/housing/${id}/photos`, file, onProgress),
+    removePhoto: (id: string, imageId: string) =>
+      request<PostPhoto[]>(`/housing/${id}/photos/${imageId}`, { method: "DELETE" }),
     list: (query: HousingQuery = {}) =>
       request<ApiHousing[]>(`/housing${queryString(query)}`),
     create: (input: HousingCreateInput) =>
@@ -1225,8 +1276,12 @@ export const api = {
     remove: (id: string) => request<unknown>(`/jobs/${id}`, { method: "DELETE" }),
   },
   services: {
+    setPhoto: (id: string, file: File, onProgress?: (fraction: number) => void) =>
+      uploadWithProgress<{ image: string | null }>(`/services/${id}/photo`, file, onProgress),
+    removePhoto: (id: string) => request<{ image: null }>(`/services/${id}/photo`, { method: "DELETE" }),
     list: (query: ServiceQuery = {}) =>
       request<ApiServiceListing[]>(`/services${queryString(query)}`),
+    categoryCounts: () => request<Record<string, number>>("/services/category-counts"),
     create: (input: ServiceCreateInput) =>
       request<ApiServiceListing>("/services", { method: "POST", body: JSON.stringify(input) }),
     get: (id: string) => request<ApiServiceListing>(`/services/${id}`),
@@ -1281,7 +1336,8 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ emoji }),
       }),
-    events: () => request<ApiCommunityEvent[]>("/community/events"),
+    events: (page: { limit?: number; offset?: number } = {}) =>
+      request<ApiCommunityEvent[]>(`/community/events${queryString(page)}`),
     createEvent: (input: CommunityEventInput) =>
       request<ApiCommunityEvent>("/community/events", {
         method: "POST",
@@ -1298,7 +1354,8 @@ export const api = {
         `/community/events/${id}/rsvp`,
         { method: "POST" },
       ),
-    lostFound: () => request<ApiLostFound[]>("/community/lost-found"),
+    lostFound: (page: { limit?: number; offset?: number } = {}) =>
+      request<ApiLostFound[]>(`/community/lost-found${queryString(page)}`),
     createLostFound: (input: LostFoundInput) =>
       request<ApiLostFound>("/community/lost-found", {
         method: "POST",
@@ -1307,7 +1364,8 @@ export const api = {
     updateLostFound: (id: string, input: Partial<LostFoundInput>) =>
       request<ApiLostFound>(`/community/lost-found/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     removeLostFound: (id: string) => request<unknown>(`/community/lost-found/${id}`, { method: "DELETE" }),
-    giveaways: () => request<ApiGiveaway[]>("/community/giveaways"),
+    giveaways: (page: { limit?: number; offset?: number } = {}) =>
+      request<ApiGiveaway[]>(`/community/giveaways${queryString(page)}`),
     myGiveaways: () => request<ApiMyGiveaway[]>("/community/giveaways/mine"),
     myClaims: () => request<ApiClaimedGiveaway[]>("/community/giveaways/claimed"),
     createGiveaway: (input: GiveawayInput) =>

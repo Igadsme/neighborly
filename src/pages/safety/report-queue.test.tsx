@@ -74,6 +74,50 @@ describe("report queue", () => {
     expect(await screen.findByText("This action does not apply to that report")).toBeTruthy()
   })
 
+  it("shows what was reported, opens it, and dismisses without changing it", async () => {
+    const calls: Array<{ url: string; method?: string; body?: string }> = []
+    const housing = {
+      ...report,
+      id: "report-3",
+      targetType: "HOUSING",
+      targetId: "home-1",
+      reason: "SCAM",
+      details: "Wants a wire transfer.",
+      preview: {
+        kind: "housing",
+        title: "Sunny one bedroom",
+        excerpt: "Cash only, wire the deposit first.",
+        ownerId: "owner-1",
+        ownerName: "Bo K",
+        hidden: false,
+      },
+    }
+    route((url, init) => {
+      calls.push({ url, method: init?.method, body: typeof init?.body === "string" ? init.body : undefined })
+      if (init?.method === "POST") return json({ ...housing, status: "DISMISSED" })
+      return json([housing])
+    })
+    const onNavigate = vi.fn()
+    render(<ReportQueue onNavigate={onNavigate} />)
+    expect(await screen.findByText("Home reported as a scam")).toBeTruthy()
+    expect(screen.getByText("Sunny one bedroom")).toBeTruthy()
+    expect(screen.getByText("Cash only, wire the deposit first.")).toBeTruthy()
+    expect(screen.getByText(/Posted by Bo K/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Open it" }))
+    expect(onNavigate).toHaveBeenCalledWith("housing", "open=home-1")
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    await waitFor(() =>
+      expect(calls.some((call) => call.method === "POST" && call.body?.includes('"kind":"DISMISS"'))).toBe(true),
+    )
+    expect(await screen.findByText("Report dismissed. Nothing was changed.")).toBeTruthy()
+  })
+
+  it("says when the reported content is already gone", async () => {
+    route(() => json([{ ...report, preview: null }]))
+    render(<ReportQueue />)
+    expect(await screen.findByText("The reported content no longer exists.")).toBeTruthy()
+  })
+
   it("lists dismissed reports on the Resolved tab", async () => {
     const calls: string[] = []
     const dismissed = {

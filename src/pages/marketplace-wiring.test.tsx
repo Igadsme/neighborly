@@ -118,14 +118,16 @@ describe("Create listing", () => {
     expect(bodies[0]).toContain('"priceCents":0')
   })
 
-  it("sends homes, jobs and events to their own screens", async () => {
+  it("sends homes, jobs, events and lost and found posts to their own forms", async () => {
     route((url) => json(url.includes("/categories") ? [{ id: categoryId, name: "Furniture", slug: "furniture" }] : {}))
     const navigate = vi.fn()
     render(<CreateListing onNavigate={navigate} />)
     for (const [name, page, id] of [
       [/Housing/, "create-marketplace", "housing"],
       [/Job or Gig/, "create-marketplace", "jobs"],
-      [/Event/, "community", undefined],
+      // Each opens its own form there, not just the feed.
+      [/Event/, "community", "tab=events&new=event"],
+      [/Lost & Found/, "community", "tab=lost_found&new=lost_found"],
     ] as const) {
       fireEvent.click(screen.getByRole("button", { name }))
       fireEvent.click(screen.getByRole("button", { name: "Continue →" }))

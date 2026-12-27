@@ -1,11 +1,13 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { activeAccountWhere } from '../common/active-account'
-import { assertGeoQuery, ilikeContains, milesFrom, orderByIds, pageWithinRadius, type GeoQuery } from '../common/geo-search'
+import { assertGeoQuery, milesFrom, orderByIds, pageWithinRadius, type GeoQuery } from '../common/geo-search'
 import { publicRating, ratingsForOwners, type PublicRating } from '../common/public-rating'
 import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
+import { searchTerms, textMatchSql, textRankSql } from '../common/text-search'
+import { uploadedPhotoUrl } from '../photos/photo-url'
 import { PrismaService } from '../prisma/prisma.service'
 import { CreateHousingDto, ListHousingQuery, UpdateHousingDto } from './dto'
 
@@ -42,11 +44,13 @@ function withDistance<T extends { latitude: unknown; longitude: unknown }>(row: 
   return { ...rest, distanceMiles: milesFrom(viewer, { latitude, longitude }) }
 }
 
-function presentHousing<T extends { propertyType: string }>(row: T) {
+function presentHousing<T extends { propertyType: string; images?: Array<{ objectKey: string }> }>(row: T) {
   const { propertyType, ...rest } = row
   const publicRow = rest as T & { verified?: boolean }
   delete publicRow.verified
-  return { ...publicRow, type: propertyType }
+  // An uploaded photo gets the path it is served at. A stock photo id has none.
+  const images = row.images?.map(image => ({ ...image, url: uploadedPhotoUrl(image.objectKey) }))
+  return { ...publicRow, ...(images ? { images } : {}), type: propertyType }
 }
 
 @Injectable()
@@ -55,8 +59,18 @@ export class HousingService {
 
   async list(query: ListHousingQuery) {
     const origin = assertGeoQuery(query)
-    if (origin) {
-      const page = await pageWithinRadius(this.prisma, 'HousingListing', origin, housingRadiusExtra(query), query.limit, query.offset)
+    // A text search goes through SQL so words match in any order, in the
+    // singular, or with a small typo (common/text-search.ts).
+    if (origin || searchTerms(query.query).length > 0) {
+      const page = await pageWithinRadius(
+        this.prisma,
+        'HousingListing',
+        origin,
+        housingRadiusExtra(query),
+        query.limit,
+        query.offset,
+        housingOrder(query, Boolean(origin))
+      )
       if (page.ids.length === 0) return []
       const rows = await this.prisma.housingListing.findMany({
         where: { id: { in: page.ids } },
@@ -64,7 +78,6 @@ export class HousingService {
       })
       return this.withRatings(orderByIds(rows, page.ids).map(row => presentHousing(withDistance(row, query))))
     }
-    const search = query.query?.trim()
     const rows = await this.prisma.housingListing.findMany({
       where: {
         status: 'PUBLISHED',
@@ -86,15 +99,6 @@ export class HousingService {
                   { utilities: { startsWith: 'Resident', mode: 'insensitive' } }
                 ]
               }
-            }
-          : {}),
-        ...(search
-          ? {
-              OR: [
-                { title: { contains: search, mode: 'insensitive' } },
-                { description: { contains: search, mode: 'insensitive' } },
-                { neighborhood: { contains: search, mode: 'insensitive' } }
-              ]
             }
           : {})
       },
@@ -245,13 +249,17 @@ function housingRadiusExtra(query: ListHousingQuery): Prisma.Sql {
   if (query.utilitiesIncluded) {
     parts.push(Prisma.sql`row.utilities IS NOT NULL AND row.utilities <> 'N/A' AND row.utilities <> '' AND row.utilities NOT ILIKE 'Resident%'`)
   }
-  const search = query.query?.trim()
-  if (search) {
-    parts.push(Prisma.sql`(
-      ${ilikeContains('row.title', search)}
-      OR ${ilikeContains('row.description', search)}
-      OR ${ilikeContains('row.neighborhood', search)}
-    )`)
-  }
+  const match = textMatchSql(['row.title', 'row.description', 'row.neighborhood', 'row.city', 'row."propertyType"'], query.query)
+  if (match) parts.push(match)
   return Prisma.join(parts, ' AND ')
+}
+
+/** The chosen sort, then the best text match, then distance or newest. */
+function housingOrder(query: ListHousingQuery, hasOrigin: boolean): Prisma.Sql | undefined {
+  if (query.sort === 'price_asc') return Prisma.sql`row."priceCents" ASC`
+  if (query.sort === 'price_desc') return Prisma.sql`row."priceCents" DESC`
+  if (query.sort === 'beds') return Prisma.sql`row.beds DESC`
+  if (searchTerms(query.query).length === 0) return hasOrigin ? undefined : Prisma.sql`row."createdAt" DESC`
+  const rank = textRankSql(['row.title'], ['row.description', 'row.neighborhood', 'row.city', 'row."propertyType"'], query.query)
+  return hasOrigin ? Prisma.sql`${rank} DESC, distance_miles ASC` : Prisma.sql`${rank} DESC, row."createdAt" DESC`
 }

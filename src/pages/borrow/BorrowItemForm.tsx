@@ -9,6 +9,8 @@ import {
   ScreenTitle,
   secondaryButton
 } from "../../components/account-ui"
+import PhotoPicker, { uploadEach } from "../../components/PhotoPicker"
+import { borrowPhotoSrc } from "../../lib/view"
 
 interface BorrowItemFormProps {
   categories: Array<{ id: string; name: string }>
@@ -41,6 +43,10 @@ export default function BorrowItemForm({
   const [neighborhood, setNeighborhood] = useState(existing?.neighborhood ?? "")
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [photos, setPhotos] = useState<File[]>([])
+  const [savedPhotos, setSavedPhotos] = useState(existing?.images ?? [])
+  // An item that saved while a photo did not upload, kept so the person can go on.
+  const [savedWithoutPhoto, setSavedWithoutPhoto] = useState<{ item: BorrowableItem; note: string } | null>(null)
 
   useEffect(() => {
     setCategoryId(existing?.categoryId ?? categories[0]?.id ?? "")
@@ -88,7 +94,17 @@ export default function BorrowItemForm({
       const saved = existing
         ? await api.borrow.updateItem(existing.id, payload)
         : await api.borrow.createItem({ ...payload, ...(publish ? { publish: true } : {}) })
-      onDone(saved)
+      // A borrowable item is a listing, so its photos are listing photos.
+      const removed = (existing?.images ?? []).filter(image => !savedPhotos.some(kept => kept.id === image.id))
+      let note: string | null = null
+      for (const image of removed) {
+        await api.listings.removeImage(saved.id, image.id).catch(cause => {
+          note = `Your item was saved, but a photo was not removed. ${readStatus(cause, "Try again.")}`
+        })
+      }
+      note = (await uploadEach(photos, file => api.listings.uploadImage(saved.id, file))) ?? note
+      if (note) setSavedWithoutPhoto({ item: saved, note })
+      else onDone(saved)
     } catch (cause) {
       setError(readStatus(cause, "That item could not be saved."))
     } finally {
@@ -222,7 +238,25 @@ export default function BorrowItemForm({
           />
         </Field>
 
+        <PhotoPicker
+          label="Photos of the item (optional)"
+          hint="Borrowers like to see it first. JPEG, PNG or WebP, up to 5 MB each."
+          max={8}
+          files={photos}
+          onChange={setPhotos}
+          saved={savedPhotos.map(image => ({ id: image.id, src: borrowPhotoSrc(image.objectKey) }))}
+          onRemoveSaved={id => setSavedPhotos(current => current.filter(image => image.id !== id))}
+        />
+
         {error && <Alert tone="error">{error}</Alert>}
+        {savedWithoutPhoto && (
+          <div className="space-y-2">
+            <Alert tone="error">{savedWithoutPhoto.note}</Alert>
+            <button type="button" className={secondaryButton()} onClick={() => onDone(savedWithoutPhoto.item)}>
+              Continue without it
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-col gap-2 sm:flex-row">
           {/* Both actions are disabled while saving, so a double submit

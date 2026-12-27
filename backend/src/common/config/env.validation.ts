@@ -100,6 +100,7 @@ export const envValidationSchema = Joi.object({
   RATE_LIMIT_MESSAGING: rateLimit,
   RATE_LIMIT_LISTINGS: rateLimit,
   RATE_LIMIT_LISTING_IMAGES: rateLimit,
+  RATE_LIMIT_POST_PHOTOS: rateLimit,
   RATE_LIMIT_OFFERS: rateLimit,
   RATE_LIMIT_REQUESTS: rateLimit,
   RATE_LIMIT_REVIEWS: rateLimit,

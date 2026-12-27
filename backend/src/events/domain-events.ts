@@ -72,7 +72,9 @@ export const DOMAIN_EVENTS = {
   communityPostReacted: 'community_post.reacted',
   communityEventRsvped: 'community_event.rsvped',
   communityEventChanged: 'community_event.changed',
-  communityEventCancelled: 'community_event.cancelled'
+  communityEventCancelled: 'community_event.cancelled',
+  // Milestone 24: an owner is told when staff take their post down.
+  moderationContentHidden: 'moderation.content_hidden'
 } as const
 
 export type DomainEventType = (typeof DOMAIN_EVENTS)[keyof typeof DOMAIN_EVENTS]

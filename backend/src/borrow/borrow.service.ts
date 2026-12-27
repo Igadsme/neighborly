@@ -15,7 +15,8 @@ import {
   Prisma
 } from '@prisma/client'
 import { activeAccountWhere } from '../common/active-account'
-import { assertGeoQuery, ilikeContains, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { assertGeoQuery, orderByIds, pageWithinRadius } from '../common/geo-search'
+import { rankedOrder, searchTerms, textMatchSql } from '../common/text-search'
 import { assertNotBlocked } from '../common/blocks'
 import { audit } from '../common/logger'
 import { locationForEdit, locationForPost } from '../common/neighborhoods'
@@ -80,6 +81,8 @@ const itemSelect = {
   updatedAt: true,
   deletedAt: true,
   category: true,
+  // A borrowable item is a listing, so it shows the listing's photos.
+  images: { orderBy: { sortOrder: 'asc' }, select: { id: true, objectKey: true, sortOrder: true } },
   seller: { select: publicUserSelect }
 } satisfies Prisma.ListingSelect
 
@@ -205,8 +208,10 @@ export class BorrowService {
     const origin = assertGeoQuery(query)
     const limit = clamp(query.limit)
     const offset = query.offset ?? 0
-    if (origin) {
-      const page = await pageWithinRadius(this.prisma, 'Listing', origin, borrowRadiusExtra(query), limit, offset)
+    if (origin || searchTerms(query.query).length > 0) {
+      // A text search goes through SQL so it can match words in any order,
+      // plurals and small typos (see common/text-search).
+      const page = await pageWithinRadius(this.prisma, 'Listing', origin, borrowRadiusExtra(query), limit, offset, borrowOrder(query, Boolean(origin)))
       if (page.ids.length === 0) return { items: [], total: page.total, limit, offset }
       const rows = await this.prisma.listing.findMany({
         where: { id: { in: page.ids } },
@@ -219,7 +224,6 @@ export class BorrowService {
         offset
       }
     }
-    const search = query.query?.trim()
     const where: Prisma.ListingWhereInput = {
       borrowable: true,
       deletedAt: null,
@@ -238,15 +242,6 @@ export class BorrowService {
                 endsAt: { gt: new Date() }
               }
             }
-          }
-        : {}),
-      ...(search
-        ? {
-            OR: [
-              { title: { contains: search, mode: 'insensitive' } },
-              { description: { contains: search, mode: 'insensitive' } },
-              { usageInstructions: { contains: search, mode: 'insensitive' } }
-            ]
           }
         : {})
     }
@@ -1920,15 +1915,18 @@ function borrowRadiusExtra(query: ListBorrowItemsQuery): Prisma.Sql {
         AND w."endsAt" > NOW()
     )`)
   }
-  const search = query.query?.trim()
-  if (search) {
-    parts.push(Prisma.sql`(
-      ${ilikeContains('row.title', search)}
-      OR ${ilikeContains('row.description', search)}
-      OR ${ilikeContains('row."usageInstructions"', search)}
-    )`)
-  }
+  const match = textMatchSql([...BORROW_PRIMARY, ...BORROW_SECONDARY], query.query)
+  if (match) parts.push(match)
   return Prisma.join(parts, ' AND ')
+}
+
+const BORROW_PRIMARY = ['row.title']
+const BORROW_SECONDARY = ['row.description', 'row."usageInstructions"']
+
+function borrowOrder(query: ListBorrowItemsQuery, hasOrigin: boolean): Prisma.Sql | undefined {
+  if (query.sort === 'oldest') return Prisma.sql`row."createdAt" ASC, row.id ASC`
+  if (query.sort === 'title') return Prisma.sql`row.title ASC, row.id ASC`
+  return rankedOrder(BORROW_PRIMARY, BORROW_SECONDARY, query.query, hasOrigin)
 }
 
 function round1(value: number) {

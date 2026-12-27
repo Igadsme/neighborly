@@ -7,12 +7,13 @@ import {
 } from '@nestjs/common'
 import { ListingStatus, Prisma } from '@prisma/client'
 import { activeAccountWhere } from '../common/active-account'
-import { assertGeoQuery, distanceMiles, ilikeContains, milesFrom, orderByIds, pageWithinRadius, round1, toNumber } from '../common/geo-search'
+import { assertGeoQuery, distanceMiles, milesFrom, orderByIds, pageWithinRadius, round1, toNumber } from '../common/geo-search'
 import { assertNotHiddenByStaff } from '../common/moderation-hold'
 import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { membersRatedAtLeast, publicRating, ratingsForOwners } from '../common/public-rating'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeOptional, sanitizeText } from '../common/text'
+import { searchTerms, textMatchSql, textRankSql } from '../common/text-search'
 import { DOMAIN_EVENTS } from '../events/domain-events'
 import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
@@ -117,30 +118,33 @@ export class ListingsService {
     const offset = query.offset ?? 0
     const ratedSellers =
       query.minSellerRating === undefined ? undefined : await membersRatedAtLeast(this.prisma, query.minSellerRating)
-    if (origin) {
-      const page = await pageWithinRadius(this.prisma, 'Listing', origin, this.radiusExtra(query, ratedSellers), limit, offset, radiusOrder(query.sort))
+    const search = query.query?.trim()
+    if (origin || searchTerms(search).length > 0) {
+      // A text search goes through SQL so every word can match in any order,
+      // in the singular, or with a small typo. See common/text-search.ts.
+      const page = await pageWithinRadius(
+        this.prisma,
+        'Listing',
+        origin,
+        this.radiusExtra(query, ratedSellers),
+        limit,
+        offset,
+        listingOrder(query.sort, Boolean(origin), search)
+      )
       if (page.ids.length === 0) return { items: [], total: page.total, limit, offset }
       const rows = await this.prisma.listing.findMany({
         where: { id: { in: page.ids } },
         select: { ...listingWithImages.select, latitude: true, longitude: true }
       })
       const items = await this.present(
-        orderByIds(rows, page.ids).map(listing => this.withDistance(listing, query, page.distances.get(listing.id) ?? null))
+        orderByIds(rows, page.ids).map(listing =>
+          this.withDistance(listing, query, page.distances.has(listing.id) ? page.distances.get(listing.id) : undefined)
+        )
       )
       return { items, total: page.total, limit, offset }
     }
 
     const where = this.publicWhere(query, ratedSellers)
-    const search = query.query?.trim()
-    if (query.sort === 'relevance' && search) {
-      const page = await this.relevancePage(where, search, limit, offset)
-      return {
-        items: await this.present(page.items.map(listing => this.withDistance(listing, query))),
-        total: page.total,
-        limit,
-        offset
-      }
-    }
     const [items, total] = await Promise.all([
       this.prisma.listing.findMany({
         where,
@@ -557,7 +561,7 @@ export class ListingsService {
   // -------------------------------------------------------------------- helpers
 
   private publicWhere(query: ListListingsQuery, ratedSellers?: string[]): Prisma.ListingWhereInput {
-    const search = query.query?.trim()
+    // A text search never reaches here: list() sends it through radiusExtra.
     const where: Prisma.ListingWhereInput = {
       // A draft is never public regardless of the requested status.
       // A suspended seller's rows stay published in the database and
@@ -572,15 +576,6 @@ export class ListingsService {
       ...(query.deliveryAvailable !== undefined ? { deliveryAvailable: query.deliveryAvailable } : {}),
       ...(query.city ? { city: { equals: query.city, mode: 'insensitive' } } : {}),
       ...(query.neighborhood ? { neighborhood: { equals: query.neighborhood, mode: 'insensitive' } } : {}),
-      ...(search
-        ? {
-            OR: [
-              { title: { contains: search, mode: 'insensitive' } },
-              { description: { contains: search, mode: 'insensitive' } },
-              { neighborhood: { contains: search, mode: 'insensitive' } }
-            ]
-          }
-        : {}),
       ...this.priceWhere(query)
     }
     return where
@@ -610,14 +605,8 @@ export class ListingsService {
     if (query.neighborhood) parts.push(Prisma.sql`LOWER(row.neighborhood) = LOWER(${query.neighborhood})`)
     if (query.minPriceCents !== undefined) parts.push(Prisma.sql`row."priceCents" IS NOT NULL AND row."priceCents" >= ${query.minPriceCents}`)
     if (query.maxPriceCents !== undefined) parts.push(Prisma.sql`row."priceCents" IS NOT NULL AND row."priceCents" <= ${query.maxPriceCents}`)
-    const search = query.query?.trim()
-    if (search) {
-      parts.push(Prisma.sql`(
-        ${ilikeContains('row.title', search)}
-        OR ${ilikeContains('row.description', search)}
-        OR ${ilikeContains('row.neighborhood', search)}
-      )`)
-    }
+    const match = textMatchSql(LISTING_SEARCH_COLUMNS, query.query)
+    if (match) parts.push(match)
     return Prisma.join(parts, ' AND ')
   }
 
@@ -649,51 +638,12 @@ export class ListingsService {
       case 'price_desc':
         return [{ priceCents: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }] as Prisma.ListingOrderByWithRelationInput[]
       case 'relevance':
-        // With a search term, list() ranks through relevancePage instead.
+        // With a search term, list() ranks in SQL instead (listingOrder).
         // Without one, relevance has nothing to rank, so newest comes first.
         return [{ createdAt: 'desc' }, { id: 'desc' }]
       default:
         return [{ createdAt: 'desc' }, { id: 'desc' }]
     }
-  }
-
-  /**
-   * "Most relevant" puts listings whose title matches the search ahead of
-   * listings that match only in the description or neighborhood, newest first
-   * within each group. Two queries page across the groups so offset paging
-   * stays exact.
-   *
-   * This replaced an orderBy that asked Prisma for `nulls: 'last'` on the
-   * title and description columns. Both are required, Prisma rejects that
-   * option on a required column, and every text search with the default sort
-   * answered 500.
-   */
-  private async relevancePage(where: Prisma.ListingWhereInput, search: string, limit: number, offset: number) {
-    const titleMatch: Prisma.ListingWhereInput = { title: { contains: search, mode: 'insensitive' } }
-    const titleWhere: Prisma.ListingWhereInput = { AND: [where, titleMatch] }
-    const otherWhere: Prisma.ListingWhereInput = { AND: [where, { NOT: titleMatch }] }
-    const order: Prisma.ListingOrderByWithRelationInput[] = [{ createdAt: 'desc' }, { id: 'desc' }]
-    const select = { ...listingWithImages.select, latitude: true, longitude: true }
-    const [titleTotal, otherTotal] = await Promise.all([
-      this.prisma.listing.count({ where: titleWhere }),
-      this.prisma.listing.count({ where: otherWhere })
-    ])
-    const first =
-      offset < titleTotal
-        ? await this.prisma.listing.findMany({ where: titleWhere, select, orderBy: order, take: limit, skip: offset })
-        : []
-    const remaining = limit - first.length
-    const rest =
-      remaining > 0
-        ? await this.prisma.listing.findMany({
-            where: otherWhere,
-            select,
-            orderBy: order,
-            take: remaining,
-            skip: Math.max(0, offset - titleTotal)
-          })
-        : []
-    return { items: [...first, ...rest], total: titleTotal + otherTotal }
   }
 
   /**
@@ -847,8 +797,15 @@ function assertNotReserved(listing: { status: ListingStatus }) {
   }
 }
 
-/** Search results inside a radius are nearest first unless another order is asked for. */
-function radiusOrder(sort: ListListingsQuery['sort']): Prisma.Sql | undefined {
+const LISTING_SEARCH_COLUMNS = ['row.title', 'row.description', 'row.neighborhood']
+
+/**
+ * Order for the SQL path. Inside a radius results are nearest first unless
+ * another order is asked for. "Most relevant" with a search ranks title
+ * matches first (nearest, then newest, among equals). With no radius and no
+ * other order, newest comes first.
+ */
+function listingOrder(sort: ListListingsQuery['sort'], hasOrigin: boolean, search?: string): Prisma.Sql | undefined {
   switch (sort) {
     case 'newest':
       return Prisma.sql`row."createdAt" DESC`
@@ -858,8 +815,12 @@ function radiusOrder(sort: ListListingsQuery['sort']): Prisma.Sql | undefined {
       return Prisma.sql`row."priceCents" ASC NULLS LAST`
     case 'price_desc':
       return Prisma.sql`row."priceCents" DESC NULLS LAST`
-    default:
-      return undefined
+    default: {
+      const ranked = sort === 'relevance' && searchTerms(search).length > 0
+      if (!ranked) return hasOrigin ? undefined : Prisma.sql`row."createdAt" DESC`
+      const rank = textRankSql(['row.title'], ['row.description', 'row.neighborhood'], search)
+      return hasOrigin ? Prisma.sql`${rank} DESC, distance_miles ASC` : Prisma.sql`${rank} DESC, row."createdAt" DESC`
+    }
   }
 }
 

@@ -25,6 +25,10 @@ export async function bootRealApi(): Promise<{ app: INestApplication; baseUrl: s
     exists: async () => true,
     putListingImage: async () => stored,
     putEvidence: async () => stored,
+    putPostPhoto: async (kind: string, ownerId: string) => ({
+      ...stored,
+      objectKey: `${kind}/${ownerId}/00000000-0000-4000-8000-000000000000.png`
+    }),
     get: async () => ({ body: TEST_PNG, contentType: 'image/png' }),
     remove: async () => undefined,
     removeMany: async () => undefined

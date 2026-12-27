@@ -8,6 +8,8 @@ import type { ApiHousing } from '../api/types'
 import { useHomeCenter } from '../lib/home-center'
 import { distanceLabel, mediaSrc } from '../lib/view'
 import { housingCard, type HousingCard } from '../lib/verticals'
+import { ShowMore, useLoadMore } from '../lib/load-more'
+import { useReport } from '../components/ReportDialog'
 
 type Page = 'map' | 'messages' | 'profile' | 'create-marketplace'
 
@@ -32,11 +34,9 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
   const [touring, setTouring] = useState<ApiHousing | null>(null)
   const [editing, setEditing] = useState<ApiHousing | null>(null)
   const [searchNonce, setSearchNonce] = useState(0)
-  const [rows, setRows] = useState<ApiHousing[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [actionNote, setActionNote] = useState('')
   const [notice, setNotice] = useState('')
+  const reporting = useReport(setNotice)
   const [messagingId, setMessagingId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -56,15 +56,12 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
     }
   }, [query])
 
-  useEffect(() => {
-    // Waiting for the neighborhood avoids loading the list twice.
-    if (center === undefined) return
-    let active = true
-    setLoading(true)
-    setError('')
-    const max = Number(maxPrice)
-    api.housing
-      .list({
+  // Waiting for the neighborhood avoids loading the list twice. Pages load
+  // on request, so every home can be reached rather than the first 100.
+  const list = useLoadMore<ApiHousing>(
+    async (offset, limit) => {
+      const max = Number(maxPrice)
+      const items = await api.housing.list({
         listingType,
         type: type === 'Any' ? undefined : type,
         minBeds: minBeds > 0 ? minBeds : undefined,
@@ -74,21 +71,17 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
         utilitiesIncluded: utilitiesIncluded || undefined,
         sort: sort as 'newest' | 'price_asc' | 'price_desc' | 'beds',
         ...(center ? { latitude: center.latitude, longitude: center.longitude } : {}),
-        limit: 100,
+        limit,
+        offset,
       })
-      .then((list) => {
-        if (active) setRows(list)
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(readStatus(cause, 'Homes could not be loaded.'))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [listingType, type, minBeds, maxPrice, pets, furnished, utilitiesIncluded, sort, searchNonce, center])
+      return { items }
+    },
+    [listingType, type, minBeds, maxPrice, pets, furnished, utilitiesIncluded, sort, searchNonce, center],
+    { enabled: center !== undefined, errorMessage: 'Homes could not be loaded.' }
+  )
+  const rows = list.items
+  const loading = list.loading
+  const error = list.error
 
   const messageOwner = async (property: HousingCard) => {
     if (!property.ownerId) {
@@ -112,6 +105,7 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
 
   return (
     <div className="min-h-screen bg-[#FAFAF7] pb-24 md:pb-0">
+      {reporting.dialog}
       {/* Housing hero */}
       <div className="relative h-52 md:h-64 overflow-hidden">
         <img
@@ -225,7 +219,7 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
               'Homes could not be loaded.'
             ) : (
               <>
-                <span className="font-bold text-[#1B2A4A]">{rows.length}</span> homes {listingType === 'rent' ? 'for rent' : 'for sale'} in Atlanta
+                <span className="font-bold text-[#1B2A4A]">{rows.length}{list.hasMore ? '+' : ''}</span> homes {listingType === 'rent' ? 'for rent' : 'for sale'} in Atlanta
               </>
             )}
           </p>
@@ -360,6 +354,8 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
           </div>
         )}
 
+        <ShowMore state={list} label="Show more homes" />
+
         {!loading && !error && rows.length === 0 && (
           <div className="py-20 text-center">
             <div className="text-5xl mb-4">🏠</div>
@@ -378,6 +374,11 @@ export default function Housing({ query, viewerId = null, onNavigate }: HousingP
           onTour={() => { setTouring(selected); setSelected(null) }}
           onEdit={() => { setEditing(selected); setSelected(null) }}
           onOwner={() => onNavigate('profile', selected.owner.id)}
+          onReport={() => {
+            setNotice('')
+            reporting.report({ targetType: 'HOUSING', targetId: selected.id }, 'Report this home')
+            setSelected(null)
+          }}
         />
       )}
       {touring && (

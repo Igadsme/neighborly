@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DialogPanel } from '../components/a11y'
 import { Avatar, Badge, Button, Icon, SectionHeader, InlineAlert, LoadState } from '../components/ui'
 import { api, readStatus } from '../api/client'
 import type { ApiCommunityComment, ApiCommunityEvent, ApiCommunityPost, ApiGiveaway, ApiLostFound } from '../api/types'
 import PostEditor, { type EditablePost } from '../components/PostEditor'
-import ReportDialog, { type ReportTarget } from '../components/ReportDialog'
+import ReportDialog, { ReportButton, type ReportTarget } from '../components/ReportDialog'
 import ShareButton from '../components/ShareButton'
 import EventComposer from './community/EventComposer'
 import NeighborhoodSelect, { useNeighborhoodChoice } from '../components/NeighborhoodSelect'
@@ -35,6 +35,10 @@ const reactionEmojis = ['👍', '❤️', '😮'] as const
 
 type Tab = 'feed' | 'events' | 'lost_found' | 'giveaways'
 
+/** Each tab loads this many at a time, with Show more for the rest. */
+const COMMUNITY_PAGE = 24
+const NO_MORE: Record<Tab, boolean> = { feed: false, events: false, lost_found: false, giveaways: false }
+
 /** Names each emoji button, which would otherwise announce only the picture. */
 const reactionNames: Record<(typeof reactionEmojis)[number], string> = { '👍': 'Like', '❤️': 'Love', '😮': 'Wow' }
 
@@ -49,6 +53,8 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
   const link = new URLSearchParams(query ?? '')
   const openId = link.get('open')
   const linkedTab = (['events', 'lost_found', 'giveaways'] as const).find(tab => tab === link.get('tab')) ?? 'feed'
+  // Post Listing sends "new=event" or "new=lost_found" so the form opens at once.
+  const startWith = link.get('new')
   const [activeTab, setActiveTab] = useState<Tab>(linkedTab)
   const [editing, setEditing] = useState<EditablePost | null>(null)
   const [notice, setNotice] = useState('')
@@ -80,25 +86,31 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
   const [comments, setComments] = useState<Record<string, ApiCommunityComment[]>>({})
   const [replyDraft, setReplyDraft] = useState('')
   const [replySending, setReplySending] = useState(false)
-  const [composer, setComposer] = useState<null | 'lost' | 'giveaway'>(null)
+  const [composer, setComposer] = useState<null | 'lost' | 'giveaway'>(
+    startWith === 'lost_found' ? 'lost' : startWith === 'giveaway' ? 'giveaway' : null,
+  )
   const [composerType, setComposerType] = useState<'lost' | 'found'>('lost')
   const [composerItem, setComposerItem] = useState('')
   const [neighborhood, setNeighborhood] = useNeighborhoodChoice()
   const [composerError, setComposerError] = useState('')
   const [composerSending, setComposerSending] = useState(false)
   const [composerSent, setComposerSent] = useState(false)
-  const [eventOpen, setEventOpen] = useState(false)
+  const [eventOpen, setEventOpen] = useState(startWith === 'event')
   const [contactingId, setContactingId] = useState<string | null>(null)
+  const [more, setMore] = useState<Record<Tab, boolean>>(NO_MORE)
+  const [loadingMore, setLoadingMore] = useState<Tab | null>(null)
+  // Rows fetched from each list, not counting a linked post put first.
+  const fetched = useRef<Record<Tab, number>>({ feed: 0, events: 0, lost_found: 0, giveaways: 0 })
 
   useEffect(() => {
     let active = true
     setLoading(true)
     setError('')
     Promise.all([
-      api.community.posts({ limit: 100 }),
-      api.community.events(),
-      api.community.lostFound(),
-      api.community.giveaways(),
+      api.community.posts({ limit: COMMUNITY_PAGE }),
+      api.community.events({ limit: COMMUNITY_PAGE }),
+      api.community.lostFound({ limit: COMMUNITY_PAGE }),
+      api.community.giveaways({ limit: COMMUNITY_PAGE }),
       api.auth.me().catch(() => null),
       api.community.summary().catch(() => null),
       api.community.attending().catch(() => []),
@@ -116,6 +128,18 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
         setEvents(linkedFirst(eventRows, linkedEvent))
         setLostFound(lostRows)
         setGiveaways(giveawayRows)
+        fetched.current = {
+          feed: postRows.length,
+          events: eventRows.length,
+          lost_found: lostRows.length,
+          giveaways: giveawayRows.length,
+        }
+        setMore({
+          feed: postRows.length >= COMMUNITY_PAGE,
+          events: eventRows.length >= COMMUNITY_PAGE,
+          lost_found: lostRows.length >= COMMUNITY_PAGE,
+          giveaways: giveawayRows.length >= COMMUNITY_PAGE,
+        })
         if (openId && ((linkedTab === 'feed' && !linkedPost) || (linkedTab === 'events' && !linkedEvent))) {
           setActionError('That post is no longer here.')
         }
@@ -132,6 +156,56 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
       active = false
     }
   }, [reloadKey, openId, linkedTab])
+
+  const loadMore = async (tab: Tab) => {
+    if (loadingMore) return
+    setLoadingMore(tab)
+    const page = { limit: COMMUNITY_PAGE, offset: fetched.current[tab] }
+    const append = <T extends { id: string }>(current: T[], next: T[]) => [
+      ...current,
+      ...next.filter(row => !current.some(existing => existing.id === row.id)),
+    ]
+    try {
+      let count = 0
+      if (tab === 'feed') {
+        const next = await api.community.posts(page)
+        count = next.length
+        setPosts(current => append(current, next))
+      } else if (tab === 'events') {
+        const next = await api.community.events(page)
+        count = next.length
+        setEvents(current => append(current, next))
+      } else if (tab === 'lost_found') {
+        const next = await api.community.lostFound(page)
+        count = next.length
+        setLostFound(current => append(current, next))
+      } else {
+        const next = await api.community.giveaways(page)
+        count = next.length
+        setGiveaways(current => append(current, next))
+      }
+      fetched.current = { ...fetched.current, [tab]: fetched.current[tab] + count }
+      setMore(current => ({ ...current, [tab]: count >= COMMUNITY_PAGE }))
+    } catch (cause: unknown) {
+      setActionError(readStatus(cause, 'More posts could not be loaded.'))
+    } finally {
+      setLoadingMore(null)
+    }
+  }
+
+  const moreButton = (tab: Tab) =>
+    more[tab] && !loading && !error ? (
+      <div className="mt-6 flex justify-center">
+        <button
+          type="button"
+          onClick={() => void loadMore(tab)}
+          disabled={loadingMore !== null}
+          className="min-h-11 rounded-xl border border-[#E8E6DF] bg-white px-5 text-sm font-semibold text-[#1B2A4A] hover:border-[#2D6A4F] disabled:opacity-60"
+        >
+          {loadingMore === tab ? 'Loading…' : 'Show more'}
+        </button>
+      </div>
+    ) : null
 
   useEffect(() => {
     if (!viewerId) {
@@ -348,7 +422,7 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
       {reporting && (
         <ReportDialog
           target={reporting}
-          title="Report this post"
+          title={reporting.targetType === 'COMMUNITY_EVENT' ? 'Report this event' : reporting.targetType === 'LOST_FOUND' ? 'Report this lost and found post' : reporting.targetType === 'GIVEAWAY' ? 'Report this giveaway' : 'Report this post'}
           onClose={() => setReporting(null)}
           onSent={() => { setReporting(null); setNotice('Report submitted.') }}
         />
@@ -624,7 +698,9 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                               {going ? '✓ Going!' : 'RSVP'}
                             </button>
                             <div className="mt-2 flex items-center justify-end gap-1">
-                              {row.organizer.id === viewerId && editButton({ kind: 'event', row }, event.title)}
+                              {row.organizer.id === viewerId ? editButton({ kind: 'event', row }, event.title) : (
+                                <ReportButton compact label={`Report: ${event.title}`} onClick={() => { setNotice(''); setReporting({ targetType: 'COMMUNITY_EVENT', targetId: event.id }) }} />
+                              )}
                               <ShareButton compact path={`/community?tab=events&open=${event.id}`} name={event.title} />
                             </div>
                           </div>
@@ -672,9 +748,12 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                               <Icon name="mapPin" size={10} className="inline text-[#B94C2A]" /> {item.neighborhood} · Posted by {item.contact}
                             </p>
                             {item.authorId === viewerId ? editButton({ kind: 'lostFound', row }, item.item) : (
-                            <Button variant="outline" size="xs" disabled={contactingId === item.id} onClick={() => void contactAuthor(item.id, item.authorId, item.item)}>
-                              {contactingId === item.id ? 'Contacting...' : `Contact ${item.contact}`}
-                            </Button>
+                            <div className="flex items-center gap-1">
+                              <Button variant="outline" size="xs" disabled={contactingId === item.id} onClick={() => void contactAuthor(item.id, item.authorId, item.item)}>
+                                {contactingId === item.id ? 'Contacting...' : `Contact ${item.contact}`}
+                              </Button>
+                              <ReportButton compact label={`Report: ${item.item}`} onClick={() => { setNotice(''); setReporting({ targetType: 'LOST_FOUND', targetId: item.id }) }} />
+                            </div>
                             )}
                           </div>
                         </div>
@@ -684,6 +763,8 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                 )}
               </div>
             )}
+
+            {activeTab !== 'giveaways' && moreButton(activeTab)}
 
             {/* Giveaways tab */}
             {activeTab === 'giveaways' && (
@@ -719,7 +800,9 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                             <div className="flex items-center gap-2">
                               <Badge variant="green" size="sm">🎁 Free</Badge>
                               {giveaway.claimed && <Badge variant="gray" size="sm">Claimed</Badge>}
-                              {mine && editButton({ kind: 'giveaway', row }, giveaway.item)}
+                              {mine ? editButton({ kind: 'giveaway', row }, giveaway.item) : (
+                                <ReportButton compact label={`Report: ${giveaway.item}`} onClick={() => { setNotice(''); setReporting({ targetType: 'GIVEAWAY', targetId: giveaway.id }) }} />
+                              )}
                               {!mine && !giveaway.claimed && (
                                 <button onClick={() => void claimGiveaway(giveaway.id)} className="ml-2 text-sm font-semibold text-[#2D6A4F] hover:underline">
                                   I&apos;ll take it! →
@@ -751,6 +834,8 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
                     })}
                   </div>
                 )}
+
+                {moreButton('giveaways')}
 
                 {/* Tips */}
                 <div className="mt-6 bg-[#F0FBF3] border border-[#74C69D]/30 rounded-2xl p-4 text-sm text-[#5C6E8A]">

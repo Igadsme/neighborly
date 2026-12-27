@@ -3,7 +3,10 @@ import { Prisma, ReportTargetType, StaffRole } from '@prisma/client'
 import { audit } from '../common/logger'
 import { publicUserSelect } from '../common/public-user.select'
 import { sanitizeOptional, sanitizeText } from '../common/text'
+import { DOMAIN_EVENTS } from '../events/domain-events'
+import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
+import { TARGET_LABELS, isPostTarget, ownerOfTarget, postTable, readPreviews } from './report-targets'
 import { CreateReportDto, ModerationActionDto, ModerationKindName, ReportStatusName, ReportTargetTypeName } from './dto'
 
 const reportSelect = {
@@ -23,12 +26,34 @@ const staffReportSelect = {
 } satisfies Prisma.ReportSelect
 
 /** Reviews and missions are hidden from their own staff screens. */
-const HIDEABLE: ReportTargetType[] = ['LISTING', 'COMMUNITY_POST', 'MESSAGE']
+const HIDEABLE: ReportTargetType[] = [
+  'LISTING',
+  'COMMUNITY_POST',
+  'MESSAGE',
+  'HOUSING',
+  'JOB',
+  'SERVICE',
+  'COMMUNITY_EVENT',
+  'LOST_FOUND',
+  'GIVEAWAY'
+]
+
+/** How a report reason reads in the note its owner gets. */
+const REASON_WORDS: Record<string, string> = {
+  SPAM: 'spam',
+  SCAM: 'a possible scam',
+  HARASSMENT: 'harassment',
+  INAPPROPRIATE: 'inappropriate content',
+  OTHER: 'breaking the community rules'
+}
 const QUEUE_PAGE = 200
 
 @Injectable()
 export class SafetyService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxWriter
+  ) {}
 
   async createReport(reporterId: string, input: CreateReportDto) {
     const ownerId = await this.assertReportable(reporterId, input.targetType, input.targetId)
@@ -119,19 +144,23 @@ export class SafetyService {
 
   async listQueue(actorId: string, status: ReportStatusName = 'OPEN') {
     await this.requireStaff(actorId)
-    return this.prisma.report.findMany({
+    const reports = await this.prisma.report.findMany({
       where: { status },
       select: staffReportSelect,
       orderBy: { createdAt: 'asc' },
       take: QUEUE_PAGE
     })
+    // Staff decide from the queue itself, so each report carries what was reported.
+    const previews = await readPreviews(this.prisma, reports)
+    return reports.map(report => ({ ...report, preview: previews.get(`${report.targetType}:${report.targetId}`) ?? null }))
   }
 
   async getReport(actorId: string, id: string) {
     await this.requireStaff(actorId)
     const report = await this.prisma.report.findUnique({ where: { id }, select: staffReportSelect })
     if (!report) throw new NotFoundException('Report not found')
-    return { ...report, preview: await this.preview(report.targetType, report.targetId) }
+    const previews = await readPreviews(this.prisma, [report])
+    return { ...report, preview: previews.get(`${report.targetType}:${report.targetId}`) ?? null }
   }
 
   async act(actorId: string, reportId: string, input: ModerationActionDto) {
@@ -183,6 +212,11 @@ export class SafetyService {
       if (!participant) throw new NotFoundException('Report target not found')
       return message.senderId
     }
+    if (isPostTarget(targetType)) {
+      const row = await postTable(this.prisma, targetType).read(targetId)
+      if (!row || !row.live) throw new NotFoundException('Report target not found')
+      return row.ownerId
+    }
     const post = await this.prisma.communityPost.findFirst({
       where: { id: targetId, deletedAt: null, status: 'PUBLISHED' },
       select: { authorId: true }
@@ -203,27 +237,6 @@ export class SafetyService {
     return (await this.prisma.staffRoleAssignment.count({ where: { userId, role: { in: roles } } })) > 0
   }
 
-  private async preview(targetType: ReportTargetType, targetId: string) {
-    if (targetType === 'LISTING') {
-      const row = await this.prisma.listing.findUnique({ where: { id: targetId }, select: { title: true, sellerId: true } })
-      return row ? { title: row.title, ownerId: row.sellerId } : null
-    }
-    if (targetType === 'USER') {
-      const row = await this.prisma.user.findUnique({ where: { id: targetId }, select: { id: true, status: true } })
-      return row ? { ownerId: row.id, status: row.status } : null
-    }
-    if (targetType === 'MESSAGE') {
-      const row = await this.prisma.message.findUnique({
-        where: { id: targetId },
-        select: { body: true, senderId: true, hiddenAt: true }
-      })
-      if (!row) return null
-      return { ownerId: row.senderId, hidden: Boolean(row.hiddenAt), excerpt: sanitizeText(row.body, 180) }
-    }
-    const row = await this.prisma.communityPost.findUnique({ where: { id: targetId }, select: { title: true, authorId: true } })
-    return row ? { title: row.title, ownerId: row.authorId } : null
-  }
-
   private async closeReport(actorId: string, reportId: string, kind: ModerationKindName, status: 'DISMISSED' | 'RESOLVED', note: string | null) {
     const [report] = await this.prisma.$transaction([
       this.prisma.report.update({ where: { id: reportId }, data: { status }, select: reportSelect }),
@@ -238,35 +251,45 @@ export class SafetyService {
     note: string | null
   ) {
     if (!HIDEABLE.includes(report.targetType)) throw new ConflictException('This action does not apply to that report')
-    if (report.targetType === 'LISTING') {
-      const updated = await this.prisma.listing.updateMany({
-        where: { id: report.targetId, deletedAt: null },
-        data: { status: 'ARCHIVED', deletedAt: new Date() }
-      })
-      if (updated.count === 0) {
-        const exists = await this.prisma.listing.findUnique({ where: { id: report.targetId }, select: { id: true } })
-        if (!exists) throw new NotFoundException('Report target not found')
+    const previews = await readPreviews(this.prisma, [report])
+    const preview = previews.get(`${report.targetType}:${report.targetId}`)
+    if (!preview) throw new NotFoundException('Report target not found')
+    const now = new Date()
+    return this.prisma.$transaction(async tx => {
+      let changed: number
+      if (report.targetType === 'LISTING') {
+        changed = (await tx.listing.updateMany({ where: { id: report.targetId, deletedAt: null }, data: { status: 'ARCHIVED', deletedAt: now } })).count
+      } else if (report.targetType === 'COMMUNITY_POST') {
+        changed = (await tx.communityPost.updateMany({ where: { id: report.targetId, deletedAt: null }, data: { status: 'ARCHIVED', deletedAt: now } })).count
+      } else if (report.targetType === 'MESSAGE') {
+        changed = (await tx.message.updateMany({ where: { id: report.targetId, hiddenAt: null }, data: { hiddenAt: now } })).count
+      } else if (isPostTarget(report.targetType)) {
+        changed = (await postTable(tx as unknown as PrismaService, report.targetType).hide(report.targetId)).count
+      } else {
+        throw new ConflictException('This action does not apply to that report')
       }
-    } else if (report.targetType === 'COMMUNITY_POST') {
-      const updated = await this.prisma.communityPost.updateMany({
-        where: { id: report.targetId, deletedAt: null },
-        data: { status: 'ARCHIVED', deletedAt: new Date() }
-      })
-      if (updated.count === 0) {
-        const exists = await this.prisma.communityPost.findUnique({ where: { id: report.targetId }, select: { id: true } })
-        if (!exists) throw new NotFoundException('Report target not found')
+      const closed = await tx.report.update({ where: { id: report.id }, data: { status: 'RESOLVED' }, select: reportSelect })
+      await tx.moderationAction.create({ data: { reportId: report.id, actorId, kind: 'HIDE', note } })
+      // The owner hears that it came down and why, once, and only when this
+      // hide is what took it down. A staff note stays with staff.
+      if (changed > 0 && preview.ownerId && preview.ownerId !== actorId) {
+        const reason = await tx.report.findUnique({ where: { id: report.id }, select: { reason: true } })
+        await this.outbox.record(
+          DOMAIN_EVENTS.moderationContentHidden,
+          {
+            ownerId: preview.ownerId,
+            targetType: report.targetType,
+            targetId: report.targetId,
+            label: TARGET_LABELS[report.targetType],
+            title: preview.title,
+            reason: REASON_WORDS[reason?.reason ?? 'OTHER'] ?? REASON_WORDS.OTHER
+          },
+          { actorId, dedupe: [report.targetType, report.targetId] },
+          tx
+        )
       }
-    } else {
-      const updated = await this.prisma.message.updateMany({
-        where: { id: report.targetId, hiddenAt: null },
-        data: { hiddenAt: new Date() }
-      })
-      if (updated.count === 0) {
-        const exists = await this.prisma.message.findUnique({ where: { id: report.targetId }, select: { id: true } })
-        if (!exists) throw new NotFoundException('Report target not found')
-      }
-    }
-    return this.closeReport(actorId, report.id, 'HIDE', 'RESOLVED', note)
+      return closed
+    })
   }
 
   private async changeAccount(
@@ -306,17 +329,7 @@ export class SafetyService {
     return Boolean(user)
   }
 
-  private async ownerOf(targetType: ReportTargetType, targetId: string) {
-    if (targetType === 'USER') return targetId
-    if (targetType === 'LISTING') {
-      const row = await this.prisma.listing.findUnique({ where: { id: targetId }, select: { sellerId: true } })
-      return row?.sellerId ?? null
-    }
-    if (targetType === 'MESSAGE') {
-      const row = await this.prisma.message.findUnique({ where: { id: targetId }, select: { senderId: true } })
-      return row?.senderId ?? null
-    }
-    const row = await this.prisma.communityPost.findUnique({ where: { id: targetId }, select: { authorId: true } })
-    return row?.authorId ?? null
+  private ownerOf(targetType: ReportTargetType, targetId: string) {
+    return ownerOfTarget(this.prisma, targetType, targetId)
   }
 }

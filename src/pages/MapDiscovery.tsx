@@ -45,6 +45,9 @@ function toPin(listing: ApiListing): MapPin {
   }
 }
 
+/** Pins load in pages of this size, and the rest load on request. */
+const MAP_PAGE = 100
+
 export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
   const [pins, setPins] = useState<MapPin[]>([])
   const [loading, setLoading] = useState(true)
@@ -57,17 +60,21 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
   const [sort, setSort] = useState('newest')
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>({})
   const [saveError, setSaveError] = useState('')
+  // Every published listing on the server, so the map can say what is not loaded yet.
+  const [serverTotal, setServerTotal] = useState(0)
+  const [loadingMore, setLoadingMore] = useState(false)
 
   useEffect(() => {
     let active = true
     setLoading(true)
     setError('')
     api.listings
-      .list({ limit: 100 })
+      .list({ limit: MAP_PAGE })
       .then((page) => {
         if (!active) return
         const next = page.items.map(toPin)
         setPins(next)
+        setServerTotal(page.total)
         setSelectedPin((current) => (current && next.some((pin) => pin.id === current) ? current : next[0]?.id ?? null))
       })
       .catch((cause) => {
@@ -82,6 +89,22 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
       active = false
     }
   }, [])
+
+  const loadMorePins = async () => {
+    if (loadingMore) return
+    setLoadingMore(true)
+    try {
+      const page = await api.listings.list({ limit: MAP_PAGE, offset: pins.length })
+      const next = page.items.map(toPin)
+      setPins(current => [...current, ...next.filter(pin => !current.some(existing => existing.id === pin.id))])
+      setServerTotal(page.total)
+    } catch (cause: unknown) {
+      setError(readStatus(cause, 'More listings could not be loaded.'))
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+  const unloaded = Math.max(0, serverTotal - pins.length)
 
   const visible = useMemo(() => {
     const query = searchText.trim().toLowerCase()
@@ -381,6 +404,21 @@ export default function MapDiscovery({ onNavigate }: MapDiscoveryProps) {
           {(loading || error) && <LoadState loading={loading} error={error} loadingLabel="Loading listings…" />}
           {!loading && !error && visible.length === 0 && (
             <p className="text-sm text-[#5C6E8A] text-center py-8">No listings match.</p>
+          )}
+          {!loading && !error && unloaded > 0 && (
+            <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-[#E8E6DF] p-3 text-center">
+              <p className="text-xs text-[#5C6E8A]">
+                {pins.length} of {serverTotal} listings are on the map.
+              </p>
+              <button
+                type="button"
+                onClick={() => void loadMorePins()}
+                disabled={loadingMore}
+                className="min-h-11 rounded-xl bg-white px-4 text-sm font-semibold text-[#2D6A4F] hover:underline disabled:opacity-60"
+              >
+                {loadingMore ? 'Loading…' : `Load ${Math.min(unloaded, MAP_PAGE)} more`}
+              </button>
+            </div>
           )}
           {visible.map(pin => {
             const isSelected = selectedPin === pin.id
