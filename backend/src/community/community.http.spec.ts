@@ -178,7 +178,7 @@ describe('Community HTTP', () => {
       findFirst: jest.fn(async (args: { select: SelectSpec }) => projectSelect(giveaway, args.select)),
       findUnique: jest.fn(async (args: { select?: SelectSpec }) => {
         if (args.select && 'claimed' in args.select) {
-          return { claimed: giveaway.claimed, claimedById: giveaway.claimedById, deletedAt: null, status: 'PUBLISHED' }
+          return { claimed: giveaway.claimed, claimedById: giveaway.claimedById, deletedAt: null, status: 'PUBLISHED', authorId: 'author-1' }
         }
         return projectSelect(giveaway, args.select ?? {})
       }),
@@ -197,12 +197,16 @@ describe('Community HTTP', () => {
   let baseUrl = ''
   let token = ''
   let app: { close: () => Promise<void> }
+  let outbox: { record: jest.Mock }
+  let messaging: { createConversation: jest.Mock }
 
   beforeAll(async () => {
     const booted = await bootApi({ controller: CommunityController, service: CommunityService, prisma })
     app = booted.app
     baseUrl = booted.baseUrl
     token = booted.token
+    outbox = booted.outbox
+    messaging = booted.messaging
   })
 
   afterAll(async () => {
@@ -217,6 +221,7 @@ describe('Community HTTP', () => {
     giveaway.claimedById = null
     claimResult = { count: 1 }
     jest.clearAllMocks()
+    messaging.createConversation.mockResolvedValue({ conversation: { id: 'conversation-1' }, reused: false })
   })
 
   it('GET /api/v1/community/posts returns reaction counts and a public author card', async () => {
@@ -327,5 +332,62 @@ describe('Community HTTP', () => {
     const response = await fetch(`${baseUrl}/api/v1/community/posts/not-a-uuid`)
     expect(response.status).toBe(400)
     expect(prisma.communityPost.findFirst).not.toHaveBeenCalled()
+  })
+
+  // Milestone 22: both people know what happened.
+  it('POST /api/v1/community/giveaways/:id/claim opens a conversation and tells the giver', async () => {
+    const headers = { authorization: `Bearer ${token}` }
+    const response = await fetch(`${baseUrl}/api/v1/community/giveaways/${giveawayId}/claim`, { method: 'POST', headers })
+    expect(response.status).toBe(201)
+    expect(((await response.json()) as { conversationId: string }).conversationId).toBe('conversation-1')
+    expect(messaging.createConversation).toHaveBeenCalledWith('user-1', {
+      participantId: 'author-1',
+      body: 'Hi, I\'d like to take "20+ potted plants". When would be a good time to pick it up?'
+    })
+    expect(outbox.record).toHaveBeenCalledWith(
+      'giveaway.claimed',
+      expect.objectContaining({ giveawayId, item: '20+ potted plants', recipientId: 'author-1', conversationId: 'conversation-1' }),
+      { actorId: 'user-1', dedupe: [giveawayId, 'user-1'] }
+    )
+  })
+
+  it('a reply tells the post author, once per reply', async () => {
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+    const response = await fetch(`${baseUrl}/api/v1/community/posts/${postId}/comments`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ body: 'The Grant Park market has great peaches.' })
+    })
+    expect(response.status).toBe(201)
+    expect(outbox.record).toHaveBeenCalledWith(
+      'community_post.replied',
+      expect.objectContaining({ postId, recipientId: 'author-1', postTitle: post.title }),
+      { actorId: 'user-1', dedupe: ['comment-2'] }
+    )
+  })
+
+  it('a first reaction tells the author, and taking it back does not', async () => {
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+    await fetch(`${baseUrl}/api/v1/community/posts/${postId}/reactions`, { method: 'POST', headers, body: JSON.stringify({ emoji: '👍' }) })
+    expect(outbox.record).toHaveBeenCalledTimes(1)
+    expect(outbox.record).toHaveBeenCalledWith(
+      'community_post.reacted',
+      expect.objectContaining({ postId, recipientId: 'author-1' }),
+      { actorId: 'user-1', dedupe: [postId, 'user-1'] }
+    )
+    await fetch(`${baseUrl}/api/v1/community/posts/${postId}/reactions`, { method: 'POST', headers, body: JSON.stringify({ emoji: '👍' }) })
+    expect(outbox.record).toHaveBeenCalledTimes(1)
+  })
+
+  it('an RSVP tells the organizer, and un-RSVPing does not', async () => {
+    const headers = { authorization: `Bearer ${token}` }
+    await fetch(`${baseUrl}/api/v1/community/events/${eventId}/rsvp`, { method: 'POST', headers })
+    expect(outbox.record).toHaveBeenCalledWith(
+      'community_event.rsvped',
+      expect.objectContaining({ eventId, recipientIds: ['author-1'] }),
+      { actorId: 'user-1', dedupe: [eventId, 'user-1'] }
+    )
+    await fetch(`${baseUrl}/api/v1/community/events/${eventId}/rsvp`, { method: 'POST', headers })
+    expect(outbox.record).toHaveBeenCalledTimes(1)
   })
 })

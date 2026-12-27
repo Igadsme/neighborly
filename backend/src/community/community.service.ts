@@ -6,6 +6,9 @@ import { publicUserSelect } from '../common/public-user.select'
 import { cleanText, sanitizeText } from '../common/text'
 import { reactionEmojis } from '../common/vertical-values'
 import { PrismaService } from '../prisma/prisma.service'
+import { DOMAIN_EVENTS } from '../events/domain-events'
+import { OutboxWriter } from '../events/outbox-writer'
+import { MessagingService, pairwiseConversationWhere } from '../messaging/messaging.service'
 import {
   CreateCommentDto,
   CreateEventDto,
@@ -115,6 +118,16 @@ function presentGiveaway<T extends { author: unknown }>(row: T) {
   return row
 }
 
+/** The name a neighbor already shows on their public card. */
+function nameOf(user: { profile: { displayName: string | null; firstName: string | null } | null } | null | undefined) {
+  return user?.profile?.firstName?.trim() || user?.profile?.displayName?.trim() || 'A neighbor'
+}
+
+/** What the opening message says when someone takes a giveaway. */
+export function claimMessage(item: string) {
+  return `Hi, I'd like to take "${item}". When would be a good time to pick it up?`
+}
+
 function upcoming(startsAt: string | undefined) {
   if (startsAt === undefined) return undefined
   const date = new Date(startsAt)
@@ -124,7 +137,15 @@ function upcoming(startsAt: string | undefined) {
 
 @Injectable()
 export class CommunityService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxWriter,
+    private readonly messaging: MessagingService
+  ) {}
+
+  private async displayName(userId: string) {
+    return nameOf(await this.prisma.user.findUnique({ where: { id: userId }, select: publicUserSelect }))
+  }
 
   async summary() {
     const [neighbors, posts, events] = await Promise.all([
@@ -199,7 +220,18 @@ export class CommunityService {
     const existing = await this.prisma.communityReaction.findUnique({ where })
     if (existing?.emoji === input.emoji) await this.prisma.communityReaction.delete({ where })
     else if (existing) await this.prisma.communityReaction.update({ where, data: { emoji: input.emoji } })
-    else await this.prisma.communityReaction.create({ data: { postId, userId, emoji: input.emoji } })
+    else {
+      await this.prisma.communityReaction.create({ data: { postId, userId, emoji: input.emoji } })
+      // Only the first reaction from each neighbor is news. Changing or taking
+      // it back again is not, and the dedupe key keeps a toggle from repeating.
+      if (post.author.id !== userId) {
+        await this.outbox.record(
+          DOMAIN_EVENTS.communityPostReacted,
+          { postId, postTitle: post.title, recipientId: post.author.id, actorName: await this.displayName(userId) },
+          { actorId: userId, dedupe: [postId, userId] }
+        )
+      }
+    }
     return this.getPost(postId)
   }
 
@@ -226,10 +258,18 @@ export class CommunityService {
     await assertNotBlocked(this.prisma, userId, post.author.id)
     const body = sanitizeText(input.body, 4000)
     if (!body) throw new BadRequestException('Comment body is required')
-    return this.prisma.communityComment.create({
+    const comment = await this.prisma.communityComment.create({
       data: { postId, authorId: userId, body },
       select: commentSelect
     })
+    if (post.author.id !== userId) {
+      await this.outbox.record(
+        DOMAIN_EVENTS.communityPostReplied,
+        { postId, postTitle: post.title, recipientId: post.author.id, actorName: nameOf(comment.author) },
+        { actorId: userId, dedupe: [comment.id] }
+      )
+    }
+    return comment
   }
 
   async listEvents(query: ListLimitQuery) {
@@ -278,7 +318,11 @@ export class CommunityService {
 
   async updateEvent(userId: string, id: string, input: UpdateEventDto) {
     await this.requireOrganizer(id, userId)
-    await this.prisma.communityEvent.update({
+    const before = await this.prisma.communityEvent.findUniqueOrThrow({
+      where: { id },
+      select: { dateLabel: true, timeLabel: true, startsAt: true }
+    })
+    const updated = await this.prisma.communityEvent.update({
       where: { id },
       data: {
         title: input.title?.trim(),
@@ -289,15 +333,50 @@ export class CommunityService {
         timeLabel: input.timeLabel?.trim(),
         startsAt: upcoming(input.startsAt),
         imageKey: cleanText(input.imageKey)
-      }
+      },
+      select: { title: true, dateLabel: true, timeLabel: true, startsAt: true, updatedAt: true }
     })
+    const moved =
+      updated.dateLabel !== before.dateLabel ||
+      updated.timeLabel !== before.timeLabel ||
+      (updated.startsAt?.getTime() ?? null) !== (before.startsAt?.getTime() ?? null)
+    if (moved) {
+      await this.outbox.record(
+        DOMAIN_EVENTS.communityEventChanged,
+        {
+          eventId: id,
+          eventTitle: updated.title,
+          recipientIds: await this.attendeeIds(id),
+          actorName: await this.displayName(userId),
+          dateLabel: updated.dateLabel,
+          timeLabel: updated.timeLabel
+        },
+        { actorId: userId, dedupe: [id, updated.updatedAt.toISOString()] }
+      )
+    }
     return this.getEvent(id)
   }
 
   async archiveEvent(userId: string, id: string) {
     await this.requireOrganizer(id, userId)
-    await this.prisma.communityEvent.update({ where: { id }, data: { status: 'ARCHIVED', deletedAt: new Date() } })
+    const event = await this.prisma.communityEvent.update({
+      where: { id },
+      data: { status: 'ARCHIVED', deletedAt: new Date() },
+      select: { title: true }
+    })
+    // Everyone who said they were going hears that it is off, so nobody
+    // turns up to an event that no longer exists.
+    await this.outbox.record(
+      DOMAIN_EVENTS.communityEventCancelled,
+      { eventId: id, eventTitle: event.title, recipientIds: await this.attendeeIds(id), actorName: await this.displayName(userId) },
+      { actorId: userId, dedupe: [id] }
+    )
     return { id, status: 'ARCHIVED' as const }
+  }
+
+  private async attendeeIds(eventId: string) {
+    const rows = await this.prisma.communityEventRsvp.findMany({ where: { eventId }, select: { userId: true } })
+    return rows.map(row => row.userId)
   }
 
   /** Events the member said they are going to, so the button survives a reload. */
@@ -307,12 +386,22 @@ export class CommunityService {
   }
 
   async toggleRsvp(userId: string, eventId: string) {
-    const { organizer } = await this.getEvent(eventId)
+    const { organizer, title } = await this.getEvent(eventId)
     await assertNotBlocked(this.prisma, userId, organizer.id)
     const where = { eventId_userId: { eventId, userId } }
     const existing = await this.prisma.communityEventRsvp.findUnique({ where })
     if (existing) await this.prisma.communityEventRsvp.delete({ where })
-    else await this.prisma.communityEventRsvp.create({ data: { eventId, userId } })
+    else {
+      await this.prisma.communityEventRsvp.create({ data: { eventId, userId } })
+      // The organizer hears once per neighbor, however often they toggle.
+      if (organizer.id !== userId) {
+        await this.outbox.record(
+          DOMAIN_EVENTS.communityEventRsvped,
+          { eventId, eventTitle: title, recipientIds: [organizer.id], actorName: await this.displayName(userId) },
+          { actorId: userId, dedupe: [eventId, userId] }
+        )
+      }
+    }
     const event = await this.getEvent(eventId)
     return { attending: !existing, attendingCount: event.attending }
   }
@@ -423,12 +512,63 @@ export class CommunityService {
 
   async archiveGiveaway(userId: string, id: string) {
     await this.requireAuthor(this.prisma.giveaway, id, userId, 'Giveaway not found', 'You can only change your own giveaway')
-    await this.prisma.giveaway.update({ where: { id }, data: { status: 'ARCHIVED', deletedAt: new Date() } })
+    const row = await this.prisma.giveaway.update({
+      where: { id },
+      data: { status: 'ARCHIVED', deletedAt: new Date() },
+      select: { item: true, claimedById: true }
+    })
+    if (row.claimedById) {
+      await this.outbox.record(
+        DOMAIN_EVENTS.giveawayWithdrawn,
+        { giveawayId: id, item: row.item, recipientId: row.claimedById, actorName: await this.displayName(userId) },
+        { actorId: userId, dedupe: [id] }
+      )
+    }
     return { id, status: 'ARCHIVED' as const }
   }
 
+  /**
+   * The giver's own giveaways, with who is taking each one and the
+   * conversation to arrange it in. Nobody else sees who claimed what.
+   */
+  async listMyGiveaways(userId: string) {
+    const rows = await this.prisma.giveaway.findMany({
+      where: { authorId: userId, ...published },
+      select: { ...giveawaySelect, claimedBy: { select: publicUserSelect } },
+      orderBy: { createdAt: 'desc' },
+      take: 100
+    })
+    return Promise.all(rows.map(async row => ({ ...row, conversationId: await this.conversationWith(userId, row.claimedBy?.id) })))
+  }
+
+  /** Giveaways the member said they would take, with the conversation for each. */
+  async listMyClaims(userId: string) {
+    const rows = await this.prisma.giveaway.findMany({
+      where: { claimedById: userId, ...published, author: activeAccountWhere },
+      select: giveawaySelect,
+      orderBy: { updatedAt: 'desc' },
+      take: 100
+    })
+    return Promise.all(rows.map(async row => ({ ...row, conversationId: await this.conversationWith(userId, row.author.id) })))
+  }
+
+  private async conversationWith(userId: string, otherId: string | undefined) {
+    if (!otherId) return null
+    const conversation = await this.prisma.conversation.findFirst({
+      where: pairwiseConversationWhere(userId, otherId),
+      orderBy: { updatedAt: 'desc' },
+      select: { id: true }
+    })
+    return conversation?.id ?? null
+  }
+
+  /**
+   * Takes a giveaway. The first claim wins. The claimer gets a conversation
+   * with the giver, opened with a short message in their name, and the giver
+   * is told who is taking it and where to reply.
+   */
   async claimGiveaway(userId: string, id: string) {
-    const giveaway = await this.prisma.giveaway.findUnique({ where: { id }, select: { authorId: true } })
+    const giveaway = await this.prisma.giveaway.findUnique({ where: { id }, select: { authorId: true, item: true } })
     if (giveaway?.authorId === userId) throw new BadRequestException('You cannot claim your own giveaway')
     if (giveaway) await assertNotBlocked(this.prisma, userId, giveaway.authorId)
     const updated = await this.prisma.giveaway.updateMany({
@@ -438,14 +578,27 @@ export class CommunityService {
     if (updated.count === 0) {
       const existing = await this.prisma.giveaway.findUnique({
         where: { id },
-        select: { claimed: true, claimedById: true, deletedAt: true, status: true }
+        select: { claimed: true, claimedById: true, deletedAt: true, status: true, authorId: true }
       })
       if (!existing || existing.deletedAt || existing.status !== 'PUBLISHED') throw new NotFoundException('Giveaway not found')
-      if (existing.claimed && existing.claimedById === userId) return { claimed: true, giveaway: await this.getGiveaway(id) }
+      if (existing.claimed && existing.claimedById === userId) {
+        return {
+          claimed: true,
+          giveaway: await this.getGiveaway(id),
+          conversationId: await this.conversationWith(userId, existing.authorId)
+        }
+      }
       if (existing.claimed) throw new ConflictException('This giveaway has already been claimed')
       throw new NotFoundException('Giveaway not found')
     }
-    return { claimed: true, giveaway: await this.getGiveaway(id) }
+    const { authorId, item } = giveaway!
+    const { conversation } = await this.messaging.createConversation(userId, { participantId: authorId, body: claimMessage(item) })
+    await this.outbox.record(
+      DOMAIN_EVENTS.giveawayClaimed,
+      { giveawayId: id, item, recipientId: authorId, actorName: await this.displayName(userId), conversationId: conversation.id },
+      { actorId: userId, dedupe: [id, userId] }
+    )
+    return { claimed: true, giveaway: await this.getGiveaway(id), conversationId: conversation.id }
   }
 
   private async requireOrganizer(id: string, userId: string) {

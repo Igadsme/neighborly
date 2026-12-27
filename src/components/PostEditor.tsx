@@ -40,7 +40,12 @@ export const HOUSING_EXTRAS: PostField[] = [
 export const JOB_EXTRAS: PostField[] = [
   { name: "responsibilities", label: "Key responsibilities", kind: "list", hint: "One per line, up to 12." },
   { name: "tags", label: "Skills", kind: "list", hint: "One per line, up to 12." },
-  { name: "deadline", label: "Apply by", max: 80 },
+  {
+    name: "deadline",
+    label: "Apply by",
+    max: 80,
+    hint: "A date such as 2027-01-31 or January 31, 2027 stops new applications after that day. Leave it empty to keep it open.",
+  },
 ]
 
 export const SERVICE_EXTRAS: PostField[] = [

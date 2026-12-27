@@ -66,6 +66,8 @@ export interface JobCard {
   remote: string
   posted: string
   deadline: string
+  /** False once the "Apply by" day has passed. */
+  applicationsOpen: boolean
   verified: boolean
   tags: string[]
   description: string
@@ -189,6 +191,16 @@ export function housingCard(
   }
 }
 
+/** Shows a stored YYYY-MM-DD "Apply by" day as a date people read; leaves other text alone. */
+export function applyByLabel(deadline: string | null | undefined) {
+  const text = (deadline ?? "").trim()
+  if (!text) return "Rolling"
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text)
+  if (!iso) return text
+  const day = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])))
+  return day.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+}
+
 export function jobCard(row: ApiJob): JobCard {
   return {
     ownerId: row.owner.id,
@@ -202,7 +214,8 @@ export function jobCard(row: ApiJob): JobCard {
     location: row.location,
     remote: row.remote,
     posted: relativeTime(row.createdAt),
-    deadline: row.deadline || "Rolling",
+    deadline: applyByLabel(row.deadline),
+    applicationsOpen: row.applicationsOpen !== false,
     verified: row.verified,
     tags: row.tags ?? [],
     description: row.description,

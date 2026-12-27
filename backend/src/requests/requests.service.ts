@@ -15,6 +15,10 @@ import { DOMAIN_EVENTS } from '../events/domain-events'
 import { OutboxWriter } from '../events/outbox-writer'
 import { PrismaService } from '../prisma/prisma.service'
 import { CounterOfferDto, CreateOfferDto } from './dto'
+import { isExpired } from './request-state'
+
+/** Said to a neighbor who tries to offer after the date the requester gave. */
+export const PAST_DATE = "This request's date has passed, so it is no longer taking offers."
 
 const negotiableOfferStatuses: OfferStatus[] = [OfferStatus.PENDING, OfferStatus.COUNTERED]
 
@@ -67,6 +71,7 @@ export class RequestsService {
    */
   async createOffer(offererId: string, requestId: string, input: CreateOfferDto) {
     const request = await this.prisma.needRequest.findUnique({ where: { id: requestId } })
+    if (request && !request.deletedAt && isExpired(request)) throw new ConflictException(PAST_DATE)
     if (!request || request.deletedAt || request.status !== 'PUBLISHED') throw new NotFoundException('Published request not found')
     if (request.requesterId === offererId) throw new BadRequestException('You cannot offer on your own request')
     await assertNotBlocked(this.prisma, offererId, request.requesterId)
@@ -209,10 +214,11 @@ export class RequestsService {
   async editOffer(userId: string, offerId: string, input: { amountCents?: number; message?: string; listingIds?: string[] }) {
     const offer = await this.prisma.requestOffer.findUnique({
       where: { id: offerId },
-      include: { request: { select: { requesterId: true, title: true } } }
+      include: { request: { select: { requesterId: true, title: true, status: true, deadline: true } } }
     })
     if (!offer) throw new NotFoundException('Offer not found')
     if (offer.offererId !== userId) throw new ForbiddenException()
+    if (isExpired(offer.request)) throw new ConflictException(PAST_DATE)
     if (offer.status === OfferStatus.COUNTERED) {
       throw new ConflictException('This offer has a counteroffer, so it can no longer be edited. Send a counteroffer instead')
     }
@@ -290,6 +296,9 @@ export class RequestsService {
     if (!offer) throw new NotFoundException('Offer not found')
     if (offer.request.requesterId !== userId && offer.offererId !== userId) throw new ForbiddenException()
     const otherId = userId === offer.offererId ? offer.request.requesterId : offer.offererId
+    // The requester can still settle terms on an offer they already have;
+    // the person offering cannot push new terms after the date.
+    if (userId === offer.offererId && isExpired(offer.request)) throw new ConflictException(PAST_DATE)
     await assertNotBlocked(this.prisma, userId, otherId)
     const counter = await this.prisma.$transaction(async tx => {
       // Atomic claim: only a negotiable offer can be countered.

@@ -64,7 +64,15 @@ export const DOMAIN_EVENTS = {
   missionAttendanceConfirmed: 'mission.attendance_confirmed',
   missionParticipationVerified: 'mission.participation_verified',
   communityBadgeEarned: 'community.badge_earned',
-  communityModerationChanged: 'community.moderation_changed'
+  communityModerationChanged: 'community.moderation_changed',
+  // Milestone 22: telling people what happened in the community.
+  giveawayClaimed: 'giveaway.claimed',
+  giveawayWithdrawn: 'giveaway.withdrawn',
+  communityPostReplied: 'community_post.replied',
+  communityPostReacted: 'community_post.reacted',
+  communityEventRsvped: 'community_event.rsvped',
+  communityEventChanged: 'community_event.changed',
+  communityEventCancelled: 'community_event.cancelled'
 } as const
 
 export type DomainEventType = (typeof DOMAIN_EVENTS)[keyof typeof DOMAIN_EVENTS]
@@ -343,6 +351,41 @@ export interface DomainEventPayloads {
   'mission.participation_verified': MissionPayload
   'community.badge_earned': BadgeEarnedPayload
   'community.moderation_changed': MissionPayload
+  'giveaway.claimed': GiveawayPayload
+  'giveaway.withdrawn': GiveawayPayload
+  'community_post.replied': CommunityPostPayload
+  'community_post.reacted': CommunityPostPayload
+  'community_event.rsvped': CommunityEventPayload
+  'community_event.changed': CommunityEventPayload
+  'community_event.cancelled': CommunityEventPayload
+}
+
+/** A giveaway changed hands, or stopped being available to the person taking it. */
+export interface GiveawayPayload {
+  giveawayId: string
+  item: string
+  recipientId: string
+  /** First name or display name of whoever acted, already public on the card. */
+  actorName: string
+  conversationId?: string
+}
+
+/** Someone answered or reacted to a post. Only the author is told. */
+export interface CommunityPostPayload {
+  postId: string
+  postTitle: string
+  recipientId: string
+  actorName: string
+}
+
+/** An RSVP for the organizer, or a change for everyone going. */
+export interface CommunityEventPayload {
+  eventId: string
+  eventTitle: string
+  recipientIds: string[]
+  actorName: string
+  dateLabel?: string
+  timeLabel?: string
 }
 
 /**

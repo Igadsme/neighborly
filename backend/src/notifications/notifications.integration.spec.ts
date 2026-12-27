@@ -402,7 +402,9 @@ describe('Messaging and notifications against real PostgreSQL', () => {
     const user = await makeUser('prefs')
     const created = await notifications.preferences(user)
     expect(created.messages).toBe(true)
-    expect(created.community).toBe(false)
+    // Community and event notifications are on by default since milestone 22.
+    expect(created.community).toBe(true)
+    expect(created.email).toBe(true)
 
     const updated = await notifications.updatePreferences(user, { messages: false, matches: false })
     expect(updated.messages).toBe(false)

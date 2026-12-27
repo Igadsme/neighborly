@@ -108,3 +108,7 @@ Both are validated in `backend/src/common/config/env.validation.ts`.
 | Recovery of emails and notifications after a crash | Verified against real PostgreSQL (`outbox-recovery.integration.spec.ts`) |
 | Outbox claim, delivery, `DELIVERED` / `FAILED` transitions, backoff | Verified via backend unit suites (`EmailOutboxWorker`) |
 | Real provider delivery | **UNVERIFIED — no provider key is configured yet** | The drainer is implemented; real delivery requires `RESEND_API_KEY` + `EMAIL_FROM` and a live Resend account, then a staging run. |
+
+## Notification emails (milestone 22)
+
+The notification worker also queues an email for notifications that ask someone to act, only for verified accounts with the email switch on. They use the same outbox and sender, so they are delivered only once a provider key is set. See `MILESTONE_21_22_FIXES_AND_NOTIFICATIONS.md`.

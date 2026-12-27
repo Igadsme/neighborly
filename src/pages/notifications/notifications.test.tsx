@@ -216,8 +216,9 @@ describe("NotificationPreferencesScreen", () => {
     requestUpdates: true,
     newListings: true,
     priceDrops: true,
-    events: false,
-    community: false
+    events: true,
+    community: true,
+    email: true
   }
 
   it("persists a changed preference rather than only hiding it locally", async () => {
@@ -240,12 +241,34 @@ describe("NotificationPreferencesScreen", () => {
     route(/\/notifications\/preferences/, () => preferences)
     render(<NotificationPreferencesScreen onNavigate={() => undefined} />)
 
-    for (const label of ["Messages", "Offers", "Requests and exchanges", "Matches", "Saved searches", "Price drops", "People you follow"]) {
+    const labels = [
+      "Messages",
+      "Offers",
+      "Requests and exchanges",
+      "Matches",
+      "Saved searches",
+      "Price drops",
+      "People you follow",
+      "Community",
+      "Events",
+      "Email me the important ones",
+    ]
+    for (const label of labels) {
       expect(await screen.findByLabelText(label)).toBeTruthy()
     }
-    // Nothing sends these, so a switch for them would control nothing.
-    expect(screen.getAllByRole("checkbox")).toHaveLength(7)
-    expect(screen.queryByText(/events|community/i)).toBeNull()
+    // Every switch here controls something the worker checks before it delivers.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(labels.length)
+  })
+
+  it("turns off email without touching the in-app notifications", async () => {
+    route(/\/notifications\/preferences/, () => preferences)
+    render(<NotificationPreferencesScreen onNavigate={() => undefined} />)
+    fireEvent.click(await screen.findByLabelText("Email me the important ones"))
+    fireEvent.click(screen.getByRole("button", { name: "Save preferences" }))
+    await waitFor(() => {
+      const patch = calls.find(call => call.method === "PATCH" && call.url.includes("/notifications/preferences"))
+      expect(patch!.body).toMatchObject({ email: false, community: true, events: true, messages: true })
+    })
   })
 
   it("reports a save failure rather than claiming success", async () => {

@@ -136,7 +136,11 @@ export const makeStaff = (who: Member) =>
 /** The link in the newest email to this address. The outbox is the inbox here: no mail leaves the machine. */
 export async function confirmationLink(email: string) {
   const mail = await withDatabase(prisma =>
-    prisma.emailOutbox.findFirstOrThrow({ where: { toEmail: email }, orderBy: { createdAt: 'desc' } }),
+    // Notification emails share the outbox, so pick the newest one with a confirmation link.
+    prisma.emailOutbox.findFirstOrThrow({
+      where: { toEmail: email, body: { contains: 'verify=' } },
+      orderBy: { createdAt: 'desc' },
+    }),
   )
   const link = /https?:\/\/\S+verify=\S+/.exec(mail.body)?.[0]
   if (!link) throw new Error('The confirmation email has no link')

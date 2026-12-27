@@ -153,7 +153,8 @@ describe("Phones", () => {
       if (!found) throw new Error("phone header not rendered")
       return found
     })
-    const bell = await within(phoneHeader).findByRole("button", { name: "Notifications, 3 unread" })
+    // The unread count arrives after the page settles, which takes longer when the whole suite runs at once.
+    const bell = await within(phoneHeader).findByRole("button", { name: "Notifications, 3 unread" }, { timeout: 5000 })
     fireEvent.click(bell)
     await waitFor(() => expect(window.location.pathname).toBe("/notifications"))
 

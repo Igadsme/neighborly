@@ -13,6 +13,7 @@ export interface PreferenceUpdate {
   matches?: boolean
   savedSearches?: boolean
   requestUpdates?: boolean
+  email?: boolean
 }
 
 @Injectable()
@@ -87,6 +88,7 @@ export class NotificationsService {
       'matches',
       'savedSearches',
       'requestUpdates',
+      'email',
     ] as const) {
       if (input[key] !== undefined) data[key] = input[key]
     }

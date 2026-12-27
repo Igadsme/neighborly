@@ -396,3 +396,132 @@ describe('NotificationWorker mission intents', () => {
     }
   })
 })
+
+// Milestone 22: the community tells both people what happened.
+describe('NotificationWorker community notifications', () => {
+  const worker = new NotificationWorker({} as never, {} as never)
+  const actorId = '11111111-1111-4111-8111-111111111111'
+  const giverId = '22222222-2222-4222-8222-222222222222'
+  const goingId = '33333333-3333-4333-8333-333333333333'
+
+  function intent(type: string, payload: Record<string, unknown>) {
+    return worker.intentsFor({ type, payload: payload as never, actorId, dedupeKey: `evt:${type}` })
+  }
+
+  it('tells the giver who is taking a giveaway and where to reply', () => {
+    const rows = intent('giveaway.claimed', {
+      giveawayId: 'g1',
+      item: 'Potted plants',
+      recipientId: giverId,
+      actorName: 'Bo',
+      conversationId: 'c1'
+    })
+    expect(rows).toEqual([
+      expect.objectContaining({
+        userId: giverId,
+        type: 'giveaway_claimed',
+        title: 'Bo will take "Potted plants"',
+        body: 'Reply in the conversation to agree a pickup time.',
+        link: '/messages/c1'
+      })
+    ])
+  })
+
+  it('tells the person taking a giveaway when it is taken down', () => {
+    const rows = intent('giveaway.withdrawn', { item: 'Potted plants', recipientId: giverId, actorName: 'Sana' })
+    expect(rows[0]).toMatchObject({ userId: giverId, type: 'giveaway_withdrawn', title: '"Potted plants" is no longer available' })
+  })
+
+  it('tells a post author about replies and reactions, never about their own', () => {
+    const reply = intent('community_post.replied', { postId: 'p1', postTitle: 'Markets', recipientId: giverId, actorName: 'Bo' })
+    expect(reply[0]).toMatchObject({ userId: giverId, type: 'community_reply', title: 'Bo replied to "Markets"', link: '/community?post=p1' })
+    const reacted = intent('community_post.reacted', { postId: 'p1', postTitle: 'Markets', recipientId: giverId, actorName: 'Bo' })
+    expect(reacted[0]).toMatchObject({ userId: giverId, type: 'community_reaction' })
+    expect(intent('community_post.replied', { postId: 'p1', recipientId: actorId })).toEqual([])
+  })
+
+  it('tells the organizer about an RSVP, and everyone going about a change or a cancellation', () => {
+    const rsvp = intent('community_event.rsvped', { eventId: 'e1', eventTitle: 'Cleanup', recipientIds: [giverId], actorName: 'Bo' })
+    expect(rsvp[0]).toMatchObject({ userId: giverId, type: 'event_rsvp', title: 'Bo is going to "Cleanup"' })
+
+    const changed = intent('community_event.changed', {
+      eventId: 'e1',
+      eventTitle: 'Cleanup',
+      recipientIds: [giverId, goingId, actorId],
+      dateLabel: 'Sun Jan 10',
+      timeLabel: '10:00 AM'
+    })
+    expect(changed.map(row => row.userId)).toEqual([giverId, goingId])
+    expect(changed[0].body).toBe('It is now Sun Jan 10 at 10:00 AM. Check you can still make it.')
+
+    const cancelled = intent('community_event.cancelled', { eventId: 'e1', eventTitle: 'Cleanup', recipientIds: [goingId], actorName: 'Sana' })
+    expect(cancelled[0]).toMatchObject({
+      userId: goingId,
+      type: 'event_cancelled',
+      title: '"Cleanup" was cancelled',
+      body: 'Sana removed it, so there is nothing to attend.'
+    })
+  })
+})
+
+describe('NotificationWorker.notify email', () => {
+  const userId = '44444444-4444-4444-8444-444444444444'
+
+  function workerWith(preference: Record<string, unknown> | null, user: { email: string } | null) {
+    const tx = {
+      notification: { create: jest.fn(async ({ data }: { data: object }) => ({ id: 'n1', ...data })) },
+      user: { findFirst: jest.fn(async () => user) },
+      emailOutbox: { create: jest.fn(async () => ({})) }
+    }
+    const prisma = {
+      notificationPreference: { findUnique: jest.fn(async () => preference) },
+      $transaction: jest.fn(async (work: (client: typeof tx) => unknown) => work(tx))
+    }
+    const realtime = { publishNotification: jest.fn() }
+    return { worker: new NotificationWorker(prisma as never, realtime as never), tx }
+  }
+
+  const claimed = {
+    userId,
+    type: 'giveaway_claimed',
+    title: 'Bo will take "Potted plants"',
+    body: 'Reply in the conversation to agree a pickup time.',
+    link: '/messages/c1',
+    dedupe: ['evt']
+  }
+
+  it('queues an email for a notification that needs the member, with a link back', async () => {
+    const { worker, tx } = workerWith(null, { email: 'giver@example.com' })
+    await worker.notify(claimed)
+    expect(tx.emailOutbox.create).toHaveBeenCalledTimes(1)
+    const { data } = (tx.emailOutbox.create.mock.calls[0] as unknown as [{ data: { toEmail: string; subject: string; body: string } }])[0]
+    expect(data.toEmail).toBe('giver@example.com')
+    expect(data.subject).toBe('Bo will take "Potted plants"')
+    expect(data.body).toContain('Reply in the conversation to agree a pickup time.')
+    expect(data.body).toContain('/messages/c1')
+    expect(data.body).toContain('/notifications/preferences')
+  })
+
+  it('does not email when the member turned email off, has no verified address, or for everyday updates', async () => {
+    const off = workerWith({ community: true, email: false }, { email: 'giver@example.com' })
+    await off.worker.notify(claimed)
+    expect(off.tx.notification.create).toHaveBeenCalled()
+    expect(off.tx.emailOutbox.create).not.toHaveBeenCalled()
+
+    const unverified = workerWith(null, null)
+    await unverified.worker.notify(claimed)
+    expect(unverified.tx.emailOutbox.create).not.toHaveBeenCalled()
+
+    const everyday = workerWith(null, { email: 'giver@example.com' })
+    await everyday.worker.notify({ ...claimed, type: 'community_reaction' })
+    expect(everyday.tx.notification.create).toHaveBeenCalled()
+    expect(everyday.tx.emailOutbox.create).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing at all when the member turned the category off', async () => {
+    const { worker, tx } = workerWith({ community: false, email: true }, { email: 'giver@example.com' })
+    expect(await worker.notify(claimed)).toBeNull()
+    expect(tx.notification.create).not.toHaveBeenCalled()
+    expect(tx.emailOutbox.create).not.toHaveBeenCalled()
+  })
+})

@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { audit } from '../common/logger'
 import { PrismaService } from '../prisma/prisma.service'
+import { publicWebOrigin } from '../auth/email-links'
 import { MessagingGateway } from '../messaging/messaging.gateway'
 import { DOMAIN_EVENTS } from '../events/domain-events'
 import { OutboxRow, OutboxTable, drainOutbox, dueOutboxRows } from '../events/outbox-queue'
@@ -21,6 +22,24 @@ export interface NotificationIntent {
   link?: string
   /** Stable across redelivery, so a retry cannot duplicate a notification. */
   dedupe: string[]
+}
+
+/**
+ * The email that goes with a notification. Plain text, the same words as the
+ * notification, and a link back into the app. It never carries more than the
+ * in-app notification does, so nothing private reaches an inbox that the
+ * notification itself would not show.
+ */
+export function notificationEmail(to: string, intent: NotificationIntent) {
+  const origin = publicWebOrigin()
+  const lines = [intent.title, '']
+  if (intent.body) lines.push(intent.body, '')
+  if (intent.link) lines.push(`Open it in Neighborly: ${origin}${intent.link}`, '')
+  lines.push(
+    'Neighborly emails you only about updates that need you.',
+    `To stop these emails, change your notification settings: ${origin}/notifications/preferences`
+  )
+  return { toEmail: to, subject: intent.title.slice(0, 200), body: lines.join('\n') }
 }
 
 /** Plain wording for an exchange update, so nobody reads an enum name. */
@@ -131,8 +150,36 @@ const PREFERENCE_BY_TYPE: Record<string, keyof PreferenceFlags> = {
   mission_attendance_confirmed: 'requestUpdates',
   mission_participation_verified: 'requestUpdates',
   badge_earned: 'requestUpdates',
-  community_moderation_changed: 'requestUpdates'
+  community_moderation_changed: 'requestUpdates',
+  // Milestone 22. Giveaways, replies and reactions are about your own posts;
+  // RSVPs and changes are about events you organize or go to.
+  giveaway_claimed: 'community',
+  giveaway_withdrawn: 'community',
+  community_reply: 'community',
+  community_reaction: 'community',
+  event_rsvp: 'events',
+  event_changed: 'events',
+  event_cancelled: 'events'
 }
+
+/**
+ * The few notifications worth an email as well: someone is waiting on you,
+ * or a plan you made fell through. Everything else stays in the app, so a
+ * busy listing does not turn into a busy inbox.
+ */
+export const EMAILED_TYPES = new Set([
+  'giveaway_claimed',
+  'giveaway_withdrawn',
+  'event_changed',
+  'event_cancelled',
+  'offer_received',
+  'offer_accepted',
+  'job_applied',
+  'quote_requested',
+  'borrow_requested',
+  'borrow_approved',
+  'borrow_overdue'
+])
 
 export interface PreferenceFlags {
   newListings: boolean
@@ -142,6 +189,8 @@ export interface PreferenceFlags {
   matches: boolean
   savedSearches: boolean
   requestUpdates: boolean
+  events: boolean
+  community: boolean
 }
 
 /**
@@ -751,6 +800,82 @@ export class NotificationWorker implements OnModuleDestroy {
             dedupe: [eventId, String(index)]
           }))
 
+      // ------------------------------------------------ community (M22)
+      case DOMAIN_EVENTS.giveawayClaimed:
+        return [
+          {
+            userId: String(payload.recipientId ?? ''),
+            type: 'giveaway_claimed',
+            title: `${String(payload.actorName ?? 'A neighbor')} will take "${String(payload.item ?? 'your giveaway')}"`,
+            body: 'Reply in the conversation to agree a pickup time.',
+            link: payload.conversationId ? `/messages/${payload.conversationId}` : '/community?tab=giveaways',
+            dedupe: [eventId]
+          }
+        ].filter(intent => intent.userId && intent.userId !== actorId)
+
+      case DOMAIN_EVENTS.giveawayWithdrawn:
+        return [
+          {
+            userId: String(payload.recipientId ?? ''),
+            type: 'giveaway_withdrawn',
+            title: `"${String(payload.item ?? 'A giveaway')}" is no longer available`,
+            body: `${String(payload.actorName ?? 'The giver')} took it down, so there is nothing to pick up.`,
+            link: '/community?tab=giveaways',
+            dedupe: [eventId]
+          }
+        ].filter(intent => intent.userId && intent.userId !== actorId)
+
+      case DOMAIN_EVENTS.communityPostReplied:
+        return [
+          {
+            userId: String(payload.recipientId ?? ''),
+            type: 'community_reply',
+            title: `${String(payload.actorName ?? 'A neighbor')} replied to "${String(payload.postTitle ?? 'your post')}"`,
+            link: `/community?post=${payload.postId}`,
+            dedupe: [eventId]
+          }
+        ].filter(intent => intent.userId && intent.userId !== actorId)
+
+      case DOMAIN_EVENTS.communityPostReacted:
+        return [
+          {
+            userId: String(payload.recipientId ?? ''),
+            type: 'community_reaction',
+            title: `${String(payload.actorName ?? 'A neighbor')} reacted to "${String(payload.postTitle ?? 'your post')}"`,
+            link: `/community?post=${payload.postId}`,
+            dedupe: [eventId]
+          }
+        ].filter(intent => intent.userId && intent.userId !== actorId)
+
+      case DOMAIN_EVENTS.communityEventRsvped:
+        return recipientsOf(payload, actorId).map(userId => ({
+          userId,
+          type: 'event_rsvp',
+          title: `${String(payload.actorName ?? 'A neighbor')} is going to "${String(payload.eventTitle ?? 'your event')}"`,
+          link: `/community?event=${payload.eventId}`,
+          dedupe: [eventId]
+        }))
+
+      case DOMAIN_EVENTS.communityEventChanged:
+        return recipientsOf(payload, actorId).map(userId => ({
+          userId,
+          type: 'event_changed',
+          title: `"${String(payload.eventTitle ?? 'An event you are going to')}" moved`,
+          body: `It is now ${[payload.dateLabel, payload.timeLabel].filter(Boolean).join(' at ')}. Check you can still make it.`,
+          link: `/community?event=${payload.eventId}`,
+          dedupe: [eventId, userId]
+        }))
+
+      case DOMAIN_EVENTS.communityEventCancelled:
+        return recipientsOf(payload, actorId).map(userId => ({
+          userId,
+          type: 'event_cancelled',
+          title: `"${String(payload.eventTitle ?? 'An event you were going to')}" was cancelled`,
+          body: `${String(payload.actorName ?? 'The organizer')} removed it, so there is nothing to attend.`,
+          link: '/community?tab=events',
+          dedupe: [eventId, userId]
+        }))
+
       case DOMAIN_EVENTS.matchFound:
         // Handled by the saved-search alert worker, which evaluates the
         // persisted criteria rather than a single precomputed match.
@@ -764,30 +889,42 @@ export class NotificationWorker implements OnModuleDestroy {
   /** Writes one notification unless the preference or a duplicate blocks it. */
   async notify(intent: NotificationIntent) {
     const preferenceColumn = PREFERENCE_BY_TYPE[intent.type]
-    if (preferenceColumn) {
-      const preference = await this.prisma.notificationPreference.findUnique({
-        where: { userId: intent.userId },
-        select: { [preferenceColumn]: true } as never
-      })
-      if (preference && (preference as Record<string, unknown>)[preferenceColumn] === false) {
-        audit('notification.preference_suppressed', { userId: intent.userId, type: intent.type })
-        return null
-      }
+    const preference = (await this.prisma.notificationPreference.findUnique({
+      where: { userId: intent.userId },
+      select: { ...(preferenceColumn ? { [preferenceColumn]: true } : {}), email: true } as never
+    })) as Record<string, unknown> | null
+    if (preferenceColumn && preference && preference[preferenceColumn] === false) {
+      audit('notification.preference_suppressed', { userId: intent.userId, type: intent.type })
+      return null
     }
+    const wantsEmail = EMAILED_TYPES.has(intent.type) && preference?.email !== false
 
     const key = ['notification', intent.type, ...intent.dedupe, intent.userId].join(':')
     try {
-      const row = await this.prisma.notification.create({
-        data: {
-          userId: intent.userId,
-          type: intent.type,
-          title: intent.title.slice(0, 200),
-          body: intent.body?.slice(0, 500),
-          link: intent.link,
-          dedupeKey: key
-        }
+      // The email is written in the same transaction as the notification, so
+      // a redelivered event that hits the dedupe key cannot send a second one,
+      // and a crash cannot leave a notification whose email was never queued.
+      const { row, emailed } = await this.prisma.$transaction(async tx => {
+        const created = await tx.notification.create({
+          data: {
+            userId: intent.userId,
+            type: intent.type,
+            title: intent.title.slice(0, 200),
+            body: intent.body?.slice(0, 500),
+            link: intent.link,
+            dedupeKey: key
+          }
+        })
+        if (!wantsEmail) return { row: created, emailed: false }
+        const user = await tx.user.findFirst({
+          where: { id: intent.userId, status: 'ACTIVE', deletedAt: null, emailVerifiedAt: { not: null } },
+          select: { email: true }
+        })
+        if (!user) return { row: created, emailed: false }
+        await tx.emailOutbox.create({ data: notificationEmail(user.email, intent) })
+        return { row: created, emailed: true }
       })
-      audit('notification.created', { userId: intent.userId, type: intent.type })
+      audit('notification.created', { userId: intent.userId, type: intent.type, emailed })
       // Realtime push is best effort: the row is already durable, so a
       // disconnected client still sees it on its next fetch.
       this.realtime.publishNotification(intent.userId, row)

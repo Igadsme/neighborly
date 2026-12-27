@@ -121,6 +121,7 @@ export interface NotificationPreferences {
   priceDrops: boolean
   events: boolean
   community: boolean
+  email: boolean
 }
 
 export interface SavedSearchAlert {
@@ -1104,6 +1105,10 @@ export interface ApiJob {
   location: string
   remote: string
   deadline?: string | null
+  /** When "Apply by" names a day, the moment applications close; null when it does not. */
+  applicationsCloseAt?: string | null
+  /** False once that day has passed. Missing from older responses, which means open. */
+  applicationsOpen?: boolean
   tags?: string[]
   verified: boolean
   createdAt: string
@@ -1316,4 +1321,15 @@ export interface ApiGiveaway {
   claimed: boolean
   createdAt: string
   author: PublicUserCard
+}
+
+/** A giveaway the viewer posted, with who is taking it and where to talk to them. */
+export interface ApiMyGiveaway extends ApiGiveaway {
+  claimedBy: PublicUserCard | null
+  conversationId: string | null
+}
+
+/** A giveaway the viewer said they would take, with the conversation with the giver. */
+export interface ApiClaimedGiveaway extends ApiGiveaway {
+  conversationId: string | null
 }

@@ -80,4 +80,22 @@ describe('Jobs against real PostgreSQL', () => {
     const found = await service.list({ latitude: 33.78, longitude: -84.38, radiusMiles: 1, limit: 48, offset: 0 } as never)
     expect(found.map(item => item.id)).toContain(job.id)
   })
+
+  // Milestone 22: a job past its "apply by" day stops taking applications.
+  it('refuses applications after the apply-by day and says so on the job', async () => {
+    const yesterday = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10)
+    const nextWeek = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)
+    const closed = await service.create(owner, { ...input, title: 'Closed role', deadline: yesterday } as never)
+    const open = await service.create(owner, { ...input, title: 'Open role', deadline: nextWeek } as never)
+    const rolling = await service.create(owner, { ...input, title: 'Rolling role', deadline: 'Rolling' } as never)
+
+    expect(await service.get(closed.id)).toMatchObject({ applicationsOpen: false, applicationsCloseAt: expect.any(String) })
+    expect(await service.get(open.id)).toMatchObject({ applicationsOpen: true })
+    expect(await service.get(rolling.id)).toMatchObject({ applicationsOpen: true, applicationsCloseAt: null })
+
+    await expect(service.apply(other, closed.id, {} as never)).rejects.toThrow('Applications for this job closed on')
+    expect(await prisma.jobApplication.count({ where: { jobId: closed.id } })).toBe(0)
+    await expect(service.apply(other, open.id, {} as never)).resolves.toMatchObject({ id: expect.any(String) })
+    await expect(service.apply(other, rolling.id, {} as never)).resolves.toMatchObject({ id: expect.any(String) })
+  })
 })

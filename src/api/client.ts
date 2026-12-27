@@ -18,6 +18,8 @@ import type {
   ApiHousingSave,
   ApiServiceSave,
   ApiGiveaway,
+  ApiMyGiveaway,
+  ApiClaimedGiveaway,
   ApiHousing,
   ApiJob,
   ApiJobApplication,
@@ -1306,6 +1308,8 @@ export const api = {
       request<ApiLostFound>(`/community/lost-found/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     removeLostFound: (id: string) => request<unknown>(`/community/lost-found/${id}`, { method: "DELETE" }),
     giveaways: () => request<ApiGiveaway[]>("/community/giveaways"),
+    myGiveaways: () => request<ApiMyGiveaway[]>("/community/giveaways/mine"),
+    myClaims: () => request<ApiClaimedGiveaway[]>("/community/giveaways/claimed"),
     createGiveaway: (input: GiveawayInput) =>
       request<ApiGiveaway>("/community/giveaways", {
         method: "POST",
@@ -1315,7 +1319,7 @@ export const api = {
       request<ApiGiveaway>(`/community/giveaways/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     removeGiveaway: (id: string) => request<unknown>(`/community/giveaways/${id}`, { method: "DELETE" }),
     claim: (id: string) =>
-      request<{ claimed: boolean; giveaway: ApiGiveaway }>(
+      request<{ claimed: boolean; giveaway: ApiGiveaway; conversationId?: string | null }>(
         `/community/giveaways/${id}/claim`,
         { method: "POST" },
       ),
