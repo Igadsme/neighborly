@@ -148,17 +148,21 @@ describe("Phones", () => {
     storeSession("test-token", "user-1")
     window.history.replaceState({}, "", "/home")
     const { container } = render(<App />)
-    const phoneHeader = await waitFor(() => {
+    // The header can be replaced while the session and the page load, so look
+    // it up again each time rather than holding on to the first one found.
+    const phoneHeader = () => {
       const found = container.querySelector("header.md\\:hidden") as HTMLElement | null
       if (!found) throw new Error("phone header not rendered")
       return found
-    })
-    // The unread count arrives after the page settles, which takes longer when the whole suite runs at once.
-    const bell = await within(phoneHeader).findByRole("button", { name: "Notifications, 3 unread" }, { timeout: 5000 })
+    }
+    const bell = await waitFor(
+      () => within(phoneHeader()).getByRole("button", { name: "Notifications, 3 unread" }),
+      { timeout: 4000 },
+    )
     fireEvent.click(bell)
     await waitFor(() => expect(window.location.pathname).toBe("/notifications"))
 
-    fireEvent.click(within(phoneHeader).getByRole("button", { name: /Account menu/ }))
-    expect(within(phoneHeader).getByRole("button", { name: "Notifications" })).toBeTruthy()
-  })
+    fireEvent.click(within(phoneHeader()).getByRole("button", { name: /Account menu/ }))
+    expect(within(phoneHeader()).getByRole("button", { name: "Notifications" })).toBeTruthy()
+  }, 10_000)
 })
