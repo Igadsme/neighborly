@@ -53,6 +53,8 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
   const link = new URLSearchParams(query ?? '')
   const openId = link.get('open')
   const linkedTab = (['events', 'lost_found', 'giveaways'] as const).find(tab => tab === link.get('tab')) ?? 'feed'
+  // Post Listing sends "new=event" or "new=lost_found" so the form opens at once.
+  const startWith = link.get('new')
   const [activeTab, setActiveTab] = useState<Tab>(linkedTab)
   const [editing, setEditing] = useState<EditablePost | null>(null)
   const [notice, setNotice] = useState('')
@@ -84,14 +86,16 @@ export default function Community({ query, viewerId = null, onNavigate }: Commun
   const [comments, setComments] = useState<Record<string, ApiCommunityComment[]>>({})
   const [replyDraft, setReplyDraft] = useState('')
   const [replySending, setReplySending] = useState(false)
-  const [composer, setComposer] = useState<null | 'lost' | 'giveaway'>(null)
+  const [composer, setComposer] = useState<null | 'lost' | 'giveaway'>(
+    startWith === 'lost_found' ? 'lost' : startWith === 'giveaway' ? 'giveaway' : null,
+  )
   const [composerType, setComposerType] = useState<'lost' | 'found'>('lost')
   const [composerItem, setComposerItem] = useState('')
   const [neighborhood, setNeighborhood] = useNeighborhoodChoice()
   const [composerError, setComposerError] = useState('')
   const [composerSending, setComposerSending] = useState(false)
   const [composerSent, setComposerSent] = useState(false)
-  const [eventOpen, setEventOpen] = useState(false)
+  const [eventOpen, setEventOpen] = useState(startWith === 'event')
   const [contactingId, setContactingId] = useState<string | null>(null)
   const [more, setMore] = useState<Record<Tab, boolean>>(NO_MORE)
   const [loadingMore, setLoadingMore] = useState<Tab | null>(null)

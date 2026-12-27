@@ -105,6 +105,10 @@ function withoutMetadata(buffer: Buffer, contentType: string): Buffer | undefine
   }
 }
 
+/** Posts other than listings that can carry an uploaded photo. */
+export const POST_PHOTO_KINDS = ['housing', 'services', 'requests', 'avatars'] as const
+export type PostPhotoKind = (typeof POST_PHOTO_KINDS)[number]
+
 @Injectable()
 export class StorageService {
   private cachedClient?: S3Client
@@ -135,6 +139,16 @@ export class StorageService {
    */
   async putEvidence(listingId: string, buffer: Buffer, declaredType?: string): Promise<StoredObject> {
     return this.putPhoto(`evidence/${listingId}`, 'private', buffer, declaredType)
+  }
+
+  /**
+   * Stores one photo for a home, a service, a request or a member's profile.
+   * Like listing media these are shown to anyone who can see the post, so the
+   * object is public-read while the bucket stays private, and the owning id
+   * is part of the key so a bucket listing cannot be walked across owners.
+   */
+  async putPostPhoto(kind: PostPhotoKind, ownerId: string, buffer: Buffer, declaredType?: string): Promise<StoredObject> {
+    return this.putPhoto(`${kind}/${ownerId}`, 'public-read', buffer, declaredType)
   }
 
   /** The one way a photo gets into storage, so none skips a check. */
@@ -182,7 +196,7 @@ export class StorageService {
   /** Every photo in the bucket, including any that no row points at. */
   async *photoKeys(): AsyncGenerator<string> {
     const config = this.require()
-    for (const Prefix of ['listings/', 'evidence/']) {
+    for (const Prefix of ['listings/', 'evidence/', ...POST_PHOTO_KINDS.map(kind => `${kind}/`)]) {
       let ContinuationToken: string | undefined
       do {
         const page = await this.s3().send(
@@ -215,7 +229,7 @@ export class StorageService {
         Key: objectKey,
         ContentType: detected,
         Body: body,
-        ACL: objectKey.startsWith('listings/') ? 'public-read' : 'private'
+        ACL: objectKey.startsWith('evidence/') ? 'private' : 'public-read'
       })
     )
     return 'cleaned'

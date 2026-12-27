@@ -1,4 +1,5 @@
 import { Type } from 'class-transformer'
+import { HasText } from '../common/has-text'
 import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator'
 import { communityPostTypes, lostFoundKinds, reactionEmojis } from '../common/vertical-values'
 
@@ -7,7 +8,7 @@ export class CreatePostDto {
   type!: (typeof communityPostTypes)[number]
 
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title!: string
 
@@ -34,7 +35,7 @@ export class UpdatePostDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title?: string
 
@@ -89,7 +90,7 @@ export class CreateCommentDto {
 
 export class CreateEventDto {
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title!: string
 
@@ -131,7 +132,7 @@ export class CreateEventDto {
 export class UpdateEventDto {
   @IsOptional()
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title?: string
 
@@ -178,7 +179,7 @@ export class CreateLostFoundDto {
   type!: (typeof lostFoundKinds)[number]
 
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(200)
   item!: string
 
@@ -205,7 +206,7 @@ export class UpdateLostFoundDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(200)
   item?: string
 
@@ -228,7 +229,7 @@ export class UpdateLostFoundDto {
 
 export class CreateGiveawayDto {
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(200)
   item!: string
 
@@ -246,7 +247,7 @@ export class CreateGiveawayDto {
 export class UpdateGiveawayDto {
   @IsOptional()
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(200)
   item?: string
 

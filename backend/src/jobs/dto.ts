@@ -1,16 +1,17 @@
 import { Type } from 'class-transformer'
+import { HasText } from '../common/has-text'
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator'
 import { MAX_RADIUS_MILES } from '../common/geo-search'
 import { jobEmploymentTypes, jobWorkplaces } from '../common/vertical-values'
 
 export class CreateJobDto {
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title!: string
 
   @IsString()
-  @MinLength(2)
+  @HasText(2)
   @MaxLength(120)
   company!: string
 
@@ -82,13 +83,13 @@ export class CreateJobDto {
 export class UpdateJobDto {
   @IsOptional()
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title?: string
 
   @IsOptional()
   @IsString()
-  @MinLength(2)
+  @HasText(2)
   @MaxLength(120)
   company?: string
 

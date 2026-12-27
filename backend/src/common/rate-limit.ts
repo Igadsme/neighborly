@@ -34,6 +34,7 @@ export const rateLimitPolicies = {
   messaging: { env: 'RATE_LIMIT_MESSAGING', limit: 30, windowMs: 60 * 1000 },
   listings: { env: 'RATE_LIMIT_LISTINGS', limit: 20, windowMs: 60 * 60 * 1000 },
   listingImages: { env: 'RATE_LIMIT_LISTING_IMAGES', limit: 30, windowMs: 60 * 60 * 1000 },
+  postPhotos: { env: 'RATE_LIMIT_POST_PHOTOS', limit: 30, windowMs: 60 * 60 * 1000 },
   offers: { env: 'RATE_LIMIT_OFFERS', limit: 30, windowMs: 60 * 60 * 1000 },
   requests: { env: 'RATE_LIMIT_REQUESTS', limit: 20, windowMs: 60 * 60 * 1000 },
   reviews: { env: 'RATE_LIMIT_REVIEWS', limit: 30, windowMs: 60 * 60 * 1000 },

@@ -1,4 +1,5 @@
 import { OmitType, PartialType } from '@nestjs/swagger'
+import { HasText } from '../common/has-text'
 import { Transform, Type } from 'class-transformer'
 import {
   ArrayMaxSize,
@@ -61,7 +62,7 @@ export class CreateListingDto {
   categoryId!: string
 
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title!: string
 
@@ -163,7 +164,7 @@ export class UpdateListingDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title?: string
 

@@ -15,6 +15,8 @@ import { eventLabels, localDateTime } from "../lib/event-time"
 import { SERVICE_CATEGORIES } from "../lib/verticals"
 import { Modal } from "./a11y"
 import { Alert, primaryButton, secondaryButton } from "./account-ui"
+import PhotoPicker, { type ShownPhoto } from "./PhotoPicker"
+import { mediaSrc } from "../lib/view"
 import PostFields, { cents, fieldProblem, lines, type PostField, type PostValues } from "./post-fields"
 
 /** One of the member's own posts, with the row the API returned for it. */
@@ -320,6 +322,22 @@ function editorFor(post: EditablePost): Editor {
   }
 }
 
+/** The photos a home or a service already has, as the editor shows them. */
+function photosOf(post: EditablePost): ShownPhoto[] {
+  const params = "w=200&h=200&fit=crop&auto=format"
+  if (post.kind === "housing") {
+    return post.row.images.flatMap(image => {
+      const src = mediaSrc(image.url || image.objectKey || undefined, params)
+      return image.id && src ? [{ id: image.id, src }] : []
+    })
+  }
+  if (post.kind === "service") {
+    const src = mediaSrc(post.row.image || undefined, params)
+    return src ? [{ id: "current", src }] : []
+  }
+  return []
+}
+
 /** Lets the person who posted something change it or take it down. */
 export default function PostEditor({
   post,
@@ -336,6 +354,24 @@ export default function PostEditor({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [confirming, setConfirming] = useState(false)
+  // Homes keep several photos and a service keeps one. Other posts have none.
+  const photoRoom = post.kind === "housing" ? 8 : post.kind === "service" ? 1 : 0
+  const [savedPhotos, setSavedPhotos] = useState<ShownPhoto[]>(() => photosOf(post))
+  const [newPhotos, setNewPhotos] = useState<File[]>([])
+
+  /** Removes the photos taken off, then uploads the ones added. */
+  async function savePhotos() {
+    if (post.kind === "housing") {
+      for (const photo of photosOf(post)) {
+        if (!savedPhotos.some(kept => kept.id === photo.id)) await api.housing.removePhoto(post.row.id, photo.id)
+      }
+      for (const file of newPhotos) await api.housing.addPhoto(post.row.id, file)
+    }
+    if (post.kind === "service") {
+      if (newPhotos[0]) await api.services.setPhoto(post.row.id, newPhotos[0])
+      else if (post.row.image && !savedPhotos.length) await api.services.removePhoto(post.row.id)
+    }
+  }
 
   async function run(action: () => Promise<unknown>, done: string, failed: string) {
     setBusy(true)
@@ -353,7 +389,14 @@ export default function PostEditor({
     event.preventDefault()
     const problem = fieldProblem(editor.fields, values)
     if (problem) return setError(problem)
-    void run(() => editor.save(values), "Your changes are saved.", "Your changes could not be saved.")
+    void run(
+      async () => {
+        await editor.save(values)
+        await savePhotos()
+      },
+      "Your changes are saved.",
+      "Your changes could not be saved.",
+    )
   }
 
   return (
@@ -365,6 +408,16 @@ export default function PostEditor({
           values={values}
           onChange={(name, value) => setValues(current => ({ ...current, [name]: value }))}
         />
+        {photoRoom > 0 && (
+          <PhotoPicker
+            label={post.kind === "housing" ? "Photos of the home" : "A photo of your work"}
+            max={photoRoom}
+            files={newPhotos}
+            onChange={setNewPhotos}
+            saved={savedPhotos}
+            onRemoveSaved={id => setSavedPhotos(current => current.filter(photo => photo.id !== id))}
+          />
+        )}
         {error && <Alert tone="error">{error}</Alert>}
         <button type="submit" className={primaryButton()} disabled={busy}>
           {busy ? "Working…" : "Save changes"}

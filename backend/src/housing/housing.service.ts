@@ -7,6 +7,7 @@ import { locationForEdit, locationForPost } from '../common/neighborhoods'
 import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
 import { searchTerms, textMatchSql, textRankSql } from '../common/text-search'
+import { uploadedPhotoUrl } from '../photos/photo-url'
 import { PrismaService } from '../prisma/prisma.service'
 import { CreateHousingDto, ListHousingQuery, UpdateHousingDto } from './dto'
 
@@ -43,11 +44,13 @@ function withDistance<T extends { latitude: unknown; longitude: unknown }>(row: 
   return { ...rest, distanceMiles: milesFrom(viewer, { latitude, longitude }) }
 }
 
-function presentHousing<T extends { propertyType: string }>(row: T) {
+function presentHousing<T extends { propertyType: string; images?: Array<{ objectKey: string }> }>(row: T) {
   const { propertyType, ...rest } = row
   const publicRow = rest as T & { verified?: boolean }
   delete publicRow.verified
-  return { ...publicRow, type: propertyType }
+  // An uploaded photo gets the path it is served at. A stock photo id has none.
+  const images = row.images?.map(image => ({ ...image, url: uploadedPhotoUrl(image.objectKey) }))
+  return { ...publicRow, ...(images ? { images } : {}), type: propertyType }
 }
 
 @Injectable()

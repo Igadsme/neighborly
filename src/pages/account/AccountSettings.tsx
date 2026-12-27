@@ -13,6 +13,8 @@ import {
   ScreenTitle,
   secondaryButton,
 } from "../../components/account-ui"
+import { ACCEPTED_IMAGE_TYPES } from "../../components/listing/ImageManager"
+import { Avatar } from "../../components/ui"
 import { neighborhoodOptions } from "../../lib/neighborhoods"
 import {
   ALL_NOTIFICATIONS_ON,
@@ -94,6 +96,72 @@ export default function AccountSettings({ onSignedOut }: AccountSettingsProps) {
 
 // --------------------------------------------------------------------- profile
 
+/** A member's own profile picture: shown, replaced or removed at once. */
+function ProfilePicture({ avatarUrl, name, onSaved }: { avatarUrl: string | null; name: string; onSaved: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null)
+
+  async function change(run: () => Promise<unknown>, done: string, failed: string) {
+    setBusy(true)
+    setMessage(null)
+    try {
+      await run()
+      await onSaved()
+      setMessage({ tone: "success", text: done })
+    } catch (cause) {
+      setMessage({ tone: "error", text: readStatus(cause, failed) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function choose(file: File | undefined) {
+    if (!file) return
+    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+      setMessage({ tone: "error", text: "Choose a JPEG, PNG or WebP photo." })
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage({ tone: "error", text: "Choose a photo of 5 MB or less." })
+      return
+    }
+    void change(() => api.users.setAvatar(file), "Profile picture saved.", "That photo could not be saved.")
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-[#E8E6DF] p-4">
+      <Avatar src={avatarUrl ?? undefined} name={name || "You"} size="xl" />
+      <div className="space-y-2">
+        <label htmlFor="avatar" className="block text-sm font-medium text-[#1B2A4A]">
+          Profile picture
+        </label>
+        <input
+          id="avatar"
+          type="file"
+          accept={ACCEPTED_IMAGE_TYPES.join(",")}
+          disabled={busy}
+          onChange={event => {
+            choose(event.target.files?.[0])
+            event.target.value = ""
+          }}
+          className="block text-sm text-[#5A6B85]"
+        />
+        {avatarUrl && (
+          <button
+            type="button"
+            disabled={busy}
+            className={secondaryButton()}
+            onClick={() => void change(() => api.users.removeAvatar(), "Profile picture removed.", "The picture could not be removed.")}
+          >
+            Remove picture
+          </button>
+        )}
+        {message && <Alert tone={message.tone}>{message.text}</Alert>}
+      </div>
+    </div>
+  )
+}
+
 function ProfileTab({
   status,
   onSaved,
@@ -156,62 +224,65 @@ function ProfileTab({
   if (!loaded) return <Alert tone="info">Loading your profile…</Alert>
 
   return (
-    <form onSubmit={save} className="space-y-5" noValidate>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="firstName" label="First name">
+    <div className="space-y-6">
+      <ProfilePicture avatarUrl={status.avatarUrl} name={displayName || firstName} onSaved={onSaved} />
+      <form onSubmit={save} className="space-y-5" noValidate>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="firstName" label="First name">
+            <input
+              id="firstName"
+              value={firstName}
+              onChange={(event) => setFirstName(event.target.value)}
+              className={inputClass(null)}
+            />
+          </Field>
+          <Field id="lastName" label="Last name">
+            <input
+              id="lastName"
+              value={lastName}
+              onChange={(event) => setLastName(event.target.value)}
+              className={inputClass(null)}
+            />
+          </Field>
+        </div>
+        <Field id="displayName" label="Display name" hint="Shown on your listings and messages.">
           <input
-            id="firstName"
-            value={firstName}
-            onChange={(event) => setFirstName(event.target.value)}
+            id="displayName"
+            value={displayName}
+            onChange={(event) => setDisplayName(event.target.value)}
             className={inputClass(null)}
           />
         </Field>
-        <Field id="lastName" label="Last name">
-          <input
-            id="lastName"
-            value={lastName}
-            onChange={(event) => setLastName(event.target.value)}
+        <Field id="bio" label="Bio" hint="Up to 500 characters.">
+          <textarea
+            id="bio"
+            rows={4}
+            maxLength={500}
+            value={bio}
+            onChange={(event) => setBio(event.target.value)}
             className={inputClass(null)}
           />
         </Field>
-      </div>
-      <Field id="displayName" label="Display name" hint="Shown on your listings and messages.">
-        <input
-          id="displayName"
-          value={displayName}
-          onChange={(event) => setDisplayName(event.target.value)}
-          className={inputClass(null)}
-        />
-      </Field>
-      <Field id="bio" label="Bio" hint="Up to 500 characters.">
-        <textarea
-          id="bio"
-          rows={4}
-          maxLength={500}
-          value={bio}
-          onChange={(event) => setBio(event.target.value)}
-          className={inputClass(null)}
-        />
-      </Field>
-      <Field id="neighborhood" label="Neighborhood">
-        <select
-          id="neighborhood"
-          value={neighborhood}
-          onChange={(event) => setNeighborhood(event.target.value)}
-          className={inputClass(null)}
-        >
-          <option value="">Not set</option>
-          {neighborhoodOptions(neighborhood).map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-      </Field>
-      {error && <Alert tone="error">{error}</Alert>}
-      {saved && <Alert tone="success">Profile saved.</Alert>}
-      <button type="submit" className={primaryButton()} disabled={saving}>
-        {saving ? "Saving…" : "Save profile"}
-      </button>
-    </form>
+        <Field id="neighborhood" label="Neighborhood">
+          <select
+            id="neighborhood"
+            value={neighborhood}
+            onChange={(event) => setNeighborhood(event.target.value)}
+            className={inputClass(null)}
+          >
+            <option value="">Not set</option>
+            {neighborhoodOptions(neighborhood).map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        </Field>
+        {error && <Alert tone="error">{error}</Alert>}
+        {saved && <Alert tone="success">Profile saved.</Alert>}
+        <button type="submit" className={primaryButton()} disabled={saving}>
+          {saving ? "Saving…" : "Save profile"}
+        </button>
+      </form>
+    </div>
   )
 }
 

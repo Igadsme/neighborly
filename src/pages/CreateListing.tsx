@@ -73,8 +73,8 @@ const elsewhere: Record<string, { page: Page; id?: string }> = {
   housing: { page: "create-marketplace", id: "housing" },
   job: { page: "create-marketplace", id: "jobs" },
   service: { page: "create-marketplace", id: "services" },
-  event: { page: "community" },
-  "lost-found": { page: "community" },
+  event: { page: "community", id: "tab=events&new=event" },
+  "lost-found": { page: "community", id: "tab=lost_found&new=lost_found" },
 }
 
 const steps = ["Type", "Details", "Photos", "Preview", "Publish"]

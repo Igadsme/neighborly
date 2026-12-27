@@ -10,6 +10,7 @@ import { publicUserSelect } from '../common/public-user.select'
 import { cleanList, cleanText, sanitizeText } from '../common/text'
 import { DOMAIN_EVENTS } from '../events/domain-events'
 import { OutboxWriter } from '../events/outbox-writer'
+import { uploadedPhotoUrl } from '../photos/photo-url'
 import { PrismaService } from '../prisma/prisma.service'
 import { CreateQuoteDto, CreateServiceDto, ListServicesQuery, UpdateServiceDto } from './dto'
 
@@ -56,7 +57,8 @@ function presentService<T extends { imageKey: string | null }>(row: T) {
   delete publicRow.backgroundCheck
   delete publicRow.rating
   delete publicRow.reviewCount
-  return { ...publicRow, image: imageKey }
+  // An uploaded photo gets the path it is served at; a stock photo id stays as it is.
+  return { ...publicRow, image: uploadedPhotoUrl(imageKey) ?? imageKey }
 }
 
 function presentQuoteForProvider(quote: ProviderQuote) {

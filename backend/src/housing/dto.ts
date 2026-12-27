@@ -1,4 +1,5 @@
 import { Type } from 'class-transformer'
+import { HasText } from '../common/has-text'
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator'
 import { queryBoolean } from '../common/query-boolean'
 import { MAX_RADIUS_MILES } from '../common/geo-search'
@@ -6,7 +7,7 @@ import { housingListingTypes, housingPropertyTypes, housingSorts } from '../comm
 
 export class CreateHousingDto {
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title!: string
 
@@ -108,7 +109,7 @@ export class CreateHousingDto {
 export class UpdateHousingDto {
   @IsOptional()
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title?: string
 

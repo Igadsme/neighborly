@@ -199,6 +199,54 @@ describe("AccountSettings", () => {
     }))
   }
 
+  it("uploads a profile picture and shows it", async () => {
+    let avatarUrl: string | null = null
+    routes.push({
+      match: url => /\/users\/me\/status$/.test(url),
+      respond: async () => new Response(JSON.stringify({ ...status, avatarUrl }), { status: 200, headers: { "Content-Type": "application/json" } }),
+    })
+    seedAccountRoutes()
+    const sent: string[] = []
+    class FakeXhr {
+      upload = { onprogress: null }
+      status = 200
+      responseText = "{}"
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      onabort: (() => void) | null = null
+      url = ""
+      open(_method: string, url: string) {
+        this.url = url
+      }
+      setRequestHeader() {}
+      send() {
+        sent.push(this.url)
+        avatarUrl = `/api/v1/media/avatars/${userId}/33333333-3333-4333-8333-333333333333.png`
+        setTimeout(() => this.onload?.(), 0)
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", FakeXhr)
+    route(/\/users\/me\/avatar$/, () => ({ status: 204 }))
+    render(<AccountSettings onSignedOut={() => {}} />)
+
+    const input = await screen.findByLabelText("Profile picture")
+    const pdf = new File(["%PDF"], "cv.pdf", { type: "application/pdf" })
+    fireEvent.change(input, { target: { files: [pdf] } })
+    expect(await screen.findByText("Choose a JPEG, PNG or WebP photo.")).toBeTruthy()
+    expect(sent).toHaveLength(0)
+
+    const photo = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "me.png", { type: "image/png" })
+    fireEvent.change(input, { target: { files: [photo] } })
+    expect(await screen.findByText("Profile picture saved.")).toBeTruthy()
+    expect(sent).toEqual([expect.stringContaining("/users/me/avatar")])
+    const shown = document.querySelector(`img[src*="/api/v1/media/avatars/${userId}/"]`)
+    expect(shown).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove picture" }))
+    expect(await screen.findByText("Profile picture removed.")).toBeTruthy()
+    expect(calls.some(call => call.method === "DELETE" && call.url.endsWith("/users/me/avatar"))).toBe(true)
+  })
+
   it("saves profile changes and reports success", async () => {
     seedAccountRoutes()
     route(/\/users\/me\/profile$/, () => ({ body: { ok: true } }))

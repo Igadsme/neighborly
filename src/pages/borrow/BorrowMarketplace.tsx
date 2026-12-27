@@ -3,6 +3,7 @@ import { api, readError } from "../../api/client"
 import type { BorrowAvailability, BorrowableItem, BorrowItemPage } from "../../api/types"
 import { Alert, Field, ScreenTitle, inputClass, primaryButton, secondaryButton } from "../../components/account-ui"
 import { dayToIso, laterDayToIso } from "../../lib/event-time"
+import { borrowPhotoSrc } from "../../lib/view"
 
 const PAGE_SIZE = 12
 
@@ -150,6 +151,14 @@ export function ItemCard({
 }) {
   return (
     <article className="flex h-full flex-col rounded-2xl border border-[#E8E6DF] bg-white p-4">
+      {item.images?.[0] && (
+        <img
+          src={borrowPhotoSrc(item.images[0].objectKey)}
+          alt=""
+          loading="lazy"
+          className="mb-3 h-36 w-full rounded-xl object-cover bg-[#EEF0F5]"
+        />
+      )}
       <h2 className="font-display text-lg font-semibold text-[#1B2A4A]">{item.title}</h2>
       <p className="mt-1 text-sm text-[#5A6B85]">
         Lent by {item.seller?.profile?.displayName || item.seller?.profile?.firstName || "a neighbor"}

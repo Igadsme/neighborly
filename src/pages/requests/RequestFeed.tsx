@@ -9,6 +9,7 @@ import {
   ScreenTitle,
   secondaryButton,
 } from "../../components/account-ui"
+import { uploadedPhotoSrc } from "../../lib/view"
 
 interface RequestFeedProps {
   onNavigate: (page: string, id?: string) => void
@@ -212,6 +213,14 @@ export function RequestCard({
 }) {
   return (
     <article className="h-full rounded-2xl border border-[#E8E6DF] bg-white p-4">
+      {request.imageKey && (
+        <img
+          src={uploadedPhotoSrc(request.imageKey) ?? ""}
+          alt=""
+          loading="lazy"
+          className="mb-3 h-36 w-full rounded-xl object-cover bg-[#EEF0F5]"
+        />
+      )}
       <div className="flex items-start justify-between gap-3">
         <h2 className="font-display text-lg font-semibold text-[#1B2A4A]">{request.title}</h2>
         {request.status && <StatusPill status={request.status} />}

@@ -361,6 +361,14 @@ function queryString(query: object) {
 }
 
 /** What staff see of a reported thing, read when the queue loads. */
+/** A photo on a home, as the API returns it. */
+export interface PostPhoto {
+  id: string
+  objectKey: string
+  sortOrder: number
+  url: string | null
+}
+
 export interface ReportPreview {
   /** The page that shows it, named as site-wide search names it. */
   kind: string | null
@@ -510,6 +518,9 @@ export const api = {
     unfollow: (id: string) =>
       request<{ following: boolean }>(`/users/${id}/follow`, { method: "DELETE" }),
     accountStatus: () => request<AccountStatus>("/users/me/status"),
+    setAvatar: (file: File, onProgress?: (fraction: number) => void) =>
+      uploadWithProgress<{ avatarUrl: string }>("/users/me/avatar", file, onProgress),
+    removeAvatar: () => request<{ avatarUrl: null }>("/users/me/avatar", { method: "DELETE" }),
     updateProfile: (input: AccountProfileInput) =>
       request<CurrentUser>("/users/me/profile", {
         method: "PATCH",
@@ -1065,6 +1076,10 @@ export const api = {
       >("/categories"),
   },
   requests: {
+    setPhoto: (id: string, file: File, onProgress?: (fraction: number) => void) =>
+      uploadWithProgress<{ imageKey: string; image: string }>(`/requests/${id}/photo`, file, onProgress),
+    removePhoto: (id: string) =>
+      request<{ imageKey: null; image: null }>(`/requests/${id}/photo`, { method: "DELETE" }),
     /** Server-side filtering, sorting, and pagination. */
     list: (query: RequestQuery = {}) => {
       const params = new URLSearchParams()
@@ -1224,6 +1239,10 @@ export const api = {
       }),
   },
   housing: {
+    addPhoto: (id: string, file: File, onProgress?: (fraction: number) => void) =>
+      uploadWithProgress<PostPhoto[]>(`/housing/${id}/photos`, file, onProgress),
+    removePhoto: (id: string, imageId: string) =>
+      request<PostPhoto[]>(`/housing/${id}/photos/${imageId}`, { method: "DELETE" }),
     list: (query: HousingQuery = {}) =>
       request<ApiHousing[]>(`/housing${queryString(query)}`),
     create: (input: HousingCreateInput) =>
@@ -1257,6 +1276,9 @@ export const api = {
     remove: (id: string) => request<unknown>(`/jobs/${id}`, { method: "DELETE" }),
   },
   services: {
+    setPhoto: (id: string, file: File, onProgress?: (fraction: number) => void) =>
+      uploadWithProgress<{ image: string | null }>(`/services/${id}/photo`, file, onProgress),
+    removePhoto: (id: string) => request<{ image: null }>(`/services/${id}/photo`, { method: "DELETE" }),
     list: (query: ServiceQuery = {}) =>
       request<ApiServiceListing[]>(`/services${queryString(query)}`),
     categoryCounts: () => request<Record<string, number>>("/services/category-counts"),

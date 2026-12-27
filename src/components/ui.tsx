@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode, type ButtonHTMLAttributes } from "react"
 import { readStatus } from "../api/client"
+import { mediaUrl } from "../api/base-url"
 import { hasDisplayableRating } from "../lib/ratings"
 import { useSaved, type SavedKind } from "../lib/saved"
 import { distanceLabel, mediaSrc, priceLabel } from "../lib/view"
@@ -178,7 +179,9 @@ export function Avatar({
     ? null
     : /^https?:\/\//.test(src)
       ? src
-      : `https://images.unsplash.com/${src}?w=80&h=80&fit=crop&auto=format`
+      : src.startsWith("/")
+        ? mediaUrl(src)
+        : `https://images.unsplash.com/${src}?w=80&h=80&fit=crop&auto=format`
 
   return (
     <div className={`relative flex-shrink-0 ${className}`}>

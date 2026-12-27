@@ -51,8 +51,6 @@ interface PostRow {
   live: boolean
 }
 
-const liveWhere = { deletedAt: null, status: 'PUBLISHED' } as const
-
 /**
  * The six kinds of post share a shape but not a table, so each one says how
  * to read it and how to take it down. A reporter can only report a post

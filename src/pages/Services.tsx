@@ -10,6 +10,7 @@ import { mediaSrc } from '../lib/view'
 import { serviceCard, type ServiceCard } from '../lib/verticals'
 import { ShowMore, useLoadMore } from '../lib/load-more'
 import { ReportButton, useReport } from '../components/ReportDialog'
+import PhotoPicker, { uploadEach } from '../components/PhotoPicker'
 
 interface ServicesProps {
   /** `open=<id>` shows one service, as linked from a share or a saved item. */
@@ -59,6 +60,8 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
   const [providerPrice, setProviderPrice] = useState('')
   const [providerLocation, setProviderLocation] = useState('')
   const [providerAvailability, setProviderAvailability] = useState('')
+  const [providerPhotos, setProviderPhotos] = useState<File[]>([])
+  const [providerNote, setProviderNote] = useState('')
   const [providerError, setProviderError] = useState('')
   const [providerSending, setProviderSending] = useState(false)
   const [providerSent, setProviderSent] = useState(false)
@@ -182,7 +185,7 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
     setProviderSending(true)
     setProviderError('')
     try {
-      await api.services.create({
+      const created = await api.services.create({
         title: providerTitle.trim(),
         businessName: providerBusiness.trim(),
         description: providerDescription.trim(),
@@ -191,7 +194,12 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
         location: providerLocation.trim(),
         availability: providerAvailability.trim(),
       })
+      const note = await uploadEach(providerPhotos, (file) => api.services.setPhoto(created.id, file))
+      setProviderNote(note ?? '')
+      setProviderPhotos([])
       setProviderSent(true)
+      // A photo that did not upload is said, and stays said until it is closed.
+      if (note) return
       window.setTimeout(() => {
         setProviderOpen(false)
         setProviderSent(false)
@@ -202,6 +210,15 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
       setProviderError(readStatus(cause, 'Unable to publish this service.'))
       setProviderSending(false)
     }
+  }
+
+  function closeProvider() {
+    setProviderOpen(false)
+    if (!providerSent) return
+    setProviderSent(false)
+    setProviderSending(false)
+    setProviderNote('')
+    setReloadKey((key) => key + 1)
   }
 
   return (
@@ -521,10 +538,10 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
 
       {providerOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-end md:items-center justify-center p-4">
-          <DialogPanel label="Become a provider" onClose={() => setProviderOpen(false)} className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up max-h-[90vh] overflow-y-auto">
+          <DialogPanel label="Become a provider" onClose={closeProvider} className="bg-white rounded-3xl w-full max-w-md p-6 animate-fade-in-up max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-display text-xl font-semibold text-[#1B2A4A]">Become a provider</h2>
-              <button onClick={() => setProviderOpen(false)} aria-label="Close" className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
+              <button onClick={closeProvider} aria-label="Close" className="w-8 h-8 rounded-full bg-[#F5F4EF] flex items-center justify-center">
                 <Icon name="x" size={14} />
               </button>
             </div>
@@ -533,6 +550,7 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
                 <div className="text-4xl mb-3">🎉</div>
                 <p className="font-semibold text-[#1B2A4A]">Service published</p>
                 <p className="text-sm text-[#5C6E8A]">Neighbors can request a quote.</p>
+                {providerNote && <div className="mt-3 text-left"><InlineAlert message={providerNote} /></div>}
               </div>
             ) : (
               <div className="space-y-3">
@@ -545,6 +563,7 @@ export default function Services({ query: routeQuery, viewerId = null, onNavigat
                 <input value={providerPrice} onChange={(event) => setProviderPrice(event.target.value)} aria-label="Starting price in dollars" placeholder="Starting price in dollars" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
                 <input value={providerLocation} onChange={(event) => setProviderLocation(event.target.value)} aria-label="Location" placeholder="Location" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
                 <input value={providerAvailability} onChange={(event) => setProviderAvailability(event.target.value)} aria-label="Availability" placeholder="Availability" className="w-full h-11 px-3 bg-[#F5F4EF] border border-[#E8E6DF] rounded-xl text-sm" />
+                <PhotoPicker label="A photo of your work (optional)" max={1} files={providerPhotos} onChange={setProviderPhotos} />
                 <InlineAlert message={providerError} />
                 <Button variant="primary" size="lg" fullWidth disabled={providerSending} onClick={() => void publishService()}>
                   {providerSending ? 'Publishing...' : 'Publish service'}

@@ -829,6 +829,8 @@ export interface BorrowAvailability {
 }
 
 export interface ApiRequestSummary {
+  /** An uploaded photo of what is wanted, if the requester added one. */
+  imageKey?: string | null
   categoryId?: string
   minBudgetCents?: number | null
   budgetFlexible?: boolean
@@ -1080,7 +1082,7 @@ export interface ApiHousing {
   distanceMiles?: number | null
   createdAt: string
   owner: PublicUserCard
-  images: Array<{ id?: string; objectKey?: string | null; sortOrder?: number }>
+  images: Array<{ id?: string; objectKey?: string | null; sortOrder?: number; url?: string | null }>
 }
 
 export interface JobQuery {

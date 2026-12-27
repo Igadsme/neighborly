@@ -1,4 +1,5 @@
 import { Transform, Type } from 'class-transformer'
+import { HasText } from '../common/has-text'
 import {
   ArrayMaxSize,
   IsArray,
@@ -49,7 +50,7 @@ export class CreateBorrowableItemDto {
   categoryId!: string
 
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title!: string
 
@@ -132,7 +133,7 @@ export class UpdateBorrowableItemDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(3)
+  @HasText(3)
   @MaxLength(140)
   title?: string
 

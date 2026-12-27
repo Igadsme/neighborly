@@ -39,6 +39,7 @@ const publicRequestSelect = {
   radiusMiles: true,
   deadline: true,
   urgency: true,
+  imageKey: true,
   mode: true,
   status: true,
   createdAt: true,

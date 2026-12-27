@@ -24,6 +24,16 @@ export function mediaSrc(image: string | undefined, unsplashParams: string) {
   return `https://images.unsplash.com/${image}?${unsplashParams}`
 }
 
+/** Where an uploaded photo is served, from the key the API stored it under. */
+export function uploadedPhotoSrc(objectKey: string | null | undefined) {
+  return objectKey ? mediaUrl(`/api/v1/media/${objectKey}`) : null
+}
+
+/** A borrowable item's photo: an upload by its key, or a stock photo by its id. */
+export function borrowPhotoSrc(objectKey: string, unsplashParams = "w=600&h=400&fit=crop&auto=format") {
+  return objectKey.startsWith("listings/") ? (uploadedPhotoSrc(objectKey) ?? "") : (mediaSrc(objectKey, unsplashParams) ?? "")
+}
+
 /** An uploaded photo has a `url`; one that is only a stock photo id does not. */
 function displayableImage(image: { url?: string; objectKey?: string }) {
   if (image.url) return mediaUrl(image.url)

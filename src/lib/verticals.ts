@@ -177,7 +177,8 @@ export function housingCard(
     pets: row.pets,
     furnished: row.furnished,
     utilities: row.utilities || "N/A",
-    images: row.images.map((image) => image.objectKey || "").filter(Boolean),
+    // An uploaded photo comes with the path it is served at; a stock photo is an id.
+    images: row.images.map((image) => image.url || image.objectKey || "").filter(Boolean),
     verified: row.verified,
     ownerId: row.owner.id,
     distanceMiles: row.distanceMiles ?? null,

@@ -81,6 +81,8 @@ const itemSelect = {
   updatedAt: true,
   deletedAt: true,
   category: true,
+  // A borrowable item is a listing, so it shows the listing's photos.
+  images: { orderBy: { sortOrder: 'asc' }, select: { id: true, objectKey: true, sortOrder: true } },
   seller: { select: publicUserSelect }
 } satisfies Prisma.ListingSelect
 

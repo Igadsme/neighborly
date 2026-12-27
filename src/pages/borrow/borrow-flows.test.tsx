@@ -237,6 +237,59 @@ describe("BorrowItemScreen", () => {
   })
 })
 
+describe("lending photos and place names", () => {
+  it("shows the item's photos and its area by name, never as coordinates", async () => {
+    route(/\/borrow\/items\/[^/]+$/, () =>
+      item({
+        neighborhood: null,
+        city: "Decatur",
+        approximateLocation: { lat: 33.7748, lng: -84.2963 },
+        images: [{ id: "img-1", objectKey: `listings/${listingId}/66666666-6666-4666-8666-666666666666.png`, sortOrder: 0 }],
+      })
+    )
+    route(/\/availability/, () => ({ minNoticeHours: 12, windows: [], reserved: [] }))
+    render(<BorrowItemScreen listingId={listingId} viewerId={borrowerId} onNavigate={() => undefined} />)
+    await screen.findByRole("heading", { name: "Cordless drill" })
+    expect(screen.getByText("Decatur")).toBeTruthy()
+    expect(screen.queryByText(/33\.77|84\.29/)).toBeNull()
+    const strip = screen.getByLabelText("Photos of Cordless drill")
+    expect((strip.querySelector("img") as HTMLImageElement).src).toContain(`/api/v1/media/listings/${listingId}/`)
+  })
+
+  it("uploads the photos chosen for an item once it is listed", async () => {
+    const sent: string[] = []
+    class FakeXhr {
+      upload = { onprogress: null }
+      status = 200
+      responseText = "{}"
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      onabort: (() => void) | null = null
+      url = ""
+      open(_method: string, url: string) {
+        this.url = url
+      }
+      setRequestHeader() {}
+      send() {
+        sent.push(this.url)
+        setTimeout(() => this.onload?.(), 0)
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", FakeXhr)
+    route(/\/borrow\/items$/, () => item())
+    const onDone = vi.fn()
+    render(<BorrowItemForm categories={[{ id: "cat-1", name: "Tools" }]} onDone={onDone} onNavigate={() => undefined} />)
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Cordless drill" } })
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "A reliable drill." } })
+    fireEvent.change(screen.getByLabelText("Usage instructions"), { target: { value: "Charge them." } })
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "drill.png", { type: "image/png" })
+    fireEvent.change(screen.getByLabelText("Photos of the item (optional)"), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole("button", { name: "List it for borrowing" }))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(sent).toEqual([expect.stringContaining(`/listings/${listingId}/images`)])
+  })
+})
+
 describe("BorrowItemForm", () => {
   const categories = [{ id: "cat-1", name: "Tools" }]
 

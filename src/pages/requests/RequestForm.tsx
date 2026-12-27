@@ -9,7 +9,9 @@ import {
   ScreenTitle,
   secondaryButton,
 } from "../../components/account-ui"
+import PhotoPicker, { uploadEach } from "../../components/PhotoPicker"
 import { dayEndToIso, localDay } from "../../lib/event-time"
+import { uploadedPhotoSrc } from "../../lib/view"
 
 interface RequestFormProps {
   onDone: (request: ApiRequestSummary) => void
@@ -47,6 +49,10 @@ export default function RequestForm({
   existing,
 }: RequestFormProps) {
   const [title, setTitle] = useState(existing?.title ?? "")
+  const [photos, setPhotos] = useState<File[]>([])
+  const [savedPhoto, setSavedPhoto] = useState(existing?.imageKey ?? null)
+  // A request that saved while its photo did not upload, kept so the person can go on.
+  const [savedWithoutPhoto, setSavedWithoutPhoto] = useState<{ result: ApiRequestSummary; note: string } | null>(null)
   const [description, setDescription] = useState(existing?.description ?? "")
   const [categoryId, setCategoryId] = useState(existing?.categoryId ?? categories[0]?.id ?? "")
   const [mode, setMode] = useState<string>(existing?.mode ?? "BUY")
@@ -129,12 +135,27 @@ export default function RequestForm({
       const result = existing
         ? await api.requests.update(existing.id, payload())
         : await api.requests.create({ ...payload(), publish: true } as never)
-      onDone(result)
+      await finish(result)
     } catch (cause) {
       setError(readStatus(cause, "That request could not be saved."))
     } finally {
       setSaving(false)
     }
+  }
+
+  /** Saves the photo change once the request exists, then moves on. */
+  async function finish(result: ApiRequestSummary) {
+    let note: string | null = null
+    if (photos.length) {
+      note = await uploadEach(photos, file => api.requests.setPhoto(result.id, file))
+    } else if (existing?.imageKey && !savedPhoto) {
+      note = await api.requests
+        .removePhoto(result.id)
+        .then(() => null)
+        .catch(cause => `Your request was saved, but the photo was not removed. ${readStatus(cause, "Try again.")}`)
+    }
+    if (note) setSavedWithoutPhoto({ result, note })
+    else onDone(result)
   }
 
   async function saveDraft() {
@@ -147,7 +168,7 @@ export default function RequestForm({
     setSaving(true)
     try {
       const result = await api.requests.saveDraft(payload() as never)
-      onDone(result)
+      await finish(result)
     } catch (cause) {
       setError(readError(cause, "That draft could not be saved."))
     } finally {
@@ -324,8 +345,26 @@ export default function RequestForm({
           </select>
         </Field>
 
+        <PhotoPicker
+          label="A photo of what you need (optional)"
+          hint="It helps neighbors see what would work. JPEG, PNG or WebP, up to 5 MB."
+          max={1}
+          files={photos}
+          onChange={setPhotos}
+          saved={savedPhoto ? [{ id: savedPhoto, src: uploadedPhotoSrc(savedPhoto) ?? "" }] : []}
+          onRemoveSaved={() => setSavedPhoto(null)}
+        />
+
         {error && title.trim().length >= 3 && description.trim().length >= 10 && (
           <Alert tone="error">{error}</Alert>
+        )}
+        {savedWithoutPhoto && (
+          <div className="space-y-2">
+            <Alert tone="error">{savedWithoutPhoto.note}</Alert>
+            <button type="button" className={secondaryButton()} onClick={() => onDone(savedWithoutPhoto.result)}>
+              Continue without it
+            </button>
+          </div>
         )}
 
         <div className="flex flex-col gap-2 sm:flex-row">

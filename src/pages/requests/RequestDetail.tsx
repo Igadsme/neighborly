@@ -20,7 +20,7 @@ import CounterForm from "../../components/offers/CounterForm"
 import CounterHistory from "../../components/offers/CounterHistory"
 import { acceptLabel, isOpenOffer, theirTerms } from "../../lib/offers"
 import { HOME_CITY } from "../../lib/neighborhoods"
-import { personName } from "../../lib/view"
+import { personName, uploadedPhotoSrc } from "../../lib/view"
 import { StatusPill, formatBudget } from "./RequestFeed"
 
 interface RequestDetailProps {
@@ -201,6 +201,13 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
           <h1 className="font-display text-2xl font-semibold text-[#1B2A4A]">{request.title}</h1>
           <StatusPill status={status} />
         </div>
+        {request.imageKey && (
+          <img
+            src={uploadedPhotoSrc(request.imageKey) ?? ""}
+            alt={`Photo for ${request.title}`}
+            className="max-h-80 w-full rounded-2xl object-cover bg-[#EEF0F5]"
+          />
+        )}
         <p className="text-sm text-[#5A6B85]">
           Posted by {request.requester?.profile?.displayName || request.requester?.profile?.firstName || "a neighbor"}
           {request.category?.name ? ` · ${request.category.name}` : ""}
@@ -235,14 +242,11 @@ export default function RequestDetail({ requestId, viewerId, onNavigate }: Reque
               <dd className="inline">{request.urgency}</dd>
             </div>
           )}
-          {/* The requester sees a coarse area only; exact coordinates are
-              never sent to any client. */}
-          {request.approximateLocation && (
+          {/* Only an area name is shown, never map coordinates. */}
+          {!request.neighborhood && request.approximateLocation && (
             <div>
-              <dt className="inline font-medium text-[#1B2A4A]">Approximate area: </dt>
-              <dd className="inline">
-                {request.approximateLocation.lat.toFixed(1)}, {request.approximateLocation.lng.toFixed(1)}
-              </dd>
+              <dt className="inline font-medium text-[#1B2A4A]">Area: </dt>
+              <dd className="inline">{request.city || HOME_CITY}</dd>
             </div>
           )}
         </dl>
