@@ -146,6 +146,8 @@ For exact frontend and backend frameworks, inspect the checked-in package manife
 
 ## Local development
 
+To try the app without installing anything, [open a test copy in your browser](docs/TEST_IN_BROWSER.md) with GitHub Codespaces. The steps below are for running it on your own machine.
+
 ### Prerequisites
 
 - macOS, Linux, or another supported development environment

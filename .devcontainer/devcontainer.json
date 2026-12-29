@@ -1,0 +1,19 @@
+// Runs the whole app in GitHub Codespaces, so nothing is installed on your own
+// computer. How to use it: docs/TEST_IN_BROWSER.md
+{
+  "name": "Neighborly test copy",
+  // The Codespaces default image. It is already on GitHub's machines, and it
+  // does not count toward the free storage allowance.
+  "image": "mcr.microsoft.com/devcontainers/universal:latest",
+  "hostRequirements": { "cpus": 2 },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "waitFor": "postStartCommand",
+  "forwardPorts": [8443, 8444, 8025],
+  "portsAttributes": {
+    "8443": { "label": "Neighborly", "onAutoForward": "openBrowserOnce" },
+    "8444": { "label": "Neighborly, second neighbor", "onAutoForward": "silent" },
+    "8025": { "label": "Test email inbox", "onAutoForward": "silent" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" }
+}

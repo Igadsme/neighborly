@@ -1,0 +1,29 @@
+# Added to docker-compose.yml by .devcontainer/env.sh. Test copy only.
+services:
+  # Same photo storage image as CI.
+  photos:
+    image: rustfs/rustfs:1.0.1
+    environment:
+      RUSTFS_ACCESS_KEY: neighborly-test
+      RUSTFS_SECRET_KEY: neighborly-test-only
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - neighborly-test-photos:/data
+    # The new volume is owned by root, and the image user is not.
+    user: "0:0"
+  # Catches every email the app sends and shows it on a web page. Nothing
+  # leaves the machine.
+  mail:
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_DATABASE: /data/mail.db
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    volumes:
+      - neighborly-test-mail:/data
+
+volumes:
+  neighborly-test-photos:
+  neighborly-test-mail:
