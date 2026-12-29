@@ -49,6 +49,10 @@ type Page =
   | "passport-privacy"
   | "staff-queue"
   | "exchange-disputes"
+  | "beta-invites"
+  | "terms"
+  | "privacy"
+  | "unsubscribe"
   | "job-applicants"
   | "service-quotes"
   | "borrow"
@@ -165,6 +169,7 @@ export default function Navigation({
         { label: "Report queue", page: "report-queue" as Page },
         { label: "Moderation queue", page: "staff-queue" as Page },
         { label: "Disputed exchanges", page: "exchange-disputes" as Page },
+        { label: "Beta invites", page: "beta-invites" as Page },
         ACCOUNT_ITEMS[ACCOUNT_ITEMS.length - 1],
       ]
     : ACCOUNT_ITEMS

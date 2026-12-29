@@ -80,3 +80,7 @@ artifacts/final-audit-*/*.png
 # Browser journey output. CI uploads it when a run needs looking into.
 playwright-report-e2e/
 test-results/
+
+# Left on a deploy host by scripts/deploy-host.sh.
+/.deploy/
+/backups/

@@ -1,5 +1,7 @@
 # Launch checklist
 
+> Superseded by `docs/PRE_LAUNCH_CHECKLIST.md`, which reflects milestones 17 to 25. Kept for history; some rows here (photo uploads, for example) are out of date.
+
 Product Owner: Imani Gad. This checklist is the Phase 7 preparation list. **Checking a prep row does not authorize a launch.**
 
 **NOT LAUNCHED / NOT DEPLOYED.** Do not treat a green CI run, Phase 6 staging QA (P0/P1 = 0), or a local Compose stack as a production launch.

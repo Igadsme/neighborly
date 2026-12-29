@@ -84,6 +84,10 @@ const STATIC_PAGES: Record<string, string> = {
   "/reports": "report-queue",
   "/staff": "staff-queue",
   "/staff/exchanges": "exchange-disputes",
+  "/staff/invites": "beta-invites",
+  "/terms": "terms",
+  "/privacy": "privacy",
+  "/unsubscribe": "unsubscribe",
   "/jobs/applicants": "job-applicants",
   "/services/quotes": "service-quotes",
   "/borrow": "borrow",
@@ -97,7 +101,7 @@ const STATIC_PAGES: Record<string, string> = {
 }
 
 /** Screens whose query string says what to search for or which post to open. */
-const TAKES_QUERY = new Set(["explore", "create-marketplace", "housing", "services", "jobs", "community"])
+const TAKES_QUERY = new Set(["explore", "create-marketplace", "housing", "services", "jobs", "community", "unsubscribe"])
 
 export function parsePath(pathname: string): ParsedRoute {
   const path = normalizePath(pathname)
@@ -258,6 +262,14 @@ export function pathFor(page: string, id?: string): string | null {
       return "/staff"
     case "exchange-disputes":
       return "/staff/exchanges"
+    case "beta-invites":
+      return "/staff/invites"
+    case "terms":
+      return "/terms"
+    case "privacy":
+      return "/privacy"
+    case "unsubscribe":
+      return id ? `/unsubscribe?${id}` : "/unsubscribe"
     case "job-applicants":
       return "/jobs/applicants"
     case "service-quotes":

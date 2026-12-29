@@ -1,5 +1,8 @@
 import { NotificationWorker } from './notification-worker'
 
+// Unsubscribe links in notification emails are signed with a key derived from it.
+process.env.JWT_SECRET ||= 'unit-test-jwt-secret-32-characters-min'
+
 /**
  * The event-to-notification mapping is pure, so it is tested without a
  * database. What matters is that a member is never notified about their own
@@ -500,6 +503,15 @@ describe('NotificationWorker.notify email', () => {
     expect(data.body).toContain('Reply in the conversation to agree a pickup time.')
     expect(data.body).toContain('/messages/c1')
     expect(data.body).toContain('/notifications/preferences')
+    expect(data.body).toMatch(/\/unsubscribe\?u=[^&]+&t=/)
+  })
+
+  it('adds one-click unsubscribe headers that mailbox providers show as an Unsubscribe button', async () => {
+    const { worker, tx } = workerWith(null, { email: 'giver@example.com' })
+    await worker.notify(claimed)
+    const { data } = (tx.emailOutbox.create.mock.calls[0] as unknown as [{ data: { headers: Record<string, string> } }])[0]
+    expect(data.headers['List-Unsubscribe']).toMatch(/^<https?:\/\/.+\/email\/unsubscribe\?u=.+&t=.+>$/)
+    expect(data.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click')
   })
 
   it('does not email when the member turned email off, has no verified address, or for everyday updates', async () => {

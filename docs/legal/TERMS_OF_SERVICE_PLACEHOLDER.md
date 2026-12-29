@@ -1,5 +1,7 @@
 # Terms of Service (placeholder)
 
+> Superseded: the draft text now lives in `src/content/legal.ts` (shown at `/terms` and `/privacy` with a draft banner). See `REVIEW_NOTES.md`.
+
 **Not a contract. Not legal advice. Not published.**
 
 Product Owner Imani Gad must replace this file with text a lawyer has reviewed before any launch. Phase 7 does not publish it. The landing footer and the onboarding line render "Terms of Service" as `<a href="#">`. Those anchors were not changed and do not open this file.

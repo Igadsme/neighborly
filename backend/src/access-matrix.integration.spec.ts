@@ -17,6 +17,7 @@ import type { PrismaService } from './prisma/prisma.service'
  * whole database is compared before and after, so a request that answers 403
  * after writing something fails too.
  */
+import { unsubscribeToken } from './notifications/email-unsubscribe'
 
 type Access =
   /** Anyone, signed in or not. */
@@ -94,6 +95,7 @@ const cases: Record<string, Case> = {
     access: 'public',
     body: w => ({ email: `new-${w.category.slug}@example.com`, password: 'CorrectHorse42x', firstName: 'New', lastName: 'Person' })
   },
+  'GET /auth/signup-config': { access: 'public' },
   'POST /auth/login': { access: 'public', body: () => ({ email: 'nobody@example.com', password: 'wrong' }), allowed: [401] },
   'POST /auth/verify-email': { access: 'public', body: () => ({ token: 'not-a-real-token-not-a-real-token' }), allowed: [400] },
   'POST /auth/forgot-password': { access: 'public', body: () => ({ email: 'nobody@example.com' }) },
@@ -533,6 +535,21 @@ const cases: Record<string, Case> = {
     prepare: w => prisma.verificationRecord.update({ where: { id: w.verification.id }, data: { status: 'REJECTED' } })
   },
   'GET /passport/staff/verifications': { access: 'staff' },
+
+  // Private beta invites (milestone 19)
+  'GET /staff/invites': { access: 'staff' },
+  'POST /staff/invites': { access: 'staff', body: () => ({ label: 'Matrix invite', maxUses: 2 }) },
+  'POST /staff/invites/:id/revoke': {
+    access: 'staff',
+    path: w => `/staff/invites/${w.category.id}/revoke`,
+    prepare: w => prisma.betaInvite.create({ data: { id: w.category.id, codeHash: `matrix-${w.category.id}`, label: 'Matrix' } })
+  },
+
+  // Email links that work without signing in (milestone 18)
+  'POST /email/unsubscribe': {
+    access: 'public',
+    path: w => `/email/unsubscribe?u=${w.owner.id}&t=${unsubscribeToken(w.owner.id)}`
+  },
   'POST /passport/staff/verifications/:recordId': {
     access: 'staff',
     path: w => `/passport/staff/verifications/${w.verification.id}`,

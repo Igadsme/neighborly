@@ -98,13 +98,26 @@ pass 'the API is not root and does not expose Swagger'
   || fail 'the web bundle does not call the configured API'
 pass 'the web app is served and points at the configured API'
 
+signup='{"email":"smoke@neighborly-smoke.example","password":"Smoke-test-passphrase-1","firstName":"Smoke","lastName":"Test"'
 code="$(curl -s -o "$work/register.json" -w '%{http_code}' -H 'Content-Type: application/json' -H "Origin: $origin" \
-  -d '{"email":"smoke@neighborly-smoke.example","password":"Smoke-test-passphrase-1","firstName":"Smoke","lastName":"Test"}' "$api/auth/register")"
+  -d "$signup}" "$api/auth/register")"
+[[ "$code" == 403 ]] || fail "sign-up without an invite code returned $code, expected 403"
+pass 'the template starts invite-only and refuses sign-up without a code'
+
+# A staff member would make this code at /staff/invites. Only its digest is stored.
+invite_digest="$(printf 'neighborly-invite:SMKESMKESMKE' | sha256sum | cut -d' ' -f1)"
+sql "INSERT INTO \"BetaInvite\" (id, \"codeHash\", label, \"maxUses\") VALUES (gen_random_uuid(), '$invite_digest', 'Smoke', 1)" >/dev/null
+code="$(curl -s -o "$work/register.json" -w '%{http_code}' -H 'Content-Type: application/json' -H "Origin: $origin" \
+  -d "$signup,\"inviteCode\":\"nb-smke-smke-smke\"}" "$api/auth/register")"
 [[ "$code" == 201 ]] || fail "registration returned $code: $(cat "$work/register.json")"
 body="$(sql 'SELECT body FROM "EmailOutbox" LIMIT 1')"
 [[ "$body" == *"$origin/"* ]] || fail 'the verification link does not use PUBLIC_WEB_ORIGIN'
 [[ "$body" != *localhost* ]] || fail 'the verification link points at localhost'
-pass 'sign-up works and the emailed link uses the public origin'
+[[ "$(sql 'SELECT uses FROM "BetaInvite"')" == 1 ]] || fail 'the invite code was not spent'
+pass 'sign-up with an invite works and the emailed link uses the public origin'
+
+bash scripts/check-deploy.sh --api "$api" --web "$web"
+pass 'the post-deploy checks pass against this deployment'
 
 "${compose[@]}" stop backend
 exit_code="$(docker inspect -f '{{.State.ExitCode}}' "$("${compose[@]}" ps --all -q backend)")"

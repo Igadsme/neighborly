@@ -4,11 +4,14 @@ import { PrismaModule } from '../prisma/prisma.module'
 import { AuthController } from './auth.controller'
 import { AuthGuard } from './auth.guard'
 import { AuthService } from './auth.service'
+import { BetaInvitesController } from './beta-invites.controller'
+import { BetaInvitesService } from './beta-invites.service'
 import { CsrfGuard } from './csrf.guard'
 import {
   ConsoleEmailSender,
   EMAIL_DELIVERY,
   EMAIL_SENDER,
+  EmailDelivery,
   EmailSender,
   OutboxEmailSender,
   ResendEmailSender,
@@ -45,9 +48,10 @@ function emailSenderFactory(
 
 @Module({
   imports: [JwtModule.register({}), PrismaModule],
-  controllers: [AuthController],
+  controllers: [AuthController, BetaInvitesController],
   providers: [
     AuthService,
+    BetaInvitesService,
     AuthGuard,
     CsrfGuard,
     OutboxEmailSender,
@@ -57,7 +61,7 @@ function emailSenderFactory(
       // Delivery transport for the email outbox drainer. The factory avoids
       // Nest DI for the provider primitives (API key, from address).
       provide: EMAIL_DELIVERY,
-      useFactory: (): EmailSender => buildDeliveryEmailSender(),
+      useFactory: (): EmailDelivery => buildDeliveryEmailSender(),
     },
     EmailOutboxWorker
   ],

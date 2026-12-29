@@ -410,6 +410,24 @@ export interface StaffReport {
   preview?: ReportPreview | null
 }
 
+export interface SignupConfig {
+  signupMode: "open" | "invite"
+  /** Null while the terms and privacy policy are still drafts. */
+  termsVersion: string | null
+}
+
+export interface BetaInvite {
+  id: string
+  label: string
+  maxUses: number
+  uses: number
+  expiresAt: string | null
+  revokedAt: string | null
+  createdAt: string
+  createdBy: { id: string; name: string | null } | null
+  status: "ACTIVE" | "USED_UP" | "EXPIRED" | "REVOKED"
+}
+
 export const api = {
   auth: {
     register: async (input: {
@@ -420,6 +438,11 @@ export const api = {
       neighborhood?: string
       city?: string
       state?: string
+      /** Only while sign-up is invite-only. */
+      inviteCode?: string
+      /** Only once a terms version is in effect. */
+      acceptTerms?: boolean
+      termsVersion?: string
     }) => {
       const result = await request<AuthResponse>("/auth/register", {
         method: "POST",
@@ -453,6 +476,8 @@ export const api = {
       clearSession()
     },
     me: () => request<CurrentUser>("/users/me"),
+    /** Whether sign-up needs an invite code, and which terms (if any) to accept. */
+    signupConfig: () => request<SignupConfig>("/auth/signup-config"),
     hasSession,
     verifyEmail: (token: string) =>
       request<{ verified: boolean; email: string }>("/auth/verify-email", {
@@ -508,6 +533,20 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify(input),
       }),
+  },
+  email: {
+    /** The button on the page a notification email's unsubscribe link opens. */
+    unsubscribe: (userId: string, token: string) =>
+      request<{ unsubscribed: boolean }>(
+        `/email/unsubscribe?u=${encodeURIComponent(userId)}&t=${encodeURIComponent(token)}`,
+        { method: "POST" },
+      ),
+  },
+  invites: {
+    list: () => request<{ signupMode: "open" | "invite"; invites: BetaInvite[] }>("/staff/invites"),
+    create: (input: { label: string; maxUses?: number; expiresInDays?: number }) =>
+      request<BetaInvite & { code: string }>("/staff/invites", { method: "POST", body: JSON.stringify(input) }),
+    revoke: (id: string) => request<BetaInvite>(`/staff/invites/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
   },
   users: {
     profile: (id: string) => request<PublicProfile>(`/users/${id}/profile`),

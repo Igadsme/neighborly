@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   ConflictException,
   Inject,
   Injectable,
@@ -15,6 +16,7 @@ import { accessTokenSignOptions } from './access-token'
 import { EMAIL_SENDER, EmailSender } from './email-sender'
 import { LoginDto, RegisterDto, ResetPasswordDto } from './dto'
 import { resetLink, verificationLink } from './email-links'
+import { hashInviteCode, signupMode, termsVersion } from './signup-policy'
 import {
   hashToken,
   issueToken,
@@ -50,12 +52,14 @@ export class AuthService {
 
   async register(input: RegisterDto, meta: SessionMeta = {}) {
     const email = normalizeEmail(input.email)
+    const consent = requiredConsent(input)
+    const inviteHash = requiredInvite(input)
     const passwordHash = await argon2.hash(input.password)
     // The uniqueness index on User.email is the authority; the pre-check
     // only produces a friendlier error for the common case.
     const existing = await this.prisma.user.findUnique({ where: { email }, select: { id: true } })
     if (existing) throw new ConflictException('An account already exists for this email')
-    const user = await this.createUser({ email, passwordHash, input })
+    const user = await this.createUser({ email, passwordHash, input, consent, inviteHash })
     audit('auth.register', { userId: user.id })
     const issued = await this.startSession(user.id, user.email, meta)
     await this.issueEmailVerification(user.id, user.email, 'verify')
@@ -336,23 +340,52 @@ export class AuthService {
 
   // ------------------------------------------------------------------ helpers
 
-  private async createUser(input: { email: string; passwordHash: string; input: RegisterDto }) {
+  private async createUser(input: {
+    email: string
+    passwordHash: string
+    input: RegisterDto
+    consent?: { version: string; at: Date } | null
+    inviteHash?: string | null
+  }) {
     try {
-      return await this.prisma.user.create({
-        data: {
-          email: input.email,
-          passwordHash: input.passwordHash,
-          profile: {
-            create: {
-              firstName: sanitizeText(input.input.firstName, 80),
-              lastName: sanitizeText(input.input.lastName, 80),
-              neighborhood: sanitizeOptional(input.input.neighborhood, 80),
-              city: sanitizeOptional(input.input.city, 80),
-              state: sanitizeOptional(input.input.state, 40)
-            }
+      return await this.prisma.$transaction(async tx => {
+        // Taking a use and making the account commit together, so a code
+        // with one use left cannot let two people in, and a failed sign-up
+        // (for example a taken email) does not spend the use.
+        let betaInviteId: string | null = null
+        if (input.inviteHash) {
+          const taken = await tx.$queryRaw<{ id: string }[]>`
+            UPDATE "BetaInvite"
+               SET "uses" = "uses" + 1
+             WHERE "codeHash" = ${input.inviteHash}
+               AND "revokedAt" IS NULL
+               AND ("expiresAt" IS NULL OR "expiresAt" > now())
+               AND "uses" < "maxUses"
+         RETURNING "id"`
+          if (taken.length === 0) {
+            throw new ForbiddenException({ message: 'That invite code is not valid or has been used up', code: 'INVITE_INVALID' })
           }
-        },
-        include: { profile: true }
+          betaInviteId = taken[0]!.id
+        }
+        return tx.user.create({
+          data: {
+            email: input.email,
+            passwordHash: input.passwordHash,
+            betaInviteId,
+            termsVersion: input.consent?.version ?? null,
+            termsAcceptedAt: input.consent?.at ?? null,
+            profile: {
+              create: {
+                firstName: sanitizeText(input.input.firstName, 80),
+                lastName: sanitizeText(input.input.lastName, 80),
+                neighborhood: sanitizeOptional(input.input.neighborhood, 80),
+                city: sanitizeOptional(input.input.city, 80),
+                state: sanitizeOptional(input.input.state, 40)
+              }
+            }
+          },
+          include: { profile: true }
+        })
       })
     } catch (error) {
       // Two concurrent registrations for one address: the unique index
@@ -489,4 +522,33 @@ function resetEmailBody(token: string) {
     '',
     'If you did not request this, no action is needed and your current password still works.'
   ].join('\n')
+}
+
+/**
+ * While LEGAL_TERMS_VERSION is empty (the policies are still drafts) nobody is
+ * asked to agree to anything. Once it is set, the sign-up has to say it
+ * accepted that exact version, so a page that showed older terms cannot
+ * record consent to newer ones.
+ */
+function requiredConsent(input: RegisterDto, env: NodeJS.ProcessEnv = process.env) {
+  const version = termsVersion(env)
+  if (!version) return null
+  if (input.acceptTerms !== true || input.termsVersion !== version) {
+    throw new BadRequestException({
+      message: 'Please accept the terms and privacy policy to create an account',
+      code: 'TERMS_NOT_ACCEPTED',
+      termsVersion: version
+    })
+  }
+  return { version, at: new Date() }
+}
+
+/** In invite mode, the digest of the code to spend; otherwise null. */
+function requiredInvite(input: RegisterDto, env: NodeJS.ProcessEnv = process.env) {
+  if (signupMode(env) !== 'invite') return null
+  const code = (input.inviteCode ?? '').trim()
+  if (!code) {
+    throw new ForbiddenException({ message: 'Neighborly is invite-only right now. Enter your invite code.', code: 'INVITE_REQUIRED' })
+  }
+  return hashInviteCode(code)
 }

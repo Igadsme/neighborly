@@ -151,4 +151,26 @@ describe('EmailOutboxWorker', () => {
     await expect(worker.drain(10)).resolves.toBe(0)
     expect(updateMany).not.toHaveBeenCalled()
   })
+
+  it('holds mail untouched while no provider is configured, and says so once', async () => {
+    const count = jest.fn().mockResolvedValue(3)
+    const warn = jest.fn()
+    const unconfigured = { provider: 'none' as const, send: senderSend }
+    const worker = new EmailOutboxWorker({ emailOutbox: { findMany, updateMany, count } } as unknown as PrismaService, unconfigured)
+    ;(worker as unknown as { logger: { warn: typeof warn } }).logger = { warn } as never
+    await expect(worker.drain(10)).resolves.toBe(0)
+    await expect(worker.drain(10)).resolves.toBe(0)
+    expect(findMany).not.toHaveBeenCalled()
+    expect(updateMany).not.toHaveBeenCalled()
+    expect(senderSend).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('passes stored string headers on to the provider and drops anything else', async () => {
+    findMany.mockResolvedValue([
+      row({ headers: { 'List-Unsubscribe': '<https://app.example.test/api/v1/email/unsubscribe?u=1&t=2>', 'Bad Header': 'x', Count: 3 } })
+    ])
+    await new EmailOutboxWorker(prisma(), sender).drain(10)
+    expect(senderSend.mock.calls[0][0].headers).toEqual({ 'List-Unsubscribe': '<https://app.example.test/api/v1/email/unsubscribe?u=1&t=2>' })
+  })
 })

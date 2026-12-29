@@ -51,6 +51,10 @@ test.beforeAll(async ({ request }) => {
   other = await member(request, stamp, 'Omar', 'Decatur')
   staff = await member(request, stamp, 'Sasha')
   await makeStaff(staff)
+  // Rows for the beta invite screen: one in use and one already revoked.
+  await staff.post('/staff/invites', { label: `Grant Park neighbors ${stamp}`, maxUses: 10, expiresInDays: 30 })
+  const revoked = await staff.post('/staff/invites', { label: `Old flyer ${stamp}`, maxUses: 1, expiresInDays: 7 })
+  await staff.post(`/staff/invites/${revoked.id}/revoke`)
   const categoryId = await firstCategoryId(owner)
 
   const listing = await owner.post('/listings', {
@@ -108,7 +112,11 @@ test.beforeAll(async ({ request }) => {
   await other.post('/safety/reports', { targetType: 'LISTING', targetId: listing.id, reason: 'OTHER', details: 'Testing the queue.' })
 
   screens = {
-    signedOut: ['/', '/onboarding', '/forgot-password', '/reset-password', '/verify-email', '/no-such-page'],
+    signedOut: [
+      '/', '/onboarding', '/forgot-password', '/reset-password', '/verify-email', '/no-such-page',
+      // The draft legal pages, and the unsubscribe page with and without a full link.
+      '/terms', '/privacy', '/unsubscribe', '/unsubscribe?u=someone&t=not-a-real-token',
+    ],
     owner: [
       '/home', '/explore', '/explore?query=chair', '/categories', '/map', '/create', '/listings/new', `/listings/${listing.id}`, '/my-listings',
       '/messages', `/messages/${chat.conversation?.id ?? chat.id}`, '/saved', '/saved-searches', '/profile', `/profile/${other.id}`, '/dashboard',
@@ -119,7 +127,7 @@ test.beforeAll(async ({ request }) => {
       '/missions', '/missions/new', '/missions/contributions', `/missions/${mission.id}`, `/missions/${mission.id}/manage`, `/missions/${mission.id}/edit`,
       '/notifications', '/notifications/preferences', '/account', '/passport/me', '/passport/settings', '/passport/edit', '/passport/privacy', `/passport/${other.id}`,
     ],
-    staff: ['/moderation', '/reports', '/staff', '/staff/exchanges', `/borrow/disputes/${dispute.id}`],
+    staff: ['/moderation', '/reports', '/staff', '/staff/exchanges', '/staff/invites', `/borrow/disputes/${dispute.id}`],
     layers: [
       { path: `/listings/${listing.id}`, as: 'other', dialog: true, open: press('Report') },
       { path: `/listings/${listing.id}`, as: 'other', dialog: true, open: press('Message seller') },

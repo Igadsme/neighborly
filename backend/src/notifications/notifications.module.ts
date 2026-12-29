@@ -9,6 +9,7 @@ import { BorrowService } from '../borrow/borrow.service'
 import { MessagingGateway } from '../messaging/messaging.gateway'
 import { MessagingModule } from '../messaging/messaging.module'
 import { NotificationWorker } from './notification-worker'
+import { EmailUnsubscribeController } from './email-unsubscribe.controller'
 import { NotificationsController } from './notifications.controller'
 import { NotificationsService } from './notifications.service'
 import { SavedSearchAlertWorker } from './saved-search-worker'
@@ -159,7 +160,7 @@ export class NotificationDispatcher implements OnModuleInit {
   // None of the imported modules re-export AuthModule, so it must be imported
   // here or the application fails to start on dependency resolution.
   imports: [AuthModule, MessagingModule, BorrowModule, PassportModule, MissionsModule],
-  controllers: [NotificationsController],
+  controllers: [NotificationsController, EmailUnsubscribeController],
   providers: [NotificationsService, NotificationWorker, SavedSearchAlertWorker, NotificationDispatcher],
   exports: [NotificationsService, NotificationWorker, SavedSearchAlertWorker, NotificationDispatcher]
 })

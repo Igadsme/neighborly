@@ -409,6 +409,13 @@ model User {
   pendingEmail                  String?
   pendingEmailAt                DateTime?
   deletionRequestedAt           DateTime?
+  /// The terms version this person agreed to at sign-up, when one was in effect.
+  termsVersion                  String?
+  termsAcceptedAt               DateTime?
+  /// The beta invite this person signed up with, if sign-up was invite-only.
+  betaInviteId                  String?                   @db.Uuid
+  betaInvite                    BetaInvite?               @relation("BetaInviteUses", fields: [betaInviteId], references: [id], onDelete: SetNull)
+  betaInvitesCreated            BetaInvite[]              @relation("BetaInviteCreator")
   sessions                      RefreshSession[]
   emailTokens                   EmailVerificationToken[]
   passwordTokens                PasswordResetToken[]
@@ -1770,6 +1777,8 @@ model EmailOutbox {
   toEmail     String
   subject     String
   body        String
+  /// Extra headers for the provider, such as List-Unsubscribe.
+  headers     Json?
   status      String    @default("PENDING")
   attempts    Int       @default(0)
   availableAt DateTime  @default(now())
@@ -1779,4 +1788,23 @@ model EmailOutbox {
 
   @@index([toEmail, createdAt])
   @@index([status, availableAt])
+}
+
+/// Milestone 19 private beta. Only a SHA-256 digest of each code is stored;
+/// the code itself is shown once, when staff create it.
+model BetaInvite {
+  id          String    @id @default(uuid()) @db.Uuid
+  codeHash    String    @unique
+  /// Who it is for, in staff's words. Never shown to the person invited.
+  label       String
+  maxUses     Int       @default(1)
+  uses        Int       @default(0)
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdById String?   @db.Uuid
+  createdBy   User?     @relation("BetaInviteCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  users       User[]    @relation("BetaInviteUses")
+
+  @@index([createdAt])
 }
