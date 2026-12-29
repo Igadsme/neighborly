@@ -1,0 +1,54 @@
+name: Browser test copy
+
+# Builds .devcontainer the way GitHub Codespaces does and uses the app inside it.
+# The image is large, so this runs only when the setup itself can have changed.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".devcontainer/**"
+      - ".github/workflows/browser-test-copy.yml"
+      - "docker-compose.yml"
+      - "vite.config.ts"
+      - "package.json"
+      - "backend/package.json"
+
+permissions:
+  contents: read
+
+jobs:
+  codespace:
+    name: Codespaces setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The image is close to the size of the runner's free disk.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - run: npm install -g @devcontainers/cli@0.93.0
+      # Runs setup.sh and start.sh, and fails if either does.
+      - run: devcontainer up --workspace-folder .
+      - name: All three pages answer to a Codespaces address
+        run: |
+          devcontainer exec --workspace-folder . bash -c '
+            for port in 8443 8444 8025; do
+              curl -fsS -o /dev/null -H "Host: example-$port.app.github.dev" "http://localhost:$port/" || exit 1
+            done'
+      - name: The app comes back after a restart
+        run: devcontainer exec --workspace-folder . bash .devcontainer/start.sh
+      - name: Two neighbors use it
+        run: |
+          devcontainer exec --workspace-folder . bash -c '
+            source .devcontainer/env.sh &&
+            pnpm exec playwright install --with-deps chromium &&
+            PLAYWRIGHT_BASE_URL=http://localhost:8443 pnpm test:e2e two-neighbors marketplace'
+      - name: Confirmation emails reached the test inbox
+        run: |
+          devcontainer exec --workspace-folder . bash -c '
+            for _ in $(seq 20); do
+              curl -fsS "http://localhost:8025/api/v1/search?query=verify" | grep -q "alice-" && exit 0
+              sleep 1
+            done
+            exit 1'
+      - if: failure()
+        run: devcontainer exec --workspace-folder . bash -c 'tail -n 80 /tmp/neighborly/*.log'
